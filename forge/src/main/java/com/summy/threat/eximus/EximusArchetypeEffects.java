@@ -833,8 +833,12 @@ public final class EximusArchetypeEffects {
 				if (owner.level() instanceof ServerLevel level) {
 					updateStormTracking(owner, state, level);
 					for (int index = 0; index < state.lockSlots.size(); index++) {
-						showStormPoint(owner, index, state.lockSlots.get(index).point,
+						LockSlot slot = state.lockSlots.get(index);
+						showStormPoint(owner, index, slot.point,
 								ThreatVisualEntity.WARNING, elapsed / 60.0F, 2);
+						if (elapsed % 4L == 0L) {
+							stormTrackingSparks(level, slot);
+						}
 					}
 				}
 				return;
@@ -867,6 +871,16 @@ public final class EximusArchetypeEffects {
 			float progress, int lifetime) {
 		show(owner, EximusArchetype.STORM, "strike_" + index, ThreatVisualEntity.MARKER, phase,
 				point, STORM_STRIKE_RADIUS, progress, 1.0F, Vec3.ZERO, lifetime);
+	}
+
+	private static void stormTrackingSparks(ServerLevel level, LockSlot slot) {
+		Vec3 point = slot.point.add(0.0D, 0.5D, 0.0D);
+		if (!slot.fixed && level.getEntity(slot.targetId) instanceof LivingEntity target) {
+			// 贴近目标身体，低头或转身也能看到追踪阶段的放电。
+			point = target.position().add(0.0D, target.getBbHeight() * 0.72D, 0.0D);
+		}
+		level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, point.y, point.z,
+				4, 0.36D, 0.31D, 0.36D, 0.08D);
 	}
 
 	private static void stormStartFx(LivingEntity owner) {

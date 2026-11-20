@@ -37,6 +37,17 @@ public final class LegendaryActionCombat {
 		if (context.cancelled() || !target.isAlive()) {
 			return false;
 		}
+		boolean landed = hitScaled(owner, target, kind, base, ThreatCategory.LEGENDARY_ACTION, context.action().id());
+		return landed && !context.cancelled();
+	}
+
+	public static void hitBossAbility(LivingEntity owner, LivingEntity target, String ability,
+			DamageKind kind, double base) {
+		hitScaled(owner, target, kind, base, ThreatCategory.BOSS_ABILITY, ability);
+	}
+
+	private static boolean hitScaled(LivingEntity owner, LivingEntity target, DamageKind kind,
+			double base, ThreatCategory category, String id) {
 		DamageSource source = source(owner, kind);
 		int tl = owner.getPersistentData().contains(MonsterScaler.TAG_TL)
 				? ScalingState.clampTl(owner.getPersistentData().getInt(MonsterScaler.TAG_TL))
@@ -45,8 +56,7 @@ public final class LegendaryActionCombat {
 				ScalingState.relativeAttackMultiplier(tl), ScalingState.rAtk(),
 				LeaderTargeting.isPlayerSide(target));
 		return LegendaryDamageSettlement.hit(target, source, () ->
-				ThreatHitContext.call(target, source, ThreatCategory.LEGENDARY_ACTION,
-						context.action().id(), () -> target.hurt(source, amount))) && !context.cancelled();
+				ThreatHitContext.call(target, source, category, id, () -> target.hurt(source, amount)));
 	}
 
 	public static DamageSource source(LivingEntity owner, DamageKind kind) {

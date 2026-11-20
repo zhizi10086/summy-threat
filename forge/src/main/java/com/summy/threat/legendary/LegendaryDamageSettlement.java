@@ -35,7 +35,8 @@ public final class LegendaryDamageSettlement {
 		Hit outgoing = OUTGOING.get();
 		var context = ThreatHitContext.current(target, source);
 		boolean ownHit = outgoing != null && outgoing.target == target && outgoing.source == source
-				&& context != null && context.category() == ThreatCategory.LEGENDARY_ACTION
+				&& context != null && (context.category() == ThreatCategory.LEGENDARY_ACTION
+						|| context.category() == ThreatCategory.BOSS_ABILITY)
 				&& (parent == null || parent.target != target || parent.source != source);
 		boolean riposte = LegendaryActionState.selection(target) == LegendaryActionId.LEGENDARY_RIPOSTE;
 		boolean echo = EchoSentenceService.active(target);

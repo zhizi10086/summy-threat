@@ -2,6 +2,8 @@ package com.summy.threat.leader;
 
 import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
+import com.summy.threat.legendary.SkillVisuals;
+import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -11,6 +13,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
@@ -25,7 +28,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
-/** 区域首领基础传奇抗性；仅保存运行标签与击退修正，不是实际护盾。 */
+/** 区域首领与 Boss 共用的基础传奇抗性。 */
 public final class LegendaryResistance {
 	public static final String TAG_RESISTANCE = "summy_threat:legendary_resistance";
 	public static final String TAG_BETRAYAL_IMMUNE =
@@ -47,7 +50,13 @@ public final class LegendaryResistance {
 
 	public static boolean isProtected(LivingEntity entity) {
 		return enabled() && entity.getPersistentData().getBoolean(TAG_RESISTANCE)
-				&& MonsterScaler.kindOf(entity) == MonsterScaler.Kind.LEADER;
+				&& eligible(entity);
+	}
+
+	private static boolean eligible(LivingEntity entity) {
+		var kind = MonsterScaler.kindOf(entity);
+		return kind == MonsterScaler.Kind.LEADER || kind == MonsterScaler.Kind.BOSS
+				&& entity.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED);
 	}
 
 	public static boolean isBetrayalImmune(LivingEntity entity) {
@@ -55,7 +64,7 @@ public final class LegendaryResistance {
 	}
 
 	public static void refresh(LivingEntity entity) {
-		if (MonsterScaler.kindOf(entity) != MonsterScaler.Kind.LEADER || !enabled()) {
+		if (!eligible(entity) || !enabled()) {
 			clear(entity);
 			return;
 		}
@@ -72,6 +81,7 @@ public final class LegendaryResistance {
 	public static void clear(LivingEntity entity) {
 		entity.getPersistentData().remove(TAG_RESISTANCE);
 		entity.getPersistentData().remove(TAG_BETRAYAL_IMMUNE);
+		SkillVisuals.clear(entity, "legendary_resistance");
 		AttributeInstance resistance = entity.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
 		if (resistance != null) {
 			resistance.removeModifier(KNOCKBACK_ID);
@@ -83,8 +93,12 @@ public final class LegendaryResistance {
 		if (resistance == null) {
 			return;
 		}
-		resistance.removeModifier(KNOCKBACK_ID);
 		double value = Config.SPEC.isLoaded() ? Config.LEGENDARY_KNOCKBACK_RESISTANCE.get() : 1.0D;
+		AttributeModifier applied = resistance.getModifier(KNOCKBACK_ID);
+		if (applied != null && applied.getAmount() == value) {
+			return;
+		}
+		resistance.removeModifier(KNOCKBACK_ID);
 		if (value > 0.0D) {
 			resistance.addTransientModifier(new AttributeModifier(
 					KNOCKBACK_ID, MODIFIER_NAME, value, AttributeModifier.Operation.ADDITION));
@@ -139,12 +153,21 @@ public final class LegendaryResistance {
 			return;
 		}
 		normalizeEffects(entity);
-		LeaderVisuals.legendaryResistance(entity);
+		if (MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS) {
+			SkillVisuals.show(entity, ThreatVisualEntity.BOSS, "legendary_resistance", 0xF4E6B0,
+					"base", ThreatVisualEntity.AURA, ThreatVisualEntity.ACTIVE, entity.position(),
+					Math.max(0.55F, entity.getBbWidth() * 0.58F), 0.0F, 1.0F, 0,
+					new Vec3(0.0D, entity.getBbHeight(), 0.0D), 12);
+		} else {
+			LeaderVisuals.legendaryResistance(entity);
+		}
 	}
 
 	@SubscribeEvent
 	public static void onLivingDeath(LivingDeathEvent event) {
-		clear(event.getEntity());
+		if (!event.isCanceled() && !event.getEntity().level().isClientSide()) {
+			clear(event.getEntity());
+		}
 	}
 
 	@SubscribeEvent

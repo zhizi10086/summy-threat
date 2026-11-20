@@ -125,6 +125,7 @@ public class SummyThreat {
 		MinecraftForge.EVENT_BUS.register(LeaderAuraEffects.class);
 		MinecraftForge.EVENT_BUS.register(LeaderSpawnController.class);
 		MinecraftForge.EVENT_BUS.register(LegendaryResistance.class);
+		MinecraftForge.EVENT_BUS.register(com.summy.threat.boss.BossCombat.class);
 		MinecraftForge.EVENT_BUS.register(LegendaryActionRuntime.class);
 		MinecraftForge.EVENT_BUS.register(com.summy.threat.legendary.LegendaryDamageSettlement.class);
 		MinecraftForge.EVENT_BUS.register(FrightfulPresenceService.class);

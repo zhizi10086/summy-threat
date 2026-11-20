@@ -74,6 +74,7 @@ public abstract class LivingEntityMixin {
 		LivingEntity self = (LivingEntity) (Object) this;
 		float adjusted = FrightfulPresenceService.modifyPreAbsorptionDamage(
 				self, source, original);
+		adjusted = com.summy.threat.boss.BossCombat.reduceDamage(self, source, adjusted);
 		return LegendaryDamageSettlement.beforeAbsorption(
 				self, source, adjusted);
 	}

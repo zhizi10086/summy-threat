@@ -12,6 +12,8 @@ class BossHardcodedDamageScalingTest {
 	void legendaryActionsAreAlreadyTlScaledBeforeHardcodedBossLayer() {
 		assertTrue(BossHardcodedDamageScaling.alreadyScaled(
 				new ThreatHitContext.Hit(ThreatCategory.LEGENDARY_ACTION, "jade_light")));
+		assertTrue(BossHardcodedDamageScaling.alreadyScaled(
+				new ThreatHitContext.Hit(ThreatCategory.BOSS_ABILITY, "collapse_mark")));
 		assertFalse(BossHardcodedDamageScaling.alreadyScaled(
 				new ThreatHitContext.Hit(ThreatCategory.LEADER_ABILITY, "quake_fault")));
 		assertFalse(BossHardcodedDamageScaling.alreadyScaled(null));

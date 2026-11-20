@@ -189,6 +189,7 @@ public final class SummyThreatCommand {
 														.executes(ctx -> setLeaderAbility(ctx,
 																StringArgumentType.getString(ctx, "second"))))))))
 				.then(Commands.literal("legendary")
+						.then(com.summy.threat.boss.BossCombatCommands.resistance())
 						.then(Commands.literal("test")
 								.then(Commands.argument("action_id", StringArgumentType.word())
 										.suggests((ctx, builder) ->
@@ -200,6 +201,7 @@ public final class SummyThreatCommand {
 										.then(Commands.argument("target", EntityArgument.entity())
 												.executes(ctx -> testLegendaryAction(ctx,
 														EntityArgument.getEntity(ctx, "target")))))))
+				.then(com.summy.threat.boss.BossCombatCommands.abilities())
 				.then(Commands.literal("armor")
 						.executes(ctx -> showArmor(ctx, ctx.getSource().getPlayer()))
 						.then(Commands.argument("player", EntityArgument.player())

@@ -102,6 +102,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			drawEximusSkill(entity, pose, buffers, partialTick, color, fade);
 			return;
 		}
+		if (entity.category() == ThreatVisualEntity.BOSS) {
+			drawBossAbility(entity, pose, buffers, partialTick, color, fade);
+			return;
+		}
 		if (entity.role() == ThreatVisualEntity.AURA) {
 			if (entity.category() == ThreatVisualEntity.LEADER) {
 				drawLeaderAura(entity, pose, buffers, partialTick, color, fade);
@@ -147,6 +151,39 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		float orbSize = warning ? 0.25F + 0.12F * entity.progress() : 0.67F + 0.12F * impact;
 		drawJadeOrb(pose, buffers, orbSize, alpha);
 		pose.popPose();
+	}
+
+	private static void drawBossAbility(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float fade) {
+		boolean warning = entity.drawnPhase() == ThreatVisualEntity.WARNING;
+		float time = entity.moteTime(partialTick);
+		var offset = entity.interpolatedOffset(partialTick);
+		switch (entity.visualId()) {
+			case "verdict_ray" -> {
+				if (warning) {
+					drawSolidBeam(buffers.getBuffer(RenderType.debugQuads()), pose.last(), Vec3.ZERO,
+							new Vec3(offset.x(), offset.y(), offset.z()), 0.040D, color, fade * 0.78F);
+				} else {
+					drawLink(pose, buffers, offset, 0.55F, color, fade * 0.85F, time);
+					drawLink(pose, buffers, offset, 0.16F, 0xFFF0C7, fade, time);
+				}
+			}
+			case "collapse_mark" -> {
+				float radius = entity.radius();
+				drawAuraRim(pose, buffers, radius, 0.035F, time, 0, color, fade * 0.90F);
+				float markRadius = radius * (warning ? Mth.lerp(entity.progress(), 0.80F, 0.34F) : 0.68F);
+				drawGround(pose, buffers, warning ? RUNE : CRACK, markRadius, 0.050F,
+						warning ? color : 0xFFDBA2, fade * (warning ? 0.56F : 0.94F));
+			}
+			case "legendary_resistance" -> {
+				float radius = entity.radius();
+				pose.pushPose();
+				pose.scale(1.0F, Math.max(0.55F, offset.y()) / (2.0F * radius), 1.0F);
+				drawAura(pose, buffers, radius, color, fade * 0.23F);
+				pose.popPose();
+			}
+			default -> { }
+		}
 	}
 
 	private static void drawBeam(PoseStack pose, VertexConsumer buffer, float width, float scroll,

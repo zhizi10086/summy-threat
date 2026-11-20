@@ -211,8 +211,8 @@ final class LeaderAbilityDevCheck {
 			boss.getPersistentData().putBoolean(MonsterScaler.TAG_BOSS, true);
 			addTestEntity(player.serverLevel(), boss);
 			MonsterScaler.scaleNow(boss, 12, MonsterScaler.Kind.BOSS);
-			check(failures, "基础传奇抗性本轮仅应用于区域首领",
-					!LegendaryResistance.isProtected(boss), "bossTag="
+			check(failures, "已数值化的 Boss 也继承基础传奇抗性",
+					LegendaryResistance.isProtected(boss), "bossTag="
 							+ boss.getPersistentData().getBoolean(LegendaryResistance.TAG_RESISTANCE));
 			boss.discard();
 		}

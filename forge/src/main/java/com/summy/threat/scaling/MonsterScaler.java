@@ -307,6 +307,7 @@ public final class MonsterScaler {
 		// 卓越者核心机制：卓越护盾（新刷满盾；残留按剩余比例保留）
 		EximusShield.refresh(entity, tl, kind == Kind.EXIMUS);
 		LegendaryResistance.refresh(entity);
+		com.summy.threat.boss.BossCombat.refresh(entity);
 		if (ScalingState.enabled()) {
 			LegendaryActionState.ensure(entity);
 		}
@@ -353,6 +354,7 @@ public final class MonsterScaler {
 		AbilityEffects.refreshStaticModifiers(entity, entity.getPersistentData().getInt(TAG_TL));
 		EximusShield.refreshRuntime(entity);
 		LegendaryResistance.refresh(entity);
+		com.summy.threat.boss.BossCombat.refresh(entity);
 	}
 
 	private record ScalingValues(double armor, double toughness, double healthMultiplier, double attackMultiplier) {

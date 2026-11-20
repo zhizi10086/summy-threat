@@ -307,7 +307,7 @@ public final class Config {
 	/** 使用低恢复比例的实体类型 ID 列表 */
 	public static final ForgeConfigSpec.ConfigValue<List<? extends String>> REDUCED_REGENERATION_ENTITY_IDS;
 
-	/** 区域首领基础传奇抗性总开关 */
+	/** 区域首领与 Boss 基础传奇抗性总开关 */
 	public static final ForgeConfigSpec.BooleanValue LEGENDARY_RESISTANCE_ENABLED;
 	/** 非免疫负面 MobEffect 的玩家可见等级上限 */
 	public static final ForgeConfigSpec.IntValue LEGENDARY_NEGATIVE_EFFECT_LEVEL_CAP;
@@ -317,6 +317,22 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue LEGENDARY_KNOCKBACK_RESISTANCE;
 	/** 是否允许基础传奇抗性同时提供 SR 背叛免疫标签 */
 	public static final ForgeConfigSpec.BooleanValue LEGENDARY_BETRAYAL_IMMUNE;
+
+	public record BossCastValues(ForgeConfigSpec.DoubleValue weight, ForgeConfigSpec.DoubleValue damage,
+			ForgeConfigSpec.IntValue windup, ForgeConfigSpec.IntValue cooldown) {
+	}
+
+	public static final ForgeConfigSpec.BooleanValue BOSS_ABILITIES_ENABLED;
+	public static final BossCastValues BOSS_VERDICT_RAY;
+	public static final BossCastValues BOSS_COLLAPSE_MARK;
+	public static final ForgeConfigSpec.DoubleValue BOSS_SPELL_EATER_WEIGHT;
+	public static final ForgeConfigSpec.DoubleValue BOSS_SPELL_EATER_REDUCTION;
+	public static final ForgeConfigSpec.BooleanValue BOSS_RESISTANCE_UPGRADES_ENABLED;
+	public static final ForgeConfigSpec.DoubleValue BOSS_COMBINED_REDUCTION_CAP;
+	public static final ForgeConfigSpec.DoubleValue BOSS_RESISTANCE_BASE_WEIGHT;
+	public static final ForgeConfigSpec.DoubleValue BOSS_FRACTURE_GUARD_WEIGHT;
+	public static final ForgeConfigSpec.DoubleValue BOSS_FRACTURE_THRESHOLD;
+	public static final ForgeConfigSpec.DoubleValue BOSS_FRACTURE_REDUCTION;
 
 	/** 魔法抗性总开关 */
 	public static final ForgeConfigSpec.BooleanValue MAGIC_RESISTANCE_ENABLED;
@@ -795,10 +811,10 @@ public final class Config {
 						element -> element instanceof String);
 		builder.pop();
 
-		builder.comment("区域首领基础传奇抗性：永久被动防护层，不是实际护盾。")
+		builder.comment("区域首领与 Boss 的基础传奇抗性。")
 				.push("legendary_resistance");
 		LEGENDARY_RESISTANCE_ENABLED = builder
-				.comment("是否启用区域首领基础传奇抗性")
+				.comment("是否启用基础传奇抗性")
 				.define("enable", true);
 		LEGENDARY_NEGATIVE_EFFECT_LEVEL_CAP = builder
 				.comment("其它负面 MobEffect 的玩家可见等级上限；4 对应内部 amplifier=3")
@@ -816,10 +832,42 @@ public final class Config {
 				.define("betrayal_immune", true);
 		builder.pop();
 
+		builder.comment("Boss 常规能力首批").push("boss_abilities");
+		BOSS_ABILITIES_ENABLED = builder.define("enable", true);
+		BOSS_VERDICT_RAY = defineBossCast(builder, "verdict_ray", 145, 22, 180);
+		BOSS_COLLAPSE_MARK = defineBossCast(builder, "collapse_mark", 220, 25, 160);
+		builder.push("spell_eater");
+		BOSS_SPELL_EATER_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
+		BOSS_SPELL_EATER_REDUCTION = builder.defineInRange("damage_reduction_percent", 18.0D, 0.0D, 100.0D);
+		builder.pop(2);
+
+		builder.comment("Boss 传奇抗性升级首批").push("boss_legendary_resistance");
+		BOSS_RESISTANCE_UPGRADES_ENABLED = builder.define("enable", true);
+		BOSS_COMBINED_REDUCTION_CAP = builder.defineInRange("combined_reduction_cap_percent", 35.0D, 0.0D, 100.0D);
+		builder.push("legendary_resistance");
+		BOSS_RESISTANCE_BASE_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
+		builder.pop();
+		builder.push("fracture_guard");
+		BOSS_FRACTURE_GUARD_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
+		BOSS_FRACTURE_THRESHOLD = builder.defineInRange("threshold_percent", 6.0D, 0.0D, 100.0D);
+		BOSS_FRACTURE_REDUCTION = builder.defineInRange("excess_reduction_percent", 50.0D, 0.0D, 100.0D);
+		builder.pop(2);
+
 		SPEC = builder.build();
 	}
 
 	private Config() {
+	}
+
+	private static BossCastValues defineBossCast(ForgeConfigSpec.Builder builder, String id,
+			double damage, int windup, int cooldown) {
+		builder.push(id);
+		var values = new BossCastValues(builder.defineInRange("weight", 1.0D, 0.0D, 100.0D),
+				builder.defineInRange("damage_base", damage, 0.0D, 10000.0D),
+				builder.defineInRange("windup_ticks", windup, 0, 200),
+				builder.defineInRange("cooldown_ticks", cooldown, 0, 12000));
+		builder.pop();
+		return values;
 	}
 
 	/** 三列法抗表均声明为 21 个独立配置值，禁止一列推导另一列。 */

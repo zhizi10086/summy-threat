@@ -47,7 +47,8 @@ public final class BossHardcodedDamageScaling {
 	}
 
 	static boolean alreadyScaled(ThreatHitContext.Hit hit) {
-		return hit != null && hit.category() == ThreatCategory.LEGENDARY_ACTION;
+		return hit != null && (hit.category() == ThreatCategory.LEGENDARY_ACTION
+				|| hit.category() == ThreatCategory.BOSS_ABILITY);
 	}
 
 	/**
