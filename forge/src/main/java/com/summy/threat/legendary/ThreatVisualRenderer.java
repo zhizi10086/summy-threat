@@ -16,6 +16,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
 
@@ -29,6 +30,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation SHARD = texture("shard");
 	private static final ResourceLocation COLUMN = texture("column");
 	private static final ResourceLocation CLOUD = texture("cloud");
+	private static final ResourceLocation POISON_CLOUD = texture("poison_cloud_v3");
+	private static final ResourceLocation VAMPIRE_CLOUD = texture("vampire_cloud_v2");
+	private static final ResourceLocation MAGNET_CLOUD = texture("magnet_cloud_v2");
 	private static final ResourceLocation DIRECTION = texture("direction_strip");
 	private static final ResourceLocation CRACK = texture("crack");
 	private static final ResourceLocation SECTOR = texture("sector");
@@ -244,7 +248,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			float inner = Math.max(0.0F, radius - (float) pattern.width);
 			double start = pattern.gapCenter(entity.angle(), index) + pattern.gapHalfWidth;
 			double span = 2.0D * Math.PI - 2.0D * pattern.gapHalfWidth;
-			drawWaveBand(buffer, matrix, start, span, inner, radius, dragon, color, alpha * fade);
+			// 凋亡潮汐保留暗色波身，仅让当前波前在暗地面上显形。
+			int edgeColor = dragon || index != newest ? color
+					: FastColor.ARGB32.lerp(0.56F * blend, color, 0xC8ED94);
+			drawWaveBand(buffer, matrix, start, span, inner, radius, dragon, color, edgeColor, alpha * fade);
 		}
 		// 先提交所有波带顶点，再切换贴图绘制光点。
 		for (int index = 0; index <= newest; index++) {
@@ -264,12 +271,12 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				alpha *= Mth.clamp((33.0F - waveAge - interpolation) / 3.0F, 0.0F, 1.0F);
 			}
 			drawMotes(entity, pose, buffers, band, index * 6, 6, partialTick, color,
-					alpha * fade, dragon ? 0.55F : 0.38F, false);
+					alpha * fade, dragon ? 1.35F : 1.05F, false);
 		}
 	}
 
 	private static void drawWaveBand(VertexConsumer buffer, PoseStack.Pose pose,
-			double start, double span, float inner, float outer, boolean dragon, int color, float alpha) {
+			double start, double span, float inner, float outer, boolean dragon, int color, int edgeColor, float alpha) {
 		// 在真实伤害弧上分段铺纹理，缺口两侧在几何上截断。
 		int tiles = Math.max(1, (int) Math.ceil(span * outer / 9.0D));
 		int segments = tiles * 8;
@@ -284,8 +291,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			float u1 = u0 + 0.125F;
 			vertex(buffer, pose, ax * inner, 0.04F, az * inner, u0, insideV, color, alpha);
 			vertex(buffer, pose, bx * inner, 0.04F, bz * inner, u1, insideV, color, alpha);
-			vertex(buffer, pose, bx * outer, frontHeight, bz * outer, u1, 0.95F, color, alpha);
-			vertex(buffer, pose, ax * outer, frontHeight, az * outer, u0, 0.95F, color, alpha);
+			vertex(buffer, pose, bx * outer, frontHeight, bz * outer, u1, 0.95F, edgeColor, alpha);
+			vertex(buffer, pose, ax * outer, frontHeight, az * outer, u0, 0.95F, edgeColor, alpha);
 		}
 	}
 
@@ -338,21 +345,20 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			Vec3 offset = LairBreachAction.ventCenter(Vec3.ZERO, vent);
 			boolean isCurrent = vent == highlighted;
 			boolean hasErupted = (erupted & (1 << vent)) != 0;
-			float alpha = isCurrent ? 0.48F + entity.intensity() * 0.34F : hasErupted ? 0.2F : 0.42F;
+			float alpha = hasErupted ? 0.10F : isCurrent ? 0.34F + entity.intensity() * 0.22F : 0.26F;
 			float elapsed = burstAge - LairBreachAction.burstTick(vent);
 			pose.pushPose();
 			pose.translate(offset.x, 0.0D, offset.z);
 			drawGround(pose, buffers, RUNE, 1.55F, 0.032F, color, fade * alpha);
-			drawGround(pose, buffers, RING,
-					(float) LairBreachAction.VENT_RADIUS / RING_OUTER_DIAMETER_UV,
-					0.04F, color, fade * (isCurrent ? 0.76F : 0.4F));
+			drawAuraRim(pose, buffers, (float) LairBreachAction.VENT_RADIUS, 0.04F, 0.0F, 0, color,
+					fade * (hasErupted ? 0.22F : isCurrent ? 0.64F : 0.36F));
 			if (hasErupted && elapsed < 8.0F) {
 				drawLairBurst(pose, buffers, Math.max(0.0F, elapsed), fade);
 			}
 			float moteElapsed = age - LairBreachAction.burstTick(vent);
 			if (!fading && (warning || !hasErupted || moteElapsed < 3.0F)) {
 				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.0D, LairBreachAction.VENT_RADIUS),
-						vent * 4, 4, partialTick, color, fade * 0.72F, 0.53F, false);
+						vent * 4, 4, partialTick, color, fade * 0.61F, 1.30F, false);
 			}
 			pose.popPose();
 		}
@@ -363,10 +369,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		float ringRadius = Mth.lerp(1.0F - (1.0F - travel) * (1.0F - travel),
 				0.55F, (float) LairBreachAction.VENT_RADIUS);
 		float flash = Math.max(0.0F, 1.0F - elapsed / 3.5F);
-		drawGround(pose, buffers, CRACK, 1.6F + travel * 0.45F, 0.055F,
-				0xFFE0AD, fade * flash * 0.95F);
-		drawGround(pose, buffers, RING, ringRadius / RING_OUTER_DIAMETER_UV, 0.065F,
-				0xFFD19B, fade * (1.0F - elapsed / 8.0F) * 0.92F);
+		drawGround(pose, buffers, CRACK, 1.75F + travel * 0.65F, 0.055F,
+				0xFFF3D4, fade * flash);
+		drawAuraRim(pose, buffers, ringRadius, 0.065F, 0.0F, 0, 0xFFDCAC,
+				fade * (1.0F - elapsed / 8.0F));
 		float smoke = (1.0F - elapsed / 8.0F) * Math.min(1.0F, (elapsed + 0.45F) / 2.0F);
 		for (int puff = 0; puff < 3; puff++) {
 			double angle = puff * ThreatFieldMotes.FULL_CIRCLE / 3.0D + 0.35D;
@@ -613,7 +619,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			double height = rising ? phase + 0.017D * time : phase + 0.12D * Math.sin(time * 0.08D + phase * 8.0D);
 			float level = rising ? (float) (height - Math.floor(height)) : Mth.clamp((float) height, 0.0F, 1.0F);
 			float brightness = rising ? Math.min(1.0F, Math.min(level, 1.0F - level) * 9.0F) : 1.0F;
-			float size = (float) (0.10D + 0.09D * ThreatFieldMotes.unit(seed, slot * 4 + 3));
+			float size = (float) (0.075D + 0.075D * ThreatFieldMotes.unit(seed, slot * 4 + 3));
 			drawBillboard(pose, buffers, SHARD, (float) point.x, Mth.lerp(level, 0.3F, maxY),
 					(float) point.z, size, slot * 47.0F + time * 0.68F, color, alpha * brightness * 0.8F);
 		}
@@ -646,10 +652,13 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				}
 			}
 			case "hunt_ray" -> {
-				drawLink(pose, buffers, offset, warning ? 0.075F : 0.25F,
-						warning ? color : 0xFFF6CD, fade * (warning ? 0.62F : 0.98F), time);
-				drawLink(pose, buffers, offset, radius, color, fade * (warning ? 0.34F : 0.61F), time);
-				drawEndpointRing(pose, buffers, offset, radius, color, fade * 0.75F);
+				if (warning) {
+					drawSolidBeam(buffers.getBuffer(RenderType.debugQuads()), pose.last(), Vec3.ZERO,
+							new Vec3(offset.x(), offset.y(), offset.z()), 0.025D, color, fade * 0.74F);
+				} else {
+					drawLink(pose, buffers, offset, 0.25F, 0xFFF6CD, fade * 0.98F, time);
+					drawLink(pose, buffers, offset, radius, color, fade * 0.61F, time);
+				}
 			}
 			case "gravity_pulse" -> {
 				if (entity.role() == ThreatVisualEntity.BEAM) {
@@ -685,7 +694,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			case "collapse_field" -> {
 				float flash = warning ? progress * 0.25F : Mth.clamp(entity.intensity(), 0.0F, 1.0F);
 				drawAuraRim(pose, buffers, radius, 0.042F, time, 8, color, fade * (0.66F + flash * 0.30F));
-				drawGround(pose, buffers, CRACK, radius * 0.85F, 0.033F, color, fade * (0.38F + flash * 0.55F));
+				drawGround(pose, buffers, CRACK, radius * 0.85F, 0.033F, color, fade * (0.23F + flash * 0.49F));
 				if (!warning) {
 					for (int i = 0; i < 4; i++) {
 						float angle = Mth.TWO_PI * i / 4.0F;
@@ -754,29 +763,26 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade);
 					return;
 				}
-				drawAuraRim(pose, buffers, radius, 0.037F, time, 6, color, fade * (impact ? 1.0F : 0.74F));
+				boolean vampire = "vampire".equals(entity.visualId());
+				// 吸血警示圈始终标记固定边界，球雾的脉冲不传到圈上。
+				drawAuraRim(pose, buffers, radius, 0.037F, time, vampire ? 0 : 6, color,
+						fade * (vampire ? 0.86F : impact ? 1.0F : 0.74F));
 				if (warning) {
 					drawGround(pose, buffers, RUNE, radius * 0.50F, 0.026F, color, fade * 0.62F);
+				} else if ("poison".equals(entity.visualId())) {
+					drawPoisonPlume(entity, pose, buffers, partialTick, radius, offset.y(), time, color, fade);
 				} else {
-					drawGround(pose, buffers, CLOUD, radius * 0.88F, 0.09F, color, fade * 0.31F);
-					for (int i = 0; i < 3; i++) {
-						float angle = Mth.TWO_PI * i / 3.0F + time * 0.018F;
-						drawBillboard(pose, buffers, CLOUD, radius * 0.37F * Mth.cos(angle), 0.68F + i * 0.24F,
-								radius * 0.37F * Mth.sin(angle), radius * 0.49F, (i - 1) * 24.0F,
-								color, fade * (impact ? 0.62F : 0.48F));
-					}
+					drawEximusCloud(entity.visualId(), pose, buffers, radius, time, color, fade, impact);
 				}
 			}
 			case "storm" -> {
 				if (entity.role() == ThreatVisualEntity.PRIMARY) {
 					drawLink(pose, buffers, offset, Math.max(radius, 0.16F), color, fade * 0.82F, time);
+				} else if (warning) {
+					drawStormTracking(pose, buffers, radius, time, color, fade);
 				} else {
-					drawAuraRim(pose, buffers, radius, 0.047F, time, 4, color, fade * 0.90F);
-					drawGround(pose, buffers, RUNE, radius * 0.48F, 0.058F, color, fade * 0.72F);
-					if (!warning && !impact) {
-						drawAuraRim(pose, buffers, radius * Mth.lerp(progress, 0.94F, 0.15F),
-								0.065F, time, 0, 0xFFF2AC, fade * 0.72F);
-					}
+					drawAuraRim(pose, buffers, radius, 0.047F, time, 0, impact ? 0xFFF4BD : color,
+							fade * (impact ? 0.97F : 0.78F + progress * 0.20F));
 					if (impact) {
 						drawGround(pose, buffers, CRACK, radius * 0.79F, 0.071F, 0xFFF4BD, fade);
 					}
@@ -797,6 +803,135 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			case "guardian" -> drawAuraRim(pose, buffers, radius, 0.036F, time, 8, color, fade * 0.67F);
 			default -> { }
 		}
+	}
+
+	private void drawPoisonPlume(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float radius, float sourceY, float time, int color, float fade) {
+		// 三小团毒雾错开出生，从躯干散向低处，末端先变淡再消失。
+		float source = Mth.clamp(sourceY, 0.22F, 1.70F);
+		drawBillboard(pose, buffers, POISON_CLOUD, 0.0F, source, 0.0F, radius * 0.20F,
+				12.0F * Mth.sin(time * 0.09F), color, fade * 0.31F);
+		for (int slot = 0; slot < 3; slot++) {
+			float cycle = (time + slot * 8.0F) / 24.0F;
+			float age = cycle - Mth.floor(cycle);
+			float travel = age * (2.0F - age);
+			float distance = radius * Mth.lerp(travel, 0.08F, 0.76F);
+			float angle = slot * Mth.TWO_PI / 3.0F + Mth.floor(cycle) * 1.71F;
+			float height = Mth.lerp(age, source, 0.30F);
+			float alpha = fade * Math.min(age * 7.0F, 1.0F - age) * 0.85F;
+			drawBillboard(pose, buffers, POISON_CLOUD, Mth.cos(angle) * distance, height,
+					Mth.sin(angle) * distance, radius * Mth.lerp(age, 0.16F, 0.31F),
+					slot * 67.0F, color, alpha);
+		}
+		drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.25D, radius), 0, 7,
+				partialTick, color, fade * 0.57F, 1.45F, false);
+	}
+
+	private static void drawEximusCloud(String id, PoseStack pose, MultiBufferSource buffers,
+			float radius, float time, int color, float fade, boolean impact) {
+		// 保留透明间隙，单层云纹不会把重叠区域堆成一整块剪影。
+		switch (id) {
+			case "vampire" -> drawVampireMist(pose, buffers, radius, time, color, fade, impact);
+			case "magnet" -> {
+				pose.pushPose();
+				// 贴图的旋臂从外向内顺时针弯曲。俯视时负 Y 转角才是顺时针。
+				pose.mulPose(Axis.YP.rotationDegrees(-time * 1.5F));
+				drawGround(pose, buffers, MAGNET_CLOUD, radius * 0.93F, 0.16F, color,
+						fade * (impact ? 0.72F : 0.54F));
+				pose.popPose();
+			}
+			default -> { }
+		}
+	}
+
+	private static void drawVampireMist(PoseStack pose, MultiBufferSource buffers,
+			float fieldRadius, float time, int color, float fade, boolean impact) {
+		float pulse = 0.5F + 0.5F * Mth.sin(time * 0.24F);
+		float radius = fieldRadius * (0.80F + pulse * 0.09F);
+		float height = fieldRadius * (0.21F + pulse * 0.035F);
+		float centerY = height + 0.08F;
+		// 贴地纹承担主体，淡球雾只补充侧面的体积。
+		drawGround(pose, buffers, VAMPIRE_CLOUD, radius, 0.13F, color,
+				fade * (0.41F + pulse * 0.08F + (impact ? 0.13F : 0.0F)));
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(VAMPIRE_CLOUD));
+		var matrix = pose.last();
+		int bands = 8;
+		int sides = 24;
+		float drift = -(time * 0.003F) % 1.0F;
+		float strength = fade * (0.32F + pulse * 0.10F + (impact ? 0.10F : 0.0F));
+		for (int row = 0; row < bands; row++) {
+			float v0 = row / (float) bands;
+			float v1 = (row + 1) / (float) bands;
+			float latitude0 = Mth.PI * (0.5F - v0);
+			float latitude1 = Mth.PI * (0.5F - v1);
+			float y0 = centerY + height * Mth.sin(latitude0);
+			float y1 = centerY + height * Mth.sin(latitude1);
+			float width0 = radius * Mth.cos(latitude0);
+			float width1 = radius * Mth.cos(latitude1);
+			float alpha0 = strength * Mth.clamp((v0 - 0.49F) * 3.0F, 0.075F, 1.0F);
+			float alpha1 = strength * Mth.clamp((v1 - 0.49F) * 3.0F, 0.075F, 1.0F);
+			for (int col = 0; col < sides; col++) {
+				float a = col / (float) sides;
+				float b = (col + 1) / (float) sides;
+				float ax = Mth.cos(Mth.TWO_PI * a), az = Mth.sin(Mth.TWO_PI * a);
+				float bx = Mth.cos(Mth.TWO_PI * b), bz = Mth.sin(Mth.TWO_PI * b);
+				float u0 = 2.0F * a + drift;
+				float u1 = 2.0F * b + drift;
+				vertex(buffer, matrix, ax * width0, y0, az * width0, u0, v0, color, alpha0);
+				vertex(buffer, matrix, ax * width1, y1, az * width1, u0, v1, color, alpha1);
+				vertex(buffer, matrix, bx * width1, y1, bz * width1, u1, v1, color, alpha1);
+				vertex(buffer, matrix, bx * width0, y0, bz * width0, u1, v0, color, alpha0);
+			}
+		}
+	}
+
+	private static void drawStormTracking(PoseStack pose, MultiBufferSource buffers,
+			float radius, float time, int color, float fade) {
+		var buffer = buffers.getBuffer(RenderType.debugQuads());
+		// 追踪只画两道短折线，锁定后才出现完整的 3 格范围。
+		pose.pushPose();
+		pose.mulPose(Axis.YP.rotationDegrees(time * 4.0F));
+		double size = Math.min(0.65D, radius * 0.40D);
+		for (int side = -1; side <= 1; side += 2) {
+			Vec3 start = new Vec3(-size * side, 0.20D, -size * 0.40D * side);
+			Vec3 bend = new Vec3(-size * 0.56D * side, 0.12D, size * 0.05D * side);
+			Vec3 end = new Vec3(-size * 0.20D * side, 0.26D, size * 0.19D * side);
+			drawSolidBeam(buffer, pose.last(), start, bend, 0.026D, color, fade * 0.74F);
+			drawSolidBeam(buffer, pose.last(), bend, end, 0.026D, color, fade * 0.74F);
+		}
+		pose.popPose();
+	}
+
+	private static void drawSolidBeam(VertexConsumer buffer, PoseStack.Pose matrix, Vec3 start, Vec3 end,
+			double halfWidth, int color, float alpha) {
+		Vec3 direction = end.subtract(start);
+		if (direction.lengthSqr() < 1.0E-6D) {
+			return;
+		}
+		Vec3 normal = direction.normalize();
+		Vec3 axis = Math.abs(normal.y) < 0.99D ? new Vec3(0.0D, 1.0D, 0.0D) : new Vec3(1.0D, 0.0D, 0.0D);
+		Vec3 u = normal.cross(axis).normalize().scale(halfWidth);
+		Vec3 v = normal.cross(u);
+		Vec3 a = u.add(v);
+		Vec3 b = u.subtract(v);
+		solidFace(buffer, matrix, start.add(a), start.add(b), end.add(b), end.add(a), color, alpha);
+		solidFace(buffer, matrix, start.add(b), start.subtract(a), end.subtract(a), end.add(b), color, alpha);
+		solidFace(buffer, matrix, start.subtract(a), start.subtract(b), end.subtract(b), end.subtract(a), color, alpha);
+		solidFace(buffer, matrix, start.subtract(b), start.add(a), end.add(a), end.subtract(b), color, alpha);
+	}
+
+	private static void solidFace(VertexConsumer buffer, PoseStack.Pose matrix,
+			Vec3 a, Vec3 b, Vec3 c, Vec3 d, int color, float alpha) {
+		solidVertex(buffer, matrix, a, color, alpha);
+		solidVertex(buffer, matrix, b, color, alpha);
+		solidVertex(buffer, matrix, c, color, alpha);
+		solidVertex(buffer, matrix, d, color, alpha);
+	}
+
+	private static void solidVertex(VertexConsumer buffer, PoseStack.Pose matrix, Vec3 point, int color, float alpha) {
+		buffer.vertex(matrix.pose(), (float) point.x, (float) point.y, (float) point.z)
+				.color((color >> 16) & 255, (color >> 8) & 255, color & 255, Math.round(alpha * 255.0F))
+				.endVertex();
 	}
 
 	private static void drawEndpointRing(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,

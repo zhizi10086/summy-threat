@@ -406,7 +406,7 @@ public final class LeaderActiveEffects {
 				}
 			}
 			if (now < cast.triggerTick() && elapsed % 2L == 0L) {
-				Vec3 end = rayEndpoint(owner, cast.origin(), cast.direction());
+				Vec3 end = clipRay(owner, cast.origin(), cast.direction()).getLocation();
 				LeaderVisuals.rayCharge(owner, cast.origin(), end, elapsed);
 			}
 			if (now >= cast.triggerTick()) {
@@ -427,7 +427,7 @@ public final class LeaderActiveEffects {
 		}
 		RAY.put(owner.getUUID(), new RayCast(now + 25L, target, origin, diff.normalize()));
 		READY.put(cooldownKey(owner, LeaderAbilityId.HUNT_RAY), now + 180L);
-		LeaderVisuals.rayCharge(owner, origin, rayEndpoint(owner, origin, diff.normalize()), 0L);
+		LeaderVisuals.rayCharge(owner, origin, clipRay(owner, origin, diff.normalize()).getLocation(), 0L);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, origin, SoundEvents.BEACON_POWER_SELECT, 0.75F, 1.25F);
 		}
@@ -583,7 +583,8 @@ public final class LeaderActiveEffects {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
-		Vec3 end = rayEndpoint(owner, cast.origin(), cast.direction());
+		BlockHitResult block = clipRay(owner, cast.origin(), cast.direction());
+		Vec3 end = block.getLocation();
 		for (LivingEntity target : lineTargets(owner, cast.origin(), end, 1.0D)) {
 			target.invulnerableTime = 0;
 			if (skillHurt(owner, target, owner.damageSources().indirectMagic(owner, owner),
@@ -592,6 +593,10 @@ public final class LeaderActiveEffects {
 			}
 		}
 		LeaderVisuals.rayImpact(owner, cast.origin(), end);
+		if (block.getType() == HitResult.Type.BLOCK) {
+			// 粒子从命中的方块表面外侧散开。
+			LeaderVisuals.rayBlockBurst(level, end.relative(block.getDirection(), 0.08D));
+		}
 		level.playSound(null, cast.origin().x, cast.origin().y, cast.origin().z,
 				SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 0.95F, 1.35F);
 	}
@@ -890,14 +895,10 @@ public final class LeaderActiveEffects {
 	}
 
 	// 预警沿用与猎杀射线命中检测相同的方块裁剪。
-	private static Vec3 rayEndpoint(LivingEntity owner, Vec3 origin, Vec3 direction) {
+	private static BlockHitResult clipRay(LivingEntity owner, Vec3 origin, Vec3 direction) {
 		Vec3 end = origin.add(direction.scale(20.0D));
-		if (!(owner.level() instanceof ServerLevel level)) {
-			return end;
-		}
-		BlockHitResult block = level.clip(new ClipContext(origin, end,
+		return owner.level().clip(new ClipContext(origin, end,
 				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner));
-		return block.getType() == HitResult.Type.MISS ? end : block.getLocation();
 	}
 
 	private static Vec3 clipEndpoint(LivingEntity owner, Vec3 start, Vec3 end) {

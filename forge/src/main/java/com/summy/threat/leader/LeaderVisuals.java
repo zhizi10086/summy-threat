@@ -89,10 +89,11 @@ public final class LeaderVisuals {
 
 	static void rayImpact(LivingEntity owner, Vec3 origin, Vec3 end) {
 		impact(owner, LeaderAbilityId.HUNT_RAY, origin, 1.0F, 0, end.subtract(origin));
-		if (owner.level() instanceof ServerLevel level) {
-			level.sendParticles(ParticleTypes.CRIT, end.x, end.y, end.z,
-					10, 0.35D, 0.35D, 0.35D, 0.04D);
-		}
+	}
+
+	static void rayBlockBurst(ServerLevel level, Vec3 point) {
+		level.sendParticles(ParticleTypes.CRIT, point.x, point.y, point.z,
+				10, 0.12D, 0.12D, 0.12D, 0.10D);
 	}
 
 	static void gravityWarning(LivingEntity owner, long elapsed) {

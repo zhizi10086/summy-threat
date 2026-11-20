@@ -304,6 +304,7 @@ public final class ThreatVisualEntity extends Entity {
 				case "legendary_riposte" -> 2.55D;
 				case "reverse_gravity" -> ReverseGravityAction.MOTE_HEIGHT;
 				case "collapsing_horizon", "doom_clock" -> 2.2D;
+				case "dragon_lair_pulse", "decay_tide" -> 1.6D;
 				default -> 0.8D;
 			};
 		}

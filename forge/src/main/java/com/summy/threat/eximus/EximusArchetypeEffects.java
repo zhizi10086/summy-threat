@@ -731,8 +731,9 @@ public final class EximusArchetypeEffects {
 
 	private static void tickPoison(LivingEntity owner) {
 		float pulse = Math.max(0.0F, (4 - owner.tickCount % 20) / 4.0F);
+		Vec3 plumeSource = new Vec3(0.0D, owner.getBbHeight() * 0.58D, 0.0D);
 		show(owner, EximusArchetype.POISON, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
-				owner.position(), POISON_RADIUS, 0.0F, pulse, Vec3.ZERO, 2);
+				owner.position(), POISON_RADIUS, 0.0F, pulse, plumeSource, 2);
 		if (owner.tickCount % 20 != 0 || !(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
