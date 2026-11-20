@@ -12,6 +12,7 @@ import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -42,6 +43,9 @@ public final class ThreatVisualEntity extends Entity {
 	// 多目标提示共用主代理。仅同步渲染所需的目标 ID 和冻结落点。
 	private static final EntityDataAccessor<CompoundTag> DETAILS = SynchedEntityData.defineId(
 			ThreatVisualEntity.class, EntityDataSerializers.COMPOUND_TAG);
+	// 附着来源仅用于服务器更新位置，不增加网络字段。
+	@javax.annotation.Nullable
+	private LivingEntity auraOwner;
 	private long expiresAt;
 	private int clientFadeStart;
 	private Vector3f previousOffset = new Vector3f();
@@ -70,6 +74,35 @@ public final class ThreatVisualEntity extends Entity {
 		visual.setPos(center.x, center.y, center.z);
 		visual.update(WARNING, 0.0F, radius, angle, intensity, 0, Vec3.ZERO);
 		return level.addFreshEntity(visual) ? visual : null;
+	}
+
+	@javax.annotation.Nullable
+	public static ThreatVisualEntity spawnLeaderAura(LivingEntity owner, String id, int color, float radius) {
+		if (!(owner.level() instanceof ServerLevel level) || !owner.isAlive()) {
+			return null;
+		}
+		ThreatVisualEntity visual = ModLegendaryEntities.THREAT_VISUAL.get().create(level);
+		if (visual == null) {
+			return null;
+		}
+		visual.auraOwner = owner;
+		visual.initialize(LEADER, id, AURA, color, Long.MAX_VALUE);
+		visual.setPos(owner.getX(), owner.getY(), owner.getZ());
+		visual.update(ACTIVE, 0.0F, radius, 0.0F, owner.getBbHeight(), 0, Vec3.ZERO);
+		return level.addFreshEntity(visual) ? visual : null;
+	}
+
+	/** 血战退出时沿用正常淡出。同一来源重新生效时复用现有代理。 */
+	public void setLeaderAuraActive(boolean active) {
+		if (isRemoved() || auraOwner == null) {
+			return;
+		}
+		if (active && phase() == FADING) {
+			entityData.set(PHASE, ACTIVE);
+			expiresAt = Long.MAX_VALUE;
+		} else if (!active && phase() != FADING) {
+			finish(LegendaryActionInstance.StopReason.COMPLETED);
+		}
 	}
 
 	void initialize(byte category, String id, byte role, int color, long expiresAt) {
@@ -188,6 +221,12 @@ public final class ThreatVisualEntity extends Entity {
 			previousOffset = offset();
 		} else if (level().getGameTime() > expiresAt) {
 			discard();
+		} else if (auraOwner != null) {
+			if (!auraOwner.isAlive() || auraOwner.level() != level()) {
+				discard();
+			} else {
+				setPos(auraOwner.getX(), auraOwner.getY(), auraOwner.getZ());
+			}
 		}
 	}
 
@@ -220,7 +259,9 @@ public final class ThreatVisualEntity extends Entity {
 			horizontal = (float) CollapsingHorizonAction.OUTER_RADIUS;
 		}
 		double height = JADE_BEAM_HEIGHT;
-		if (role() == PRIMARY) {
+		if (category() == LEADER && role() == AURA) {
+			height = Math.max(1.0D, intensity());
+		} else if (role() == PRIMARY) {
 			// 地面贴花之外仍有烟雾、悬浮光点和身体裂纹。
 			height = switch (visualId()) {
 				case "lair_breach" -> 2.0D;

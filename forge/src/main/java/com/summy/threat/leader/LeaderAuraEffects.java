@@ -1,5 +1,6 @@
 package com.summy.threat.leader;
 
+import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -12,6 +13,8 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -43,6 +46,8 @@ public final class LeaderAuraEffects {
 	}
 
 	private static final long LINGER_TICKS = 20L;
+	private static final Map<Source, ThreatVisualEntity> VISUALS = new HashMap<>();
+	private static final Set<ThreatVisualEntity> PENDING_VISUAL_REMOVALS = new HashSet<>();
 	private static final Map<Source, Map<UUID, Long>> MEMBERS = new HashMap<>();
 	private static final Map<Source, ResourceKey<Level>> SOURCE_LEVELS = new HashMap<>();
 	private static final Map<Kind, Set<UUID>> APPLIED = new HashMap<>();
@@ -73,15 +78,15 @@ public final class LeaderAuraEffects {
 			if (abilities.contains(id)) {
 				any = true;
 				refreshMembers(leader, kind, now);
+				updateVisual(leader, kind, id);
 			} else {
+				removeVisual(new Source(leader.getUUID(), kind));
 				removeMembers(leader, kind);
 			}
 		}
 		if (!any) {
 			cleanupLeader(leader);
-			return;
 		}
-		emitParticles(leader, abilities);
 	}
 
 	@SubscribeEvent
@@ -153,6 +158,8 @@ public final class LeaderAuraEffects {
 
 	@SubscribeEvent
 	public static void onServerStopped(ServerStoppedEvent event) {
+		VISUALS.clear();
+		PENDING_VISUAL_REMOVALS.clear();
 		MEMBERS.clear();
 		SOURCE_LEVELS.clear();
 		APPLIED.clear();
@@ -167,6 +174,13 @@ public final class LeaderAuraEffects {
 	}
 
 	public static void cleanupLevel(ServerLevel level) {
+		VISUALS.entrySet().removeIf(entry -> {
+			if (entry.getValue().level() != level) {
+				return false;
+			}
+			entry.getValue().discard();
+			return true;
+		});
 		ResourceKey<Level> dimension = level.dimension();
 		Set<UUID> owners = new HashSet<>();
 		for (Map.Entry<Source, ResourceKey<Level>> entry : new HashMap<>(SOURCE_LEVELS).entrySet()) {
@@ -184,10 +198,34 @@ public final class LeaderAuraEffects {
 		}
 	}
 
+	@SubscribeEvent
+	public static void onEntityLeave(EntityLeaveLevelEvent event) {
+		if (event.getLevel() instanceof ServerLevel && event.getEntity() instanceof LivingEntity living) {
+			// 区块卸载会在遍历实体时发出离开事件，等本刻结束再移除代理。
+			for (Kind kind : Kind.values()) {
+				Source source = new Source(living.getUUID(), kind);
+				ThreatVisualEntity visual = VISUALS.get(source);
+				if (visual != null && visual.level() == event.getLevel()) {
+					VISUALS.remove(source);
+					PENDING_VISUAL_REMOVALS.add(visual);
+				}
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onServerTick(TickEvent.ServerTickEvent event) {
+		if (event.phase == TickEvent.Phase.END && !PENDING_VISUAL_REMOVALS.isEmpty()) {
+			PENDING_VISUAL_REMOVALS.forEach(ThreatVisualEntity::discard);
+			PENDING_VISUAL_REMOVALS.clear();
+		}
+	}
+
 	public static void cleanupLeader(LivingEntity leader) {
 		UUID owner = leader.getUUID();
 		for (Kind kind : Kind.values()) {
 			Source source = new Source(owner, kind);
+			removeVisual(source);
 			MEMBERS.remove(source);
 			SOURCE_LEVELS.remove(source);
 		}
@@ -199,13 +237,10 @@ public final class LeaderAuraEffects {
 	}
 
 	private static void refreshMembers(LivingEntity leader, Kind kind, long now) {
-		List<LivingEntity> candidates;
-		if (kind == Kind.COMMAND || kind == Kind.BASTION || kind == Kind.BLOODLUST) {
-			candidates = LeaderTargeting.supportTargets(leader, 8.0D);
-		} else {
-			double radius = kind == Kind.INTIMIDATION ? 6.0D : 6.0D;
-			candidates = LeaderTargeting.offensiveTargets(leader, radius);
-		}
+		double radius = LeaderVisuals.auraRadius(abilityFor(kind));
+		List<LivingEntity> candidates = kind == Kind.INTIMIDATION || kind == Kind.SUPPRESSION
+				? LeaderTargeting.offensiveTargets(leader, radius)
+				: LeaderTargeting.supportTargets(leader, radius);
 		if (kind == Kind.BLOODLUST) {
 			boolean previous = BLOODLUST_ACTIVE.getOrDefault(leader.getUUID(), false);
 			double maxHealth = Math.max(1.0D, leader.getMaxHealth());
@@ -219,7 +254,6 @@ public final class LeaderAuraEffects {
 						SoundEvents.RAVAGER_ROAR, SoundSource.HOSTILE, 0.55F, 1.2F);
 			}
 		}
-		LeaderVisuals.auraTargets(leader, abilityFor(kind), candidates);
 
 		Source source = new Source(leader.getUUID(), kind);
 		SOURCE_LEVELS.put(source, leader.level().dimension());
@@ -366,11 +400,29 @@ public final class LeaderAuraEffects {
 		};
 	}
 
-	private static void emitParticles(LivingEntity leader, List<LeaderAbilityId> abilities) {
-		for (LeaderAbilityId id : abilities) {
-			if (id.aura()) {
-				LeaderVisuals.auraLeader(leader, id);
+	private static void updateVisual(LivingEntity leader, Kind kind, LeaderAbilityId id) {
+		Source source = new Source(leader.getUUID(), kind);
+		boolean active = kind != Kind.BLOODLUST || BLOODLUST_ACTIVE.getOrDefault(source.owner(), false);
+		ThreatVisualEntity visual = VISUALS.get(source);
+		if (visual != null && (visual.isRemoved() || visual.level() != leader.level())) {
+			removeVisual(source);
+			visual = null;
+		}
+		if (visual != null) {
+			visual.setLeaderAuraActive(active);
+		} else if (active) {
+			visual = ThreatVisualEntity.spawnLeaderAura(leader, id.id(), id.color(),
+					(float) LeaderVisuals.auraRadius(id));
+			if (visual != null) {
+				VISUALS.put(source, visual);
 			}
+		}
+	}
+
+	private static void removeVisual(Source source) {
+		ThreatVisualEntity visual = VISUALS.remove(source);
+		if (visual != null) {
+			visual.discard();
 		}
 	}
 }

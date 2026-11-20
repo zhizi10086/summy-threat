@@ -90,7 +90,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			return;
 		}
 		if (entity.role() == ThreatVisualEntity.AURA) {
-			drawAura(pose, buffers, entity.radius(), color, fade * 0.65F);
+			if (entity.category() == ThreatVisualEntity.LEADER) {
+				drawLeaderAura(entity, pose, buffers, partialTick, color, fade);
+			} else {
+				drawAura(pose, buffers, entity.radius(), color, fade * 0.65F);
+			}
 			return;
 		}
 		if (entity.role() == ThreatVisualEntity.GROUND_RING) {
@@ -604,6 +608,75 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			drawBillboard(pose, buffers, SHARD, (float) point.x, Mth.lerp(level, 0.3F, maxY),
 					(float) point.z, size, slot * 47.0F + time * 0.68F, color, alpha * brightness * 0.8F);
 		}
+	}
+
+	private static void drawLeaderAura(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float fade) {
+		float time = entity.moteTime(partialTick);
+		float alpha;
+		float y;
+		int divisions;
+		switch (entity.visualId()) {
+			case "command_aura" -> {
+				alpha = 0.80F;
+				y = 0.025F;
+				divisions = 4;
+			}
+			case "intimidation_aura" -> {
+				alpha = 0.68F + 0.15F * Mth.sin(time * 0.19F);
+				y = 0.045F;
+				divisions = 0;
+			}
+			case "bastion_aura" -> {
+				alpha = 0.77F;
+				y = 0.063F;
+				divisions = 8;
+				drawAura(pose, buffers, Math.max(0.45F, entity.intensity() * 0.56F), color, fade * 0.42F);
+			}
+			case "suppression_aura" -> {
+				alpha = 0.61F;
+				y = 0.082F;
+				divisions = 12;
+			}
+			case "bloodlust_aura" -> {
+				alpha = 0.73F + 0.16F * Mth.sin(time * 0.31F);
+				y = 0.10F;
+				divisions = 0;
+			}
+			default -> {
+				return;
+			}
+		}
+		drawAuraRim(pose, buffers, entity.radius(), y, time, divisions, color, fade * alpha);
+	}
+
+	private static void drawAuraRim(PoseStack pose, MultiBufferSource buffers, float radius,
+			float y, float time, int divisions, int color, float alpha) {
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(RING));
+		var matrix = pose.last();
+		int segments = 64;
+		float uvOuter = RING_OUTER_DIAMETER_UV * 0.5F;
+		// 只取原圆环最外侧的像素，露出内环区域的地面。
+		float uvInner = 56.0F / 128.0F;
+		float inner = radius * uvInner / uvOuter;
+		for (int i = 0; i < segments; i++) {
+			float a = Mth.TWO_PI * i / segments;
+			float b = Mth.TWO_PI * (i + 1) / segments;
+			float ax = Mth.cos(a), az = Mth.sin(a), bx = Mth.cos(b), bz = Mth.sin(b);
+			float light = divisions == 0 ? 1.0F
+					: 0.72F + 0.28F * Math.max(0.0F, Mth.cos(a * divisions - time * 0.045F));
+			float opacity = alpha * light;
+			rimVertex(buffer, matrix, ax, az, inner, uvInner, y, color, opacity * 0.62F);
+			rimVertex(buffer, matrix, bx, bz, inner, uvInner, y, color, opacity * 0.62F);
+			rimVertex(buffer, matrix, bx, bz, radius, uvOuter, y, color, opacity);
+			rimVertex(buffer, matrix, ax, az, radius, uvOuter, y, color, opacity);
+		}
+	}
+
+	private static void rimVertex(VertexConsumer buffer, PoseStack.Pose matrix,
+			float x, float z, float radius, float uvRadius, float y, int color, float alpha) {
+		vertex(buffer, matrix, x * radius, y, z * radius,
+				0.5F + x * uvRadius, 0.5F + z * uvRadius, color, alpha);
 	}
 
 	private static void drawBodyCrack(PoseStack pose, MultiBufferSource buffers,

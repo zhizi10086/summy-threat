@@ -15,8 +15,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
-import java.util.List;
-
 /** 区域首领技能的高辨识粒子与阶段音效。 */
 public final class LeaderVisuals {
 	private static final float OUTLINE_SCALE = 1.3F;
@@ -56,45 +54,6 @@ public final class LeaderVisuals {
 		level.sendParticles(ParticleTypes.END_ROD,
 				entity.getX(), entity.getY() + entity.getBbHeight() * 0.65D, entity.getZ(),
 				2, 0.35D, 0.35D, 0.35D, 0.01D);
-	}
-
-	public static void auraLeader(LivingEntity leader, LeaderAbilityId id) {
-		if (!(leader.level() instanceof ServerLevel level) || !id.aura()) {
-			return;
-		}
-		double radius = auraRadius(id);
-		int count = radius >= 8.0D ? 40 : 32;
-		groundRing(level, leader.position(), radius, id.color(), count, OUTLINE_SCALE, 0.08D);
-		bodyOrbit(level, leader, id.color(), 0.75D, 8, leader.tickCount / 10.0D, 1.15F);
-		switch (id.id()) {
-			case "command_aura", "bastion_aura" -> level.sendParticles(ParticleTypes.END_ROD,
-					leader.getX(), leader.getY() + 0.25D, leader.getZ(),
-					4, 0.8D, 0.25D, 0.8D, 0.005D);
-			case "intimidation_aura" -> level.sendParticles(ParticleTypes.SMOKE,
-					leader.getX(), leader.getY() + 0.35D, leader.getZ(),
-					6, 1.0D, 0.45D, 1.0D, 0.01D);
-			case "suppression_aura" -> level.sendParticles(ParticleTypes.SMOKE,
-					leader.getX(), leader.getY() + 0.12D, leader.getZ(),
-					6, 1.1D, 0.15D, 1.1D, 0.005D);
-			case "bloodlust_aura" -> level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME,
-					leader.getX(), leader.getY() + 0.5D, leader.getZ(),
-					6, 0.8D, 0.55D, 0.8D, 0.01D);
-			default -> {
-			}
-		}
-	}
-
-	public static void auraTargets(LivingEntity leader, LeaderAbilityId id,
-			List<LivingEntity> targets) {
-		if (!(leader.level() instanceof ServerLevel level) || targets.isEmpty()) {
-			return;
-		}
-		DustParticleOptions dust = dust(id.color(), 1.05F);
-		for (LivingEntity target : targets) {
-			groundRing(level, target.position(), 0.48D, id.color(), 8, 1.0F, 0.06D);
-			level.sendParticles(dust, target.getX(), target.getY() + target.getBbHeight() * 0.7D,
-					target.getZ(), 3, 0.25D, 0.2D, 0.25D, 0.005D);
-		}
 	}
 
 	public static void tectonicWarning(ServerLevel level, Vec3 point, long elapsed) {
