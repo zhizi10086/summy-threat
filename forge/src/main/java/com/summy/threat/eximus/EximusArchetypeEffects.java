@@ -1,6 +1,9 @@
 package com.summy.threat.eximus;
 
+import com.summy.threat.legendary.SkillVisuals;
+import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.mixin.PathNavigationAccessor;
+import com.summy.threat.api.event.ThreatArchetypeChangedEvent;
 import com.summy.threat.equipment.ArmorAffixEffects;
 import com.summy.threat.equipment.ThreatCategory;
 import com.summy.threat.equipment.ThreatHitContext;
@@ -17,6 +20,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -37,6 +41,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -130,6 +135,9 @@ public final class EximusArchetypeEffects {
 		if (entity.level().isClientSide()) {
 			return;
 		}
+		if (ScalingState.enabled()) {
+			updateFrostShieldVisual(entity);
+		}
 		if (!ScalingState.enabled() || !EximusShield.isEximus(entity)) {
 			// 标签被清空/破盾后不再推进原型，同时兜底移除前摇定身。
 			if (STORM.containsKey(entity.getUUID())) {
@@ -158,9 +166,44 @@ public final class EximusArchetypeEffects {
 			tickStorm(entity, now);
 		} else if (archetype == EximusArchetype.SHOCK) {
 			tickShock(entity, now);
+		} else if (archetype == EximusArchetype.GUARDIAN) {
+			tickGuardianVisual(entity);
 		} else if (archetype == EximusArchetype.VAMPIRE
 				|| archetype == EximusArchetype.MAGNET) {
 			tickClouds(entity, archetype, now);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onEntityLeave(EntityLeaveLevelEvent event) {
+		if (!(event.getLevel() instanceof ServerLevel) || !(event.getEntity() instanceof LivingEntity owner)) {
+			return;
+		}
+		UUID id = owner.getUUID();
+		// 丢弃旧维度的场地与落点。已授予的冰盾随受益者保留。
+		FLAME.remove(id);
+		FROST_STATE.remove(id);
+		FROST_PENDING.remove(id);
+		SHOCK.remove(id);
+		CLOUDS.remove(id);
+		if (STORM.containsKey(id)) {
+			resetStorm(owner, false);
+		} else if (ROOTED.contains(id)) {
+			root(owner, false);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onArchetypeChanged(ThreatArchetypeChangedEvent event) {
+		LivingEntity owner = event.getEntity();
+		if (!(owner.level() instanceof ServerLevel) || event.getOldArchetype().isEmpty()) {
+			return;
+		}
+		// 冰盾已经授予受益者，原型变化只收掉该实体作为施法者的霜环。
+		if (EximusArchetype.FROST.id().equals(event.getOldArchetype())) {
+			SkillVisuals.finish(owner, EximusArchetype.FROST.id(), "field");
+		} else {
+			SkillVisuals.clear(owner, event.getOldArchetype());
 		}
 	}
 
@@ -365,8 +408,15 @@ public final class EximusArchetypeEffects {
 
 	/** 原型清除/死亡时撤销电涌的临时速度、台阶、跟随范围与节点容差。 */
 	private static void resetStorm(LivingEntity owner) {
+		resetStorm(owner, true);
+	}
+
+	private static void resetStorm(LivingEntity owner, boolean clearVisuals) {
 		StormState state = STORM.remove(owner.getUUID());
 		if (state != null) {
+			if (clearVisuals) {
+				SkillVisuals.clear(owner, EximusArchetype.STORM.id());
+			}
 			applyStormWaypoint(owner, state, false);
 		}
 		if (owner instanceof Mob mob) {
@@ -383,18 +433,28 @@ public final class EximusArchetypeEffects {
 		return dx * dx + dz * dz;
 	}
 
-	private static void groundRing(LivingEntity owner, double radius, Vector3f color) {
-		if (!(owner.level() instanceof ServerLevel level)) {
-			return;
-		}
-		int count = Math.max(16, (int) (radius * 4.0D));
-		DustParticleOptions dust = new DustParticleOptions(color, 0.9F);
-		for (int i = 0; i < count; i++) {
-			double angle = Math.PI * 2.0D * i / count;
-			double x = owner.getX() + Math.cos(angle) * radius;
-			double z = owner.getZ() + Math.sin(angle) * radius;
-			level.sendParticles(dust, x, owner.getY() + 0.08D, z, 1, 0.02D, 0.0D, 0.02D, 0.0D);
-		}
+	private static void show(LivingEntity owner, EximusArchetype archetype, String slot,
+			byte role, byte phase, Vec3 origin, double radius,
+			float progress, float intensity, Vec3 offset, int lifetime) {
+		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, archetype.id(), archetype.color(),
+				slot, role, phase, origin, (float) radius, progress, intensity, 0, offset, lifetime);
+	}
+
+	private static Vec3 chest(LivingEntity entity) {
+		return entity.position().add(0.0D, entity.getBbHeight() * 0.52D, 0.0D);
+	}
+
+	private static void showLink(LivingEntity owner, EximusArchetype archetype, String slot,
+			Vec3 origin, Vec3 end, int lifetime) {
+		show(owner, archetype, slot, ThreatVisualEntity.BEAM, ThreatVisualEntity.IMPACT,
+				origin, 0.16D, 0.0F, 1.0F, end.subtract(origin), lifetime);
+	}
+
+	static void showShield(LivingEntity entity, String id, int color, String slot, byte phase,
+			float amount, int lifetime) {
+		SkillVisuals.show(entity, ThreatVisualEntity.EXIMUS, id, color, slot, ThreatVisualEntity.AURA,
+				phase, entity.position(), Math.max(0.45F, entity.getBbWidth() * 0.7F),
+				0.0F, amount, 0, new Vec3(0.0D, entity.getBbHeight(), 0.0D), lifetime);
 	}
 
 	// ==================== 烈焰 ====================
@@ -406,6 +466,7 @@ public final class EximusArchetypeEffects {
 					&& currentTargetInRange(owner, FLAME_RADIUS)) {
 				FLAME.put(owner.getUUID(), new FlameCast(now));
 				FLAME_READY.put(owner.getUUID(), now + FLAME_COOLDOWN);
+				showFlame(owner, ThreatVisualEntity.WARNING, 0.8D, 0.0F);
 				if (owner.level() instanceof ServerLevel level) {
 					level.playSound(null, owner.getX(), owner.getY(), owner.getZ(),
 							SoundEvents.BLAZE_SHOOT, SoundSource.HOSTILE, 0.8F, 0.8F);
@@ -416,12 +477,16 @@ public final class EximusArchetypeEffects {
 		root(owner, true);
 		long elapsed = now - cast.start;
 		if (elapsed < 20L) {
-			ringParticles(owner, 0.8D, ParticleTypes.FLAME);
+			showFlame(owner, ThreatVisualEntity.WARNING, 0.8D, elapsed / 20.0F);
 			return;
 		}
 		if (elapsed <= 50L) {
 			double radius = FLAME_RADIUS * (elapsed - 20L) / 30.0D;
-			ringParticles(owner, radius, ParticleTypes.FLAME);
+			showFlame(owner, ThreatVisualEntity.ACTIVE, radius, (elapsed - 20L) / 30.0F);
+			if ((elapsed == 20L || elapsed == 50L) && owner.level() instanceof ServerLevel level) {
+				level.sendParticles(ParticleTypes.FLAME, owner.getX(), owner.getY() + 0.2D, owner.getZ(),
+						8, 0.45D, 0.15D, 0.45D, 0.02D);
+			}
 			for (LivingEntity target : targets(owner, FLAME_RADIUS, true)) {
 				double distance = target.distanceTo(owner);
 				if (distance < radius - 0.75D || distance > radius + 0.75D
@@ -440,15 +505,19 @@ public final class EximusArchetypeEffects {
 							() -> pushTarget(target, dir.x * 1.2D, 0.3D, dir.z * 1.2D));
 				}
 			}
-			if ((elapsed & 1L) == 0L) {
-				ringParticles(owner, radius, ParticleTypes.SMOKE);
-			}
 			return;
 		}
 		FLAME.remove(owner.getUUID());
+		SkillVisuals.finish(owner, EximusArchetype.FLAME.id(), "cast");
 		root(owner, false);
 	}
 
+	private static void showFlame(LivingEntity owner, byte phase, double radius, float progress) {
+		show(owner, EximusArchetype.FLAME, "cast", ThreatVisualEntity.PRIMARY, phase,
+				owner.position(), radius, progress, 1.0F, Vec3.ZERO, 2);
+	}
+
+	/** 保留苦力怕引线起始时的单次电弧。 */
 	private static void ringParticles(LivingEntity owner, double radius, net.minecraft.core.particles.SimpleParticleType particle) {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
@@ -468,11 +537,10 @@ public final class EximusArchetypeEffects {
 		FrostState state = FROST_STATE.computeIfAbsent(owner.getUUID(), id -> new FrostState(now));
 		long elapsed = now - state.start;
 		if (elapsed < 20L) {
-			// 初始 1 秒冰环前摇：停止移动，环状雪花预警。
+			// 初始 1 秒冰环前摇，按现有半径扩张。
 			root(owner, true);
-			if (owner.tickCount % 4 == 0) {
-				ringParticles(owner, 1.0D + elapsed * 0.04D, ParticleTypes.SNOWFLAKE);
-			}
+			show(owner, EximusArchetype.FROST, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING,
+					owner.position(), 1.0D + elapsed * 0.04D, elapsed / 20.0F, 1.0F, Vec3.ZERO, 2);
 			return;
 		}
 		root(owner, false);
@@ -513,9 +581,9 @@ public final class EximusArchetypeEffects {
 				applyFrostSlow(target, now + 20L);
 			}
 		}
-		if (owner.tickCount % 10 == 0) {
-			groundRing(owner, 3.0D, new Vector3f(0.61F, 0.91F, 1.0F));
-		}
+		float pulse = Math.max(0.0F, (4 - owner.tickCount % 10) / 4.0F);
+		show(owner, EximusArchetype.FROST, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
+				owner.position(), 3.0D, 0.0F, pulse, Vec3.ZERO, 2);
 	}
 
 	private static boolean frostGranted(LivingEntity target) {
@@ -530,7 +598,18 @@ public final class EximusArchetypeEffects {
 		target.getPersistentData().putBoolean(TAG_FROST_GRANTED, true);
 		FROST_SHIELDS.put(target.getUUID(), new FrostShield(max));
 		FROST_GRANTED.add(target.getUUID());
-		ringParticles(target, 0.8D, ParticleTypes.SNOWFLAKE);
+		updateFrostShieldVisual(target);
+	}
+
+	/** 冰盾归受益者所有，重新载入后直接读取持久剩余值。 */
+	private static void updateFrostShieldVisual(LivingEntity target) {
+		CompoundTag data = target.getPersistentData();
+		double amount = data.getDouble(TAG_FROST_SHIELD);
+		if (amount > 0.0D) {
+			double max = Math.max(amount, data.getDouble(TAG_FROST_SHIELD_MAX));
+			showShield(target, EximusArchetype.FROST.id(), EximusArchetype.FROST.color(), "shield",
+					ThreatVisualEntity.ACTIVE, (float) (amount / max), 2);
+		}
 	}
 
 	private static FrostShield frostShieldOf(LivingEntity target) {
@@ -553,6 +632,8 @@ public final class EximusArchetypeEffects {
 		FROST_SHIELDS.remove(target.getUUID());
 		target.getPersistentData().remove(TAG_FROST_SHIELD);
 		target.getPersistentData().remove(TAG_FROST_SHIELD_MAX);
+		showShield(target, EximusArchetype.FROST.id(), EximusArchetype.FROST.color(), "shield",
+				ThreatVisualEntity.IMPACT, 1.0F, 6);
 		if (target.level() instanceof ServerLevel level) {
 			level.sendParticles(ParticleTypes.SNOWFLAKE, target.getX(),
 					target.getY() + target.getBbHeight() * 0.5D, target.getZ(),
@@ -649,6 +730,9 @@ public final class EximusArchetypeEffects {
 	// ==================== 剧毒 ====================
 
 	private static void tickPoison(LivingEntity owner) {
+		float pulse = Math.max(0.0F, (4 - owner.tickCount % 20) / 4.0F);
+		show(owner, EximusArchetype.POISON, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
+				owner.position(), POISON_RADIUS, 0.0F, pulse, Vec3.ZERO, 2);
 		if (owner.tickCount % 20 != 0 || !(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
@@ -695,7 +779,9 @@ public final class EximusArchetypeEffects {
 		}
 
 		boolean sprinting = state.sprint > 0 && !paused;
+		Vec3 sprintTrail = Vec3.ZERO;
 		if (sprinting) {
+			sprintTrail = new Vec3(state.lastX - owner.getX(), 0.0D, state.lastZ - owner.getZ());
 			// 4× 速度下原版节点容差太小：连续 10 tick 卡住/几乎不位移就中止本次冲刺，
 			// 让 AI 在 2 秒休息期重新寻路，避免原地绕圈。
 			boolean stuck = owner instanceof Mob mob && mob.getNavigation().isStuck()
@@ -715,9 +801,12 @@ public final class EximusArchetypeEffects {
 		}
 		applyStormSpeed(owner, sprinting);
 		applyStormWaypoint(owner, state, sprinting);
-		if (sprinting && owner.level() instanceof ServerLevel level && owner.tickCount % 4 == 0) {
-			level.sendParticles(ParticleTypes.ELECTRIC_SPARK, owner.getX(), owner.getY() + 0.3D, owner.getZ(),
-					2, 0.3D, 0.2D, 0.3D, 0.01D);
+		if (sprinting && sprintTrail.horizontalDistanceSqr() > 1.0E-4D) {
+			show(owner, EximusArchetype.STORM, "sprint", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
+					owner.position().add(0.0D, 0.5D, 0.0D), 0.45D, 0.0F, 1.0F,
+					sprintTrail.normalize().scale(2.4D), 2);
+		} else {
+			SkillVisuals.finish(owner, EximusArchetype.STORM.id(), "sprint");
 		}
 		tickCreeperFuse(owner);
 
@@ -742,10 +831,9 @@ public final class EximusArchetypeEffects {
 			if (elapsed < 60L) {
 				if (owner.level() instanceof ServerLevel level) {
 					updateStormTracking(owner, state, level);
-					for (LockSlot slot : state.lockSlots) {
-						level.sendParticles(ParticleTypes.ELECTRIC_SPARK,
-								slot.point.x, slot.point.y + 0.2D, slot.point.z,
-								8, 0.8D, 0.2D, 0.8D, 0.01D);
+					for (int index = 0; index < state.lockSlots.size(); index++) {
+						showStormPoint(owner, index, state.lockSlots.get(index).point,
+								ThreatVisualEntity.WARNING, elapsed / 60.0F, 2);
 					}
 				}
 				return;
@@ -753,18 +841,14 @@ public final class EximusArchetypeEffects {
 			if (state.points.isEmpty()) {
 				state.points = state.lockSlots.stream().map(slot -> slot.point).toList();
 			}
-			for (Vec3 point : state.points) {
-				if (elapsed < 80L && owner.level() instanceof ServerLevel level) {
-					// 1 秒锁定期：落点固定，用收缩的电弧圈提示玩家离开 2.5 格范围。
-					double radius = STORM_STRIKE_RADIUS * (1.0D - (elapsed - 60L) / 20.0D) + 0.2D;
-					DustParticleOptions dust = new DustParticleOptions(new Vector3f(1.0F, 0.88F, 0.4F), 0.9F);
-					for (int i = 0; i < 16; i++) {
-						double angle = Math.PI * 2.0D * i / 16.0D;
-						level.sendParticles(dust, point.x + Math.cos(angle) * radius, point.y + 0.15D,
-								point.z + Math.sin(angle) * radius, 1, 0.02D, 0.0D, 0.02D, 0.0D);
-					}
+			for (int index = 0; index < state.points.size(); index++) {
+				Vec3 point = state.points.get(index);
+				if (elapsed < 80L && owner.level() instanceof ServerLevel) {
+					// 最后一秒固定落点，收缩刻度与实际 3 格边界同时绘制。
+					showStormPoint(owner, index, point, ThreatVisualEntity.ACTIVE, (elapsed - 60L) / 20.0F, 2);
 				} else if (!state.struck && elapsed >= 80L) {
 					strikeLightning(owner, point);
+					showStormPoint(owner, index, point, ThreatVisualEntity.IMPACT, 1.0F, 6);
 				}
 			}
 			if (elapsed >= 80L) {
@@ -776,6 +860,12 @@ public final class EximusArchetypeEffects {
 				state.points = List.of();
 			}
 		}
+	}
+
+	private static void showStormPoint(LivingEntity owner, int index, Vec3 point, byte phase,
+			float progress, int lifetime) {
+		show(owner, EximusArchetype.STORM, "strike_" + index, ThreatVisualEntity.MARKER, phase,
+				point, STORM_STRIKE_RADIUS, progress, 1.0F, Vec3.ZERO, lifetime);
 	}
 
 	private static void stormStartFx(LivingEntity owner) {
@@ -909,6 +999,7 @@ public final class EximusArchetypeEffects {
 				state = new ShockState(now, aimDirection(owner));
 				SHOCK.put(owner.getUUID(), state);
 				SHOCK_READY.put(owner.getUUID(), now + 160L);
+				showShockPath(owner, state, 0.0F);
 				if (owner.level() instanceof ServerLevel level) {
 					level.playSound(null, owner.getX(), owner.getY(), owner.getZ(),
 							SoundEvents.RAVAGER_ROAR, SoundSource.HOSTILE, 0.6F, 1.3F);
@@ -919,24 +1010,11 @@ public final class EximusArchetypeEffects {
 		root(owner, true);
 		long elapsed = now - state.start;
 		if (elapsed < 20L) {
-			// 1.0 秒直线预警：沿固定朝向铺一条粒子线。
-			if (owner.level() instanceof ServerLevel level) {
-				DustParticleOptions dust = new DustParticleOptions(new Vector3f(1.0F, 0.69F, 0.0F), 0.9F);
-				for (int i = 0; i <= 24; i++) {
-					Vec3 point = owner.position().add(state.direction.scale(SHOCK_RANGE * i / 24.0D));
-					level.sendParticles(dust, point.x, owner.getY() + 0.1D, point.z, 1,
-							0.02D, 0.0D, 0.02D, 0.0D);
-					if (i % 4 == 0) {
-						level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, owner.getY() + 0.2D, point.z,
-								1, 0.05D, 0.02D, 0.05D, 0.01D);
-					}
-					if (i % 6 == 0) {
-						level.sendParticles(ParticleTypes.CRIT, point.x, owner.getY() + 0.15D, point.z,
-								1, 0.05D, 0.02D, 0.05D, 0.01D);
-					}
-				}
-			}
+			showShockPath(owner, state, elapsed / 20.0F);
 			return;
+		}
+		if (elapsed == 20L) {
+			SkillVisuals.finish(owner, EximusArchetype.SHOCK.id(), "path");
 		}
 		for (int i = 0; i < 8; i++) {
 			long columnStart = 20L + i * 4L;
@@ -946,20 +1024,14 @@ public final class EximusArchetypeEffects {
 			double distance = SHOCK_COLUMN_SPACING * (i + 1);
 			Vec3 point = owner.position().add(state.direction.scale(distance));
 			if (elapsed < columnStart + 8L) {
-				if (owner.level() instanceof ServerLevel level) {
-					shockColumnWarning(level, point, (elapsed - columnStart) / 8.0D);
-				}
+				showShockColumn(owner, i, point, ThreatVisualEntity.WARNING, (elapsed - columnStart) / 8.0F);
 				continue;
 			}
-			if (owner.level() instanceof ServerLevel level) {
-				if (state.burst.add(i)) {
-					shockBurst(level, point);
-				}
-				// 完整柱状粒子只在激活首 2 tick 发射；0.6 秒判定窗口内不再持续堆叠。
-				if (elapsed < columnStart + 10L) {
-					shockColumnActive(level, owner, point);
-				}
+			if (owner.level() instanceof ServerLevel level && state.burst.add(i)) {
+				shockBurst(level, point);
 			}
+			byte phase = elapsed < columnStart + 10L ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE;
+			showShockColumn(owner, i, point, phase, (elapsed - columnStart - 8L) / 12.0F);
 			for (LivingEntity target : targetsAt(owner, point, SHOCK_COLUMN_RADIUS)) {
 				if (!state.hit.add(target.getUUID() + "#" + i)) {
 					continue;
@@ -982,54 +1054,20 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	/** 冲击柱 0.4 秒预警：地面扩张环 + 垂直白色预警光束。 */
-	private static void shockColumnWarning(ServerLevel level, Vec3 point, double progress) {
-		DustParticleOptions amber = new DustParticleOptions(new Vector3f(1.0F, 0.69F, 0.0F), 1.0F);
-		double radius = 0.3D + 0.8D * Math.max(0.0D, Math.min(1.0D, progress));
-		for (int i = 0; i < 16; i++) {
-			double angle = Math.PI * 2.0D * i / 16.0D;
-			level.sendParticles(amber, point.x + Math.cos(angle) * radius, point.y + 0.08D,
-					point.z + Math.sin(angle) * radius, 1, 0.02D, 0.0D, 0.02D, 0.0D);
-		}
-		for (double y = 0.2D; y <= 2.0D; y += 0.4D) {
-			level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, point.y + y, point.z,
-					1, 0.04D, 0.0D, 0.04D, 0.0D);
-			if (progress > 0.75D) {
-				level.sendParticles(ParticleTypes.END_ROD, point.x, point.y + y, point.z,
-						1, 0.03D, 0.0D, 0.03D, 0.0D);
-			}
-		}
-		level.sendParticles(ParticleTypes.CRIT, point.x, point.y + 0.2D, point.z,
-				3, 0.25D, 0.1D, 0.25D, 0.01D);
+	private static void showShockPath(LivingEntity owner, ShockState state, float progress) {
+		show(owner, EximusArchetype.SHOCK, "path", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING,
+				owner.position(), SHOCK_COLUMN_RADIUS, progress, 1.0F, state.direction.scale(SHOCK_RANGE), 2);
 	}
 
-	/** 冲击柱激活：琥珀尘柱 + 白色核心 + 电弧 + 石块碎屑。 */
-	private static void shockColumnActive(ServerLevel level, LivingEntity owner, Vec3 point) {
-		DustParticleOptions amber = new DustParticleOptions(new Vector3f(1.0F, 0.69F, 0.0F), 1.0F);
-		for (double y = 0.2D; y <= 2.6D; y += 0.3D) {
-			level.sendParticles(amber, point.x, point.y + y, point.z,
-					1, 0.12D, 0.0D, 0.12D, 0.0D);
-			level.sendParticles(ParticleTypes.END_ROD, point.x, point.y + y, point.z,
-					1, 0.06D, 0.0D, 0.06D, 0.0D);
-			if (owner.tickCount % 2 == 0) {
-				level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, point.y + y, point.z,
-						1, 0.1D, 0.0D, 0.1D, 0.01D);
-			}
-		}
-		level.sendParticles(ParticleTypes.CRIT, point.x, point.y + 0.3D, point.z,
-				6, 0.6D, 0.2D, 0.6D, 0.02D);
+	private static void showShockColumn(LivingEntity owner, int index, Vec3 point, byte phase, float progress) {
+		show(owner, EximusArchetype.SHOCK, "column_" + index, ThreatVisualEntity.MARKER, phase,
+				point, SHOCK_COLUMN_RADIUS, progress, 1.0F, new Vec3(0.0D, 2.6D, 0.0D), 2);
+	}
+
+	/** 柱体由代理绘制，现有音效和首次爆发碎屑继续播放。 */
+	private static void shockBurst(ServerLevel level, Vec3 point) {
 		level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.STONE.defaultBlockState()),
 				point.x, point.y + 0.1D, point.z, 6, 0.6D, 0.1D, 0.6D, 0.01D);
-	}
-
-	/** 每根柱首次激活时播放一次冲击波环与低沉爆炸音。 */
-	private static void shockBurst(ServerLevel level, Vec3 point) {
-		DustParticleOptions hot = new DustParticleOptions(new Vector3f(1.0F, 0.95F, 0.69F), 1.0F);
-		for (int i = 0; i < 20; i++) {
-			double angle = Math.PI * 2.0D * i / 20.0D;
-			level.sendParticles(hot, point.x + Math.cos(angle) * 1.5D, point.y + 0.12D,
-					point.z + Math.sin(angle) * 1.5D, 1, 0.02D, 0.0D, 0.02D, 0.0D);
-		}
 		level.sendParticles(ParticleTypes.CRIT, point.x, point.y + 0.35D, point.z,
 				12, 0.8D, 0.2D, 0.8D, 0.02D);
 		level.sendParticles(ParticleTypes.CLOUD, point.x, point.y + 0.15D, point.z,
@@ -1042,7 +1080,14 @@ public final class EximusArchetypeEffects {
 
 	private static void tickClouds(LivingEntity owner, EximusArchetype archetype, long now) {
 		List<Cloud> clouds = CLOUDS.computeIfAbsent(owner.getUUID(), id -> new ArrayList<>());
-		clouds.removeIf(cloud -> now > cloud.end);
+		clouds.removeIf(cloud -> {
+			if (now <= cloud.end) {
+				return false;
+			}
+			SkillVisuals.finish(owner, archetype.id(), cloud.slot);
+			SkillVisuals.finish(owner, archetype.id(), cloud.linkSlot);
+			return true;
+		});
 		if (currentTarget(owner) != null && clouds.size() < 3
 				&& now >= NEXT_CLOUD.getOrDefault(owner.getUUID(), 0L)) {
 			NEXT_CLOUD.put(owner.getUUID(), now + 160L);
@@ -1055,31 +1100,37 @@ public final class EximusArchetypeEffects {
 				while (positions.size() < 3) {
 					positions.add(groundPoint(level, owner, CLOUD_RELEASE_RADIUS));
 				}
-				for (Vec3 pos : positions) {
-					// 1.5 秒预警 + 10 秒生效；场上最多 3 团。
-					clouds.add(new Cloud(pos.x, pos.y, pos.z, now + 30L, now + 230L, now + 30L));
-					level.sendParticles(new DustParticleOptions(cloudColor(archetype), 0.9F),
-							pos.x, pos.y + 0.16D, pos.z, 8, 0.75D, 0.08D, 0.75D, 0.0D);
+				for (int index = 0; index < positions.size(); index++) {
+					Vec3 pos = positions.get(index);
+					// 1.5 秒预警 + 10 秒生效，每团有固定中心与独立槽位。
+					clouds.add(new Cloud(pos.x, pos.y, pos.z, now + 30L, now + 230L,
+							now + 30L, "cloud_" + now + "_" + index));
 				}
 			}
 		}
 		boolean warning = false;
 		for (Cloud cloud : clouds) {
+			Vec3 center = new Vec3(cloud.x, cloud.y, cloud.z);
 			if (now < cloud.armUntil) {
 				warning = true;
-				if (owner.level() instanceof ServerLevel level) {
-					cloudWarningFx(level, cloud, archetype);
-				}
+				float progress = Mth.clamp(1.0F - (cloud.armUntil - now) / 30.0F, 0.0F, 1.0F);
+				show(owner, archetype, cloud.slot, ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING,
+						center, CLOUD_EFFECT_RADIUS, progress, 0.0F, Vec3.ZERO, 2);
 				continue;
 			}
-			if (owner.level() instanceof ServerLevel level) {
-				// 生效期必须持续显示云团本体，不能只在命中目标时闪一下；
-				// 否则玩家会误以为云只存在 1.5 秒，而伤害实际持续 10 秒。
-				cloudActiveFx(level, cloud, archetype, now);
-			}
-			for (LivingEntity target : targetsAt(owner, new Vec3(cloud.x, cloud.y, cloud.z), CLOUD_EFFECT_RADIUS)) {
+			boolean pulse = now >= cloud.nextTick || cloud.nextTick - now >= 17L;
+			float progress = Mth.clamp((now - cloud.armUntil) / 200.0F, 0.0F, 1.0F);
+			show(owner, archetype, cloud.slot, ThreatVisualEntity.PRIMARY,
+					pulse ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE,
+					center, CLOUD_EFFECT_RADIUS, progress, pulse ? 1.0F : 0.0F, Vec3.ZERO, 2);
+			boolean linked = false;
+			for (LivingEntity target : targetsAt(owner, center, CLOUD_EFFECT_RADIUS)) {
 				if (archetype == EximusArchetype.MAGNET && !isBossLike(target)) {
-					pull(owner, target, cloud, now);
+					boolean pulled = pull(owner, target, cloud, now);
+					if (pulled && !linked) {
+						showLink(owner, archetype, cloud.linkSlot, chest(target), center.add(0.0D, 0.5D, 0.0D), 2);
+						linked = true;
+					}
 				}
 				if (now < cloud.nextTick || now - CLOUD_HIT.getOrDefault(target.getUUID(), -100L) < 20L) {
 					continue;
@@ -1099,60 +1150,28 @@ public final class EximusArchetypeEffects {
 				}
 				if (archetype == EximusArchetype.VAMPIRE && landed) {
 					// 不同目标分别回血；同一目标已由 CLOUD_HIT 限制为每秒一次。
+					float beforeHeal = owner.getHealth();
 					owner.heal(owner.getMaxHealth() * 0.05F);
+					if (!linked) {
+						showLink(owner, archetype, cloud.linkSlot, chest(target), chest(owner), 7);
+						linked = true;
+					}
+					if (owner.getHealth() > beforeHeal) {
+						show(owner, archetype, "renewal", ThreatVisualEntity.MARKER, ThreatVisualEntity.IMPACT,
+								owner.position(), 1.4D, 1.0F, 1.0F, Vec3.ZERO, 7);
+					}
 					// 使用 ST 自己的等价缓慢 I，避免原版负面效果被其它模组清理后失效。
 					applyVampireSlow(target, now + 30L);
 				}
+			}
+			if (archetype == EximusArchetype.MAGNET && !linked) {
+				SkillVisuals.finish(owner, archetype.id(), cloud.linkSlot);
 			}
 			if (now >= cloud.nextTick) {
 				cloud.nextTick += 20L;
 			}
 		}
 		root(owner, warning);
-	}
-
-	private static void cloudWarningFx(ServerLevel level, Cloud cloud, EximusArchetype archetype) {
-		level.sendParticles(new DustParticleOptions(cloudColor(archetype), 0.8F),
-				cloud.x, cloud.y + 0.18D, cloud.z, 2, 0.48D, 0.04D, 0.48D, 0.0D);
-		cloudRing(level, cloud, cloudColor(archetype));
-	}
-
-	/** 生效期持续 10 秒：贴地旋转云体，每 4 tick 重画一次 2 格边界。 */
-	private static void cloudActiveFx(ServerLevel level, Cloud cloud, EximusArchetype archetype, long now) {
-		Vector3f color = cloudColor(archetype);
-		DustParticleOptions dust = new DustParticleOptions(color, 0.9F);
-		// 只在贴地高度做缓慢旋转的雾团，避免上升类粒子累积成竖直光柱。
-		for (int i = 0; i < 4; i++) {
-			double angle = now * 0.16D + i * Math.PI * 0.5D;
-			double radius = i % 2 == 0 ? 0.45D : 0.68D;
-			level.sendParticles(dust,
-					cloud.x + Math.cos(angle) * radius,
-					cloud.y + 0.14D + (i % 2) * 0.05D,
-					cloud.z + Math.sin(angle) * radius,
-					1, 0.03D, 0.02D, 0.03D, 0.0D);
-		}
-		if ((now & 1L) == 0L) {
-			level.sendParticles(new DustParticleOptions(color, 0.7F),
-					cloud.x, cloud.y + 0.32D, cloud.z,
-					1, 0.32D, 0.04D, 0.32D, 0.0D);
-		}
-		if ((now & 3L) == 0L) {
-			cloudRing(level, cloud, color);
-		}
-	}
-
-	private static Vector3f cloudColor(EximusArchetype archetype) {
-		return archetype == EximusArchetype.VAMPIRE
-				? new Vector3f(0.7F, 0.0F, 0.1F) : new Vector3f(0.71F, 0.36F, 1.0F);
-	}
-
-	private static void cloudRing(ServerLevel level, Cloud cloud, Vector3f color) {
-		DustParticleOptions dust = new DustParticleOptions(color, 0.9F);
-		for (int i = 0; i < 12; i++) {
-			double angle = Math.PI * 2.0D * i / 12.0D;
-			level.sendParticles(dust, cloud.x + Math.cos(angle) * CLOUD_EFFECT_RADIUS, cloud.y + 0.1D,
-					cloud.z + Math.sin(angle) * CLOUD_EFFECT_RADIUS, 1, 0.02D, 0.0D, 0.02D, 0.0D);
-		}
 	}
 
 	private static Vec3 groundPoint(ServerLevel level, LivingEntity owner, double radius) {
@@ -1172,29 +1191,31 @@ public final class EximusArchetypeEffects {
 		return new Vec3(pos.getX() + 0.5D, pos.getY(), pos.getZ() + 0.5D);
 	}
 
-	private static void pull(LivingEntity owner, LivingEntity target, Cloud cloud, long now) {
+	private static boolean pull(LivingEntity owner, LivingEntity target, Cloud cloud, long now) {
 		Vec3 away = new Vec3(cloud.x - target.getX(), 0.0D, cloud.z - target.getZ());
 		if (away.lengthSqr() < 1.0E-4D) {
-			return;
+			return false;
 		}
 		Vec3 dir = away.normalize();
 		// 拉拽按击退抗性削减；击退抗性 1.0 时完全免疫。
 		double resistance = Math.max(0.0D, Math.min(1.0D,
 				target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE)));
 		double strength = MAGNET_PULL_STRENGTH * (1.0D - resistance);
-		ThreatMovementContext.run(target,
+		boolean applied = ThreatMovementContext.call(target,
 				"eximus_magnet:" + owner.getUUID() + ":" + cloud.x + ":" + cloud.y
 						+ ":" + cloud.z + ":" + cloud.armUntil,
 				Math.max(now + 1L, cloud.end),
 				() -> pushTarget(target, dir.x * strength, 0.0D, dir.z * strength));
+		return applied && strength > 0.0D;
 	}
 
-	private static void pushTarget(LivingEntity target, double x, double y, double z) {
+	private static boolean pushTarget(LivingEntity target, double x, double y, double z) {
 		if (target instanceof ServerPlayer player && ArmorAffixEffects.blocksForcedMovement(player)) {
-			return;
+			return false;
 		}
 		target.push(x, y, z);
 		target.hurtMarked = true;
+		return true;
 	}
 
 	private static boolean isBossLike(LivingEntity entity) {
@@ -1229,7 +1250,16 @@ public final class EximusArchetypeEffects {
 		victim.getPersistentData().putDouble(TAG_FROST_SHIELD, shield.amount);
 		if (shield.amount <= 0.0D) {
 			breakFrostShield(victim);
+		} else {
+			updateFrostShieldVisual(victim);
 		}
+	}
+
+	private static void tickGuardianVisual(LivingEntity owner) {
+		show(owner, EximusArchetype.GUARDIAN, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
+				owner.position(), 8.0D, 0.0F, 1.0F, Vec3.ZERO, 2);
+		showShield(owner, EximusArchetype.GUARDIAN.id(), EximusArchetype.GUARDIAN.color(), "shell",
+				ThreatVisualEntity.ACTIVE, 1.0F, 2);
 	}
 
 	// LOW：在坚韧/冰盾（NORMAL）之后、卓越护盾（LOWEST）之前结算守护转移。
@@ -1258,9 +1288,8 @@ public final class EximusArchetypeEffects {
 		event.setAmount(original * 0.1F);
 		guardian.invulnerableTime = 0;
 		guardian.hurt(guardian.damageSources().generic(), original * 0.9F);
-		if (guardian.level() instanceof ServerLevel level) {
-			level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, guardian.getX(),
-					guardian.getY() + guardian.getBbHeight() * 0.5D, guardian.getZ(), 8, 0.6D, 0.4D, 0.6D, 0.02D);
+		if (original > 0.0F) {
+			showLink(guardian, EximusArchetype.GUARDIAN, "transfer", chest(victim), chest(guardian), 7);
 		}
 	}
 
@@ -1302,14 +1331,12 @@ public final class EximusArchetypeEffects {
 			level.sendParticles(ParticleTypes.SNOWFLAKE, x, y, z, 1, 0.2D, 0.1D, 0.2D, 0.01D);
 		} else if (archetype == EximusArchetype.POISON) {
 			level.sendParticles(ParticleTypes.SPORE_BLOSSOM_AIR, x, y, z, 1, 0.2D, 0.1D, 0.2D, 0.01D);
-			groundRing(entity, 3.0D, color(archetype));
 		} else if (archetype == EximusArchetype.STORM) {
 			level.sendParticles(ParticleTypes.ELECTRIC_SPARK, x, y, z, 1, 0.2D, 0.1D, 0.2D, 0.01D);
 		} else if (archetype == EximusArchetype.SHOCK) {
 			level.sendParticles(ParticleTypes.CRIT, x, y, z, 1, 0.2D, 0.1D, 0.2D, 0.01D);
 		} else if (archetype == EximusArchetype.GUARDIAN) {
 			level.sendParticles(ParticleTypes.TOTEM_OF_UNDYING, x, y, z, 1, 0.2D, 0.1D, 0.2D, 0.01D);
-			groundRing(entity, 8.0D, color(archetype));
 		}
 	}
 
@@ -1472,15 +1499,19 @@ public final class EximusArchetypeEffects {
 		private final double z;
 		private final long armUntil;
 		private final long end;
+		private final String slot;
+		private final String linkSlot;
 		private long nextTick;
 
-		private Cloud(double x, double y, double z, long armUntil, long end, long nextTick) {
+		private Cloud(double x, double y, double z, long armUntil, long end, long nextTick, String slot) {
 			this.x = x;
 			this.y = y;
 			this.z = z;
 			this.armUntil = armUntil;
 			this.end = end;
 			this.nextTick = nextTick;
+			this.slot = slot;
+			this.linkSlot = slot + "_link";
 		}
 	}
 }

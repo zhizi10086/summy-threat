@@ -3,6 +3,8 @@ package com.summy.threat.eximus;
 import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.ability.AbilityEffects;
+import com.summy.threat.legendary.SkillVisuals;
+import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -56,6 +58,9 @@ public final class EximusShield {
 	private static final UUID ID_KNOCKBACK_RESISTANCE =
 			UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000201");
 	private static final String SHIELD_MODIFIER_NAME = "summy_threat:eximus_shield";
+	private static final String VISUAL_ID = "eximus_shield";
+	private static final String VISUAL_SLOT = "shield";
+	private static final int SHIELD_COLOR = 0x57BFFF;
 
 	private EximusShield() {
 	}
@@ -164,6 +169,7 @@ public final class EximusShield {
 	}
 
 	public static void clear(LivingEntity entity) {
+		SkillVisuals.clear(entity, VISUAL_ID);
 		CompoundTag data = entity.getPersistentData();
 		data.remove(TAG_SHIELD);
 		data.remove(TAG_SHIELD_MAX);
@@ -286,6 +292,8 @@ public final class EximusShield {
 			breakFx(victim);
 			clearSnapshot(victim);
 			SummyThreat.LOGGER.info("[Summy Threat] 卓越护盾破碎：{}（0.5 秒真无敌）", victim.getName().getString());
+		} else {
+			aura(victim);
 		}
 	}
 
@@ -302,9 +310,7 @@ public final class EximusShield {
 		if (entity.level().isClientSide() || !isActive(entity)) {
 			return;
 		}
-		if (entity.tickCount % 10 == 0) {
-			aura(entity);
-		}
+		aura(entity);
 	}
 
 	@SubscribeEvent
@@ -329,25 +335,23 @@ public final class EximusShield {
 	}
 
 	private static void aura(LivingEntity entity) {
-		if (!(entity.level() instanceof ServerLevel level)) {
-			return;
+		double maximum = Math.max(current(entity), max(entity));
+		if (maximum > 0.0D) {
+			EximusArchetypeEffects.showShield(entity, VISUAL_ID, SHIELD_COLOR, VISUAL_SLOT,
+					ThreatVisualEntity.ACTIVE, (float) (current(entity) / maximum), 2);
 		}
-		double x = entity.getX();
-		double y = entity.getY() + entity.getBbHeight() * 0.5D;
-		double z = entity.getZ();
-		level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, x, y, z, 2, 0.6D, 0.6D, 0.6D, 0.01D);
-		level.sendParticles(ParticleTypes.END_ROD, x, y, z, 1, 0.4D, 0.5D, 0.4D, 0.01D);
 	}
 
 	private static void breakFx(LivingEntity entity) {
 		if (!(entity.level() instanceof ServerLevel level)) {
 			return;
 		}
+		EximusArchetypeEffects.showShield(entity, VISUAL_ID, SHIELD_COLOR, VISUAL_SLOT,
+				ThreatVisualEntity.IMPACT, 1.0F, 6);
 		double x = entity.getX();
 		double y = entity.getY() + entity.getBbHeight() * 0.5D;
 		double z = entity.getZ();
-		level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, x, y, z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
-		level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, x, y, z, 12, 1.0D, 0.6D, 1.0D, 0.02D);
+		level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, x, y, z, 8, 0.6D, 0.5D, 0.6D, 0.02D);
 		level.playSound(null, x, y, z, SoundEvents.SOUL_ESCAPE, SoundSource.HOSTILE, 0.8F, 0.9F);
 		level.playSound(null, x, y, z, SoundEvents.GENERIC_EXPLODE, SoundSource.HOSTILE, 0.6F, 0.8F);
 	}

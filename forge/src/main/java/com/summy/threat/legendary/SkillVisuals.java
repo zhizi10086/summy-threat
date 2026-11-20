@@ -1,0 +1,140 @@
+package com.summy.threat.legendary;
+
+import com.summy.threat.SummyThreat;
+import com.summy.threat.scaling.ScalingState;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.level.LevelEvent;
+import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+/** 用施法者、技能和槽位复用表现代理。服务端技能保留自己的结算状态。 */
+@Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID)
+public final class SkillVisuals {
+	private record Slot(String id, String key) {
+	}
+
+	private static final Map<LivingEntity, Map<Slot, ThreatVisualEntity>> OWNED = new HashMap<>();
+	private static final Set<ThreatVisualEntity> PENDING_REMOVE = new HashSet<>();
+
+	private SkillVisuals() {
+	}
+
+	public static void show(LivingEntity owner, byte category, String id, int color, String slot,
+			byte role, byte phase, Vec3 origin, float radius, float progress, float intensity,
+			int flags, Vec3 offset, int lifetime) {
+		if (!(owner.level() instanceof ServerLevel level) || !owner.isAlive() || !ScalingState.enabled()) {
+			return;
+		}
+		var owned = OWNED.computeIfAbsent(owner, ignored -> new HashMap<>());
+		var key = new Slot(id, slot);
+		var visual = owned.get(key);
+		if (visual == null || visual.isRemoved() || visual.level() != level) {
+			visual = ThreatVisualEntity.createSkill(owner, level, category, id, role, color, origin);
+			if (visual != null) {
+				visual.refreshSkill(phase, origin, radius, progress, intensity, flags, offset, lifetime);
+				if (level.addFreshEntity(visual)) {
+					owned.put(key, visual);
+				}
+			}
+		} else {
+			visual.refreshSkill(phase, origin, radius, progress, intensity, flags, offset, lifetime);
+		}
+	}
+
+	public static void finish(LivingEntity owner, String id, String slot) {
+		var owned = OWNED.get(owner);
+		var visual = owned == null ? null : owned.get(new Slot(id, slot));
+		if (visual != null && visual.phase() != ThreatVisualEntity.FADING) {
+			visual.finish(LegendaryActionInstance.StopReason.COMPLETED);
+		}
+	}
+
+	public static void clear(LivingEntity owner, String id) {
+		var owned = OWNED.get(owner);
+		if (owned != null) {
+			owned.entrySet().removeIf(entry -> {
+				if (!entry.getKey().id().equals(id)) {
+					return false;
+				}
+				entry.getValue().discard();
+				return true;
+			});
+		}
+	}
+
+	public static void clear(LivingEntity owner) {
+		var owned = OWNED.remove(owner);
+		if (owned != null) {
+			owned.values().forEach(ThreatVisualEntity::discard);
+		}
+	}
+
+	public static void clearServer(MinecraftServer server) {
+		OWNED.keySet().stream()
+				.filter(owner -> owner.level() instanceof ServerLevel level && level.getServer() == server)
+				.toList().forEach(SkillVisuals::clear);
+	}
+
+	@SubscribeEvent(priority = EventPriority.MONITOR)
+	public static void onDeath(LivingDeathEvent event) {
+		if (!event.isCanceled()) {
+			clear(event.getEntity());
+		}
+	}
+
+	@SubscribeEvent
+	public static void onLeave(EntityLeaveLevelEvent event) {
+		if (event.getLevel() instanceof ServerLevel && event.getEntity() instanceof LivingEntity owner) {
+			var owned = OWNED.remove(owner);
+			if (owned != null) {
+				// 等区块解除追踪完成再删除，避免影响同一实体分区的遍历。
+				PENDING_REMOVE.addAll(owned.values());
+			}
+		}
+	}
+
+	@SubscribeEvent
+	public static void onTick(TickEvent.ServerTickEvent event) {
+		if (event.phase != TickEvent.Phase.END) {
+			return;
+		}
+		PENDING_REMOVE.forEach(ThreatVisualEntity::discard);
+		PENDING_REMOVE.clear();
+		OWNED.values().removeIf(owned -> {
+			owned.values().removeIf(ThreatVisualEntity::isRemoved);
+			return owned.isEmpty();
+		});
+	}
+
+	@SubscribeEvent
+	public static void onUnload(LevelEvent.Unload event) {
+		if (event.getLevel() instanceof ServerLevel level) {
+			OWNED.entrySet().removeIf(entry -> {
+				if (entry.getKey().level() != level) {
+					return false;
+				}
+				entry.getValue().values().forEach(ThreatVisualEntity::discard);
+				return true;
+			});
+		}
+	}
+
+	@SubscribeEvent
+	public static void onStopped(ServerStoppedEvent event) {
+		OWNED.clear();
+		PENDING_REMOVE.clear();
+	}
+}

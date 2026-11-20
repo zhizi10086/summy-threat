@@ -54,7 +54,7 @@ public final class LeaderAuraParticles {
 			return;
 		}
 		// 只在附近活动光环内取点，淡出时停止生成。
-		int count = setting == ParticleStatus.DECREASED ? 2 : 4;
+		int count = setting == ParticleStatus.DECREASED ? 3 : 6;
 		for (ThreatVisualEntity aura : level.getEntitiesOfClass(ThreatVisualEntity.class,
 				client.getCameraEntity().getBoundingBox().inflate(24.0D),
 				entity -> entity.category() == ThreatVisualEntity.LEADER
@@ -76,7 +76,7 @@ public final class LeaderAuraParticles {
 		List<Particle> particles = LIVE.computeIfAbsent(aura, ignored -> new ArrayList<>());
 		for (int i = 0; i < count && particles.size() < ThreatFieldMotes.BUDGET; i++) {
 			Vec3 point = samples.sample(seed, i, 0.0F);
-			double height = 0.32D + 0.82D * ThreatFieldMotes.unit(seed, i * 4 + 2);
+			double height = 0.20D + 1.60D * ThreatFieldMotes.unit(seed, i * 4 + 2);
 			Particle particle = client.particleEngine.createParticle(dust,
 					aura.getX() + point.x, aura.getY() + height, aura.getZ() + point.z, 0.0D, 0.012D, 0.0D);
 			if (particle != null) {

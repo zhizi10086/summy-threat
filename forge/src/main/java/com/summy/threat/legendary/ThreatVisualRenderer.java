@@ -29,6 +29,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation SHARD = texture("shard");
 	private static final ResourceLocation COLUMN = texture("column");
 	private static final ResourceLocation CLOUD = texture("cloud");
+	private static final ResourceLocation DIRECTION = texture("direction_strip");
 	private static final ResourceLocation CRACK = texture("crack");
 	private static final ResourceLocation SECTOR = texture("sector");
 	private static final ResourceLocation RUNE = texture("rune");
@@ -60,13 +61,13 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			if (LegendaryActionId.COLLAPSING_HORIZON.id().equals(entity.visualId())) {
 				drawHorizon(entity, pose, buffers, color, fade);
 				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(entity.radius(),
-						CollapsingHorizonAction.OUTER_RADIUS), 0, 24, partialTick, color, fade, 0.55F, false);
+						CollapsingHorizonAction.OUTER_RADIUS), 0, 24, partialTick, color, fade, 2.0F, false);
 			} else if (LegendaryActionId.DOOM_CLOCK.id().equals(entity.visualId())) {
 				drawClock(entity, pose, buffers, color, fade);
 				if (entity.intensity() > 0.0F) {
 					drawMotes(entity, pose, buffers, new ThreatFieldMotes.Band(0.0D, entity.radius(),
 							entity.angle() - Math.PI / 4.0D, Math.PI / 2.0D), 0, 14,
-							partialTick, color, fade * (0.65F + entity.intensity() * 0.35F), 0.55F, false);
+							partialTick, color, fade * (0.65F + entity.intensity() * 0.35F), 2.0F, false);
 				}
 			} else if (LegendaryActionId.DRAGON_LAIR_PULSE.id().equals(entity.visualId())) {
 				drawWaveField(entity, LegendaryWavePattern.DRAGON, DRAGON_WAVE, pose, buffers, partialTick, color, fade);
@@ -87,6 +88,14 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			} else if (LegendaryActionId.ECHO_SENTENCE.id().equals(entity.visualId())) {
 				drawEchoSentence(entity, pose, buffers, partialTick, color, fade);
 			}
+			return;
+		}
+		if (entity.category() == ThreatVisualEntity.LEADER && entity.role() != ThreatVisualEntity.AURA) {
+			drawLeaderSkill(entity, pose, buffers, partialTick, color, fade);
+			return;
+		}
+		if (entity.category() == ThreatVisualEntity.EXIMUS) {
+			drawEximusSkill(entity, pose, buffers, partialTick, color, fade);
 			return;
 		}
 		if (entity.role() == ThreatVisualEntity.AURA) {
@@ -608,6 +617,251 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			drawBillboard(pose, buffers, SHARD, (float) point.x, Mth.lerp(level, 0.3F, maxY),
 					(float) point.z, size, slot * 47.0F + time * 0.68F, color, alpha * brightness * 0.8F);
 		}
+	}
+
+	private void drawLeaderSkill(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float fade) {
+		byte phase = entity.drawnPhase();
+		boolean warning = phase == ThreatVisualEntity.WARNING;
+		float radius = entity.radius();
+		float progress = Mth.clamp(entity.progress(), 0.0F, 1.0F);
+		var offset = entity.interpolatedOffset(partialTick);
+		float time = entity.moteTime(partialTick);
+		switch (entity.visualId()) {
+			case "tectonic_rupture" -> {
+				drawGround(pose, buffers, RUNE, radius * 0.53F, 0.026F, color, fade * 0.70F);
+				drawAuraRim(pose, buffers, radius, 0.036F, time, 0, color, fade * 0.84F);
+				if (warning) {
+					drawRing(pose, buffers, radius * Mth.lerp(progress, 0.93F, 0.60F), color, fade * 0.56F);
+				} else {
+					drawGround(pose, buffers, CRACK, radius, 0.051F, color, fade);
+					drawColumn(pose, buffers, 1.20F, 4.3F, color, fade * 0.89F);
+				}
+			}
+			case "armor_breaker" -> {
+				drawGround(pose, buffers, CRACK, radius, 0.035F, color, fade * 0.88F);
+				drawAuraRim(pose, buffers, radius, 0.046F, time, 4, color, fade * 0.90F);
+				if (!warning) {
+					drawBodyCrack(pose, buffers, 1.9F, 1.05F, 0xFFF3DA, fade * 0.90F);
+				}
+			}
+			case "hunt_ray" -> {
+				drawLink(pose, buffers, offset, warning ? 0.075F : 0.25F,
+						warning ? color : 0xFFF6CD, fade * (warning ? 0.62F : 0.98F), time);
+				drawLink(pose, buffers, offset, radius, color, fade * (warning ? 0.34F : 0.61F), time);
+				drawEndpointRing(pose, buffers, offset, radius, color, fade * 0.75F);
+			}
+			case "gravity_pulse" -> {
+				if (entity.role() == ThreatVisualEntity.BEAM) {
+					drawLink(pose, buffers, offset, radius, color, fade * 0.80F, time);
+				} else {
+					drawAuraRim(pose, buffers, radius, 0.038F, time, 8, color, fade * 0.90F);
+					drawRing(pose, buffers, radius * (warning ? Mth.lerp(progress, 0.92F, 0.20F) : 0.84F),
+							color, fade * 0.62F);
+					drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.35D, radius), 0, 14,
+							partialTick, color, fade * 0.72F, 2.0F, false);
+				}
+			}
+			case "phase_lunge" -> {
+				drawDirection(pose, buffers, offset, radius, color, fade * (warning ? 0.75F : 0.95F));
+				drawEndpointRing(pose, buffers, offset, 1.5F, color, fade * 0.91F);
+				if (!warning) {
+					drawLink(pose, buffers, offset, 0.23F, 0xFFF1A6, fade * 0.76F, time);
+				}
+			}
+			case "iron_guard" -> {
+				if (entity.flags() >= 3) {
+					drawAuraRim(pose, buffers, radius, 0.053F, time, 0, 0xFFF1B7, fade);
+					drawGround(pose, buffers, CRACK, radius * 0.80F, 0.043F, color, fade);
+				} else {
+					drawAura(pose, buffers, radius, color, fade * 0.76F);
+					for (int i = 0; i < 3; i++) {
+						drawBillboard(pose, buffers, SHARD, (i - 1) * radius * 0.70F,
+								entity.intensity() + 0.30F, 0.0F, 0.21F, 0.0F,
+								i < entity.flags() ? 0x8B6431 : 0xFFF0AE, fade);
+					}
+				}
+			}
+			case "collapse_field" -> {
+				float flash = warning ? progress * 0.25F : Mth.clamp(entity.intensity(), 0.0F, 1.0F);
+				drawAuraRim(pose, buffers, radius, 0.042F, time, 8, color, fade * (0.66F + flash * 0.30F));
+				drawGround(pose, buffers, CRACK, radius * 0.85F, 0.033F, color, fade * (0.38F + flash * 0.55F));
+				if (!warning) {
+					for (int i = 0; i < 4; i++) {
+						float angle = Mth.TWO_PI * i / 4.0F;
+						pose.pushPose();
+						pose.translate(Mth.cos(angle) * radius * 0.94F, 0.03D, Mth.sin(angle) * radius * 0.94F);
+						drawColumn(pose, buffers, 0.29F, 1.35F + flash * 0.35F, color, fade * 0.43F);
+						pose.popPose();
+					}
+					drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.30D, radius), 0, 14,
+							partialTick, color, fade * 0.78F, 2.0F, false);
+				}
+			}
+			default -> { }
+		}
+	}
+
+	private void drawEximusSkill(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float fade) {
+		byte phase = entity.drawnPhase();
+		boolean warning = phase == ThreatVisualEntity.WARNING;
+		boolean impact = phase == ThreatVisualEntity.IMPACT;
+		float radius = entity.radius();
+		float time = entity.moteTime(partialTick);
+		float progress = Mth.clamp(entity.progress(), 0.0F, 1.0F);
+		var offset = entity.interpolatedOffset(partialTick);
+		if (entity.role() == ThreatVisualEntity.AURA) {
+			float strength = impact ? 1.0F : 0.30F + 0.55F * Mth.clamp(entity.intensity(), 0.0F, 1.0F);
+			float layer = switch (entity.visualId()) {
+				case "frost" -> 0.86F;
+				case "guardian" -> 1.18F;
+				default -> 1.0F;
+			};
+			pose.pushPose();
+			float height = offset.y() > 0.0F ? offset.y() * 1.12F * layer : 2.0F * radius * layer;
+			pose.scale(1.0F, height / Math.max(0.01F, 2.0F * radius * layer), 1.0F);
+			drawAura(pose, buffers, radius * layer, color, fade * strength);
+			pose.popPose();
+			if (impact) {
+				drawAuraRim(pose, buffers, radius * 2.0F, 0.065F, time, 0, color, fade);
+			}
+			return;
+		}
+		if (entity.role() == ThreatVisualEntity.BEAM) {
+			drawLink(pose, buffers, offset, Math.max(0.09F, radius), color, fade * 0.84F, time);
+			return;
+		}
+		switch (entity.visualId()) {
+			case "flame" -> {
+				if (warning) {
+					drawGround(pose, buffers, RUNE, radius * 1.40F, 0.045F, color, fade * (0.45F + progress * 0.50F));
+				} else if (radius > 0.05F) {
+					drawAuraRim(pose, buffers, radius, 0.06F, time, 6, color, fade);
+					drawAuraRim(pose, buffers, Math.max(0.06F, radius - 0.38F), 0.04F, time, 0,
+							0xFFA747, fade * 0.50F);
+				}
+			}
+			case "frost" -> {
+				drawAuraRim(pose, buffers, radius, 0.043F, time, 8, color,
+						fade * (0.70F + 0.23F * entity.intensity()));
+				if (warning) {
+					drawGround(pose, buffers, RUNE, radius * 0.65F, 0.03F, 0xC4F5FF, fade * 0.78F);
+				}
+			}
+			case "poison", "vampire", "magnet" -> {
+				if (entity.role() == ThreatVisualEntity.MARKER) {
+					drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade);
+					return;
+				}
+				drawAuraRim(pose, buffers, radius, 0.037F, time, 6, color, fade * (impact ? 1.0F : 0.74F));
+				if (warning) {
+					drawGround(pose, buffers, RUNE, radius * 0.50F, 0.026F, color, fade * 0.62F);
+				} else {
+					drawGround(pose, buffers, CLOUD, radius * 0.88F, 0.09F, color, fade * 0.31F);
+					for (int i = 0; i < 3; i++) {
+						float angle = Mth.TWO_PI * i / 3.0F + time * 0.018F;
+						drawBillboard(pose, buffers, CLOUD, radius * 0.37F * Mth.cos(angle), 0.68F + i * 0.24F,
+								radius * 0.37F * Mth.sin(angle), radius * 0.49F, (i - 1) * 24.0F,
+								color, fade * (impact ? 0.62F : 0.48F));
+					}
+				}
+			}
+			case "storm" -> {
+				if (entity.role() == ThreatVisualEntity.PRIMARY) {
+					drawLink(pose, buffers, offset, Math.max(radius, 0.16F), color, fade * 0.82F, time);
+				} else {
+					drawAuraRim(pose, buffers, radius, 0.047F, time, 4, color, fade * 0.90F);
+					drawGround(pose, buffers, RUNE, radius * 0.48F, 0.058F, color, fade * 0.72F);
+					if (!warning && !impact) {
+						drawAuraRim(pose, buffers, radius * Mth.lerp(progress, 0.94F, 0.15F),
+								0.065F, time, 0, 0xFFF2AC, fade * 0.72F);
+					}
+					if (impact) {
+						drawGround(pose, buffers, CRACK, radius * 0.79F, 0.071F, 0xFFF4BD, fade);
+					}
+				}
+			}
+			case "shock" -> {
+				if (entity.role() == ThreatVisualEntity.PRIMARY) {
+					drawDirection(pose, buffers, offset, radius, color, fade * 0.86F);
+				} else {
+					drawAuraRim(pose, buffers, radius, 0.041F, time, 0, color, fade * 0.82F);
+					if (warning) {
+						drawRing(pose, buffers, radius * Mth.lerp(progress, 0.88F, 0.38F), color, fade * 0.62F);
+					} else {
+						drawColumn(pose, buffers, radius * 0.73F, Math.max(1.0F, offset.y()), color, fade * 0.87F);
+					}
+				}
+			}
+			case "guardian" -> drawAuraRim(pose, buffers, radius, 0.036F, time, 8, color, fade * 0.67F);
+			default -> { }
+		}
+	}
+
+	private static void drawEndpointRing(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,
+			float radius, int color, float alpha) {
+		pose.pushPose();
+		pose.translate(offset.x(), offset.y(), offset.z());
+		drawGround(pose, buffers, RUNE, radius, 0.055F, color, alpha);
+		pose.popPose();
+	}
+
+	private static void drawColumn(PoseStack pose, MultiBufferSource buffers, float halfWidth,
+			float height, int color, float alpha) {
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(COLUMN));
+		pose.pushPose();
+		for (int i = 0; i < 2; i++) {
+			var matrix = pose.last();
+			vertex(buffer, matrix, -halfWidth, 0.01F, 0.0F, 0.0F, COLUMN_ROOT_V, color, alpha);
+			vertex(buffer, matrix, halfWidth, 0.01F, 0.0F, 1.0F, COLUMN_ROOT_V, color, alpha);
+			vertex(buffer, matrix, halfWidth, height, 0.0F, 1.0F, 0.0F, color, alpha * 0.65F);
+			vertex(buffer, matrix, -halfWidth, height, 0.0F, 0.0F, 0.0F, color, alpha * 0.65F);
+			pose.mulPose(Axis.YP.rotationDegrees(90.0F));
+		}
+		pose.popPose();
+	}
+
+	private static void drawDirection(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,
+			float halfWidth, int color, float alpha) {
+		Vec3 end = new Vec3(offset.x(), offset.y(), offset.z());
+		Vec3 across = new Vec3(-end.z, 0.0D, end.x).normalize().scale(halfWidth);
+		if (across.lengthSqr() < 1.0E-6D) {
+			return;
+		}
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(DIRECTION));
+		Vec3 lift = new Vec3(0.0D, 0.065D, 0.0D);
+		drawStrip(buffer, pose.last(), lift, end.add(lift), across, 0.0F,
+				Math.max(1.0F, (float) end.horizontalDistance() / 5.0F), color, alpha);
+	}
+
+	private static void drawLink(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,
+			float halfWidth, int color, float alpha, float time) {
+		Vec3 end = new Vec3(offset.x(), offset.y(), offset.z());
+		if (end.lengthSqr() < 1.0E-6D) {
+			return;
+		}
+		Vec3 normal = end.normalize();
+		Vec3 cross = end.cross(new Vec3(0.0D, 1.0D, 0.0D));
+		Vec3 width = cross.lengthSqr() < 1.0E-6D ? new Vec3(halfWidth, 0.0D, 0.0D)
+				: cross.normalize().scale(halfWidth);
+		float start = -(time * 0.037F) % 1.0F;
+		float tail = start + Math.max(1.0F, (float) end.length() / 5.0F);
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(BEAM));
+		drawStrip(buffer, pose.last(), Vec3.ZERO, end, width, start, tail, color, alpha);
+		drawStrip(buffer, pose.last(), Vec3.ZERO, end, normal.cross(width), start, tail, color, alpha);
+	}
+
+	private static void drawStrip(VertexConsumer buffer, PoseStack.Pose matrix, Vec3 start, Vec3 end,
+			Vec3 across, float startV, float endV, int color, float alpha) {
+		var a = start.subtract(across);
+		var b = start.add(across);
+		var c = end.add(across);
+		var d = end.subtract(across);
+		vertex(buffer, matrix, (float) a.x, (float) a.y, (float) a.z, 0.0F, startV, color, alpha);
+		vertex(buffer, matrix, (float) b.x, (float) b.y, (float) b.z, 1.0F, startV, color, alpha);
+		vertex(buffer, matrix, (float) c.x, (float) c.y, (float) c.z, 1.0F, endV, color, alpha);
+		vertex(buffer, matrix, (float) d.x, (float) d.y, (float) d.z, 0.0F, endV, color, alpha);
 	}
 
 	private static void drawLeaderAura(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,

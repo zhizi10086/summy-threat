@@ -46,8 +46,11 @@ public final class ThreatVisualEntity extends Entity {
 	// 附着来源仅用于服务器更新位置，不增加网络字段。
 	@javax.annotation.Nullable
 	private LivingEntity auraOwner;
+	@javax.annotation.Nullable
+	private LivingEntity skillOwner;
 	private long expiresAt;
 	private int clientFadeStart;
+	private byte clientLastPhase = WARNING;
 	private Vector3f previousOffset = new Vector3f();
 
 	public ThreatVisualEntity(EntityType<? extends ThreatVisualEntity> type, Level level) {
@@ -90,6 +93,24 @@ public final class ThreatVisualEntity extends Entity {
 		visual.setPos(owner.getX(), owner.getY(), owner.getZ());
 		visual.update(ACTIVE, 0.0F, radius, 0.0F, owner.getBbHeight(), 0, Vec3.ZERO);
 		return level.addFreshEntity(visual) ? visual : null;
+	}
+
+	static ThreatVisualEntity createSkill(LivingEntity owner, ServerLevel level, byte category,
+			String id, byte role, int color, Vec3 origin) {
+		ThreatVisualEntity visual = ModLegendaryEntities.THREAT_VISUAL.get().create(level);
+		if (visual != null) {
+			visual.skillOwner = owner;
+			visual.initialize(category, id, role, color, Long.MAX_VALUE);
+			visual.setPos(origin.x, origin.y, origin.z);
+		}
+		return visual;
+	}
+
+	void refreshSkill(byte phase, Vec3 origin, float radius, float progress, float intensity,
+			int flags, Vec3 offset, int lifetime) {
+		expiresAt = level().getGameTime() + Math.max(1, lifetime) - 1;
+		setPos(origin.x, origin.y, origin.z);
+		update(phase, progress, radius, 0.0F, intensity, flags, offset);
 	}
 
 	/** 血战退出时沿用正常淡出。同一来源重新生效时复用现有代理。 */
@@ -140,10 +161,16 @@ public final class ThreatVisualEntity extends Entity {
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
-		if (key == PHASE && level().isClientSide() && phase() == FADING) {
-			clientFadeStart = tickCount;
+		if (key == PHASE && level().isClientSide()) {
+			if (phase() == FADING) {
+				clientFadeStart = tickCount;
+			} else {
+				clientLastPhase = phase();
+			}
 		}
 	}
+
+	byte drawnPhase() { return phase() == FADING ? clientLastPhase : phase(); }
 
 	float opacity(float partialTick) {
 		float age = tickCount + partialTick;
@@ -219,8 +246,15 @@ public final class ThreatVisualEntity extends Entity {
 		super.tick();
 		if (level().isClientSide()) {
 			previousOffset = offset();
-		} else if (level().getGameTime() > expiresAt) {
+		} else if (skillOwner != null && (!skillOwner.isAlive() || skillOwner.level() != level()
+				|| !com.summy.threat.scaling.ScalingState.enabled())) {
 			discard();
+		} else if (level().getGameTime() > expiresAt) {
+			if (skillOwner != null && phase() != FADING) {
+				finish(LegendaryActionInstance.StopReason.COMPLETED);
+			} else {
+				discard();
+			}
 		} else if (auraOwner != null) {
 			if (!auraOwner.isAlive() || auraOwner.level() != level()) {
 				discard();
@@ -261,12 +295,15 @@ public final class ThreatVisualEntity extends Entity {
 		double height = JADE_BEAM_HEIGHT;
 		if (category() == LEADER && role() == AURA) {
 			height = Math.max(1.0D, intensity());
+		} else if (category() != LEGENDARY) {
+			height = role() == MARKER ? 12.0D : Math.max(3.0D, intensity());
 		} else if (role() == PRIMARY) {
 			// 地面贴花之外仍有烟雾、悬浮光点和身体裂纹。
 			height = switch (visualId()) {
 				case "lair_breach" -> 2.0D;
 				case "legendary_riposte" -> 2.55D;
 				case "reverse_gravity" -> ReverseGravityAction.MOTE_HEIGHT;
+				case "collapsing_horizon", "doom_clock" -> 2.2D;
 				default -> 0.8D;
 			};
 		}

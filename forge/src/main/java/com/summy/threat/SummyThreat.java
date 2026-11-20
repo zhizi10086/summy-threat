@@ -31,6 +31,7 @@ import com.summy.threat.leader.LeaderAuraEffects;
 import com.summy.threat.leader.LegendaryResistance;
 import com.summy.threat.leader.LeaderSpawnController;
 import com.summy.threat.legendary.LegendaryActionRuntime;
+import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.LegendaryActionHandlers;
 import com.summy.threat.legendary.ModLegendaryEntities;
 import com.summy.threat.legendary.FrightfulPresenceService;
@@ -180,6 +181,7 @@ public class SummyThreat {
 		boolean enabled = ScalingState.enabled();
 		if (!enabled) {
 			LegendaryActionRuntime.pauseBossActions(server);
+			SkillVisuals.clearServer(server);
 			EximusArchetypeEffects.pauseRuntime(server);
 		}
 		for (var level : server.getAllLevels()) {
