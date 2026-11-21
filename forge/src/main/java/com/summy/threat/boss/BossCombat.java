@@ -12,6 +12,7 @@ import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
@@ -427,6 +428,10 @@ public final class BossCombat {
 			SkillVisuals.rayBlockBurst(level, end.relative(block.getDirection(), 0.08D));
 		}
 		if (cast.ability == BossAbilityId.SCULK_SONIC && center.distanceToSqr(end) > 0.01D) {
+			// 原版粒子只沿本次结算使用的截断线段发出，不追加伤害。
+			for (Vec3 point : BossCombatRules.sonicWavePoints(center, end)) {
+				level.sendParticles(ParticleTypes.SONIC_BOOM, point.x, point.y, point.z, 1, 0, 0, 0, 0);
+			}
 			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "endpoint",
 					ThreatVisualEntity.GROUND_RING, ThreatVisualEntity.IMPACT,
 					end.subtract(cast.direction.scale(0.05D)), 1.5F, 1, 1, 0, cast.direction, 8);

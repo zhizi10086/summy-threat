@@ -16,6 +16,10 @@ public final class DragonBossPolicy {
 		return entityTypeId != null && ICE_FIRE_DRAGONS.contains(entityTypeId);
 	}
 
+	public static boolean hasScaleAtlas(String entityTypeId) {
+		return "minecraft:ender_dragon".equals(entityTypeId) || isKnownIceFireDragon(entityTypeId);
+	}
+
 	public static boolean isEligibleDragonBoss(String entityTypeId, int dragonStage,
 			boolean tamed, boolean boss) {
 		if (!boss || entityTypeId == null) {

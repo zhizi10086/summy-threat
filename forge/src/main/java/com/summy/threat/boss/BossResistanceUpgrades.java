@@ -4,6 +4,7 @@ import com.summy.threat.Config;
 import com.summy.threat.combat.MagicResistance;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.leader.LeaderTargeting;
+import com.summy.threat.legendary.DragonBossPolicy;
 import com.summy.threat.legendary.LegendaryActionCombat;
 import com.summy.threat.legendary.LegendaryBossProfileResolver;
 import com.summy.threat.legendary.SkillVisuals;
@@ -22,6 +23,7 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.Vec3;
@@ -40,7 +42,7 @@ public final class BossResistanceUpgrades {
 	private static final String DRAGONHEART = "dragonheart_ignition";
 	private static final String CROWN = "crown_of_decay";
 	private static final String RESONANCE = "deepdark_resonance";
-	private static final String SCALES = "ancient_dragon_scales";
+	private static final String SCALES = ThreatVisualEntity.DRAGON_SCALES;
 	private static final String ADAPTIVE = "adaptive_hide";
 	private static final String AFTERGLOW = "afterglow_renewal";
 	private static final String WARD = "warding_charges";
@@ -354,6 +356,13 @@ public final class BossResistanceUpgrades {
 				}
 				if (restoreSlows(owner, id, state, now, resonance.slow().get())) {
 					ring(owner, id, "domain", ThreatVisualEntity.ACTIVE, (float) NEAR, 0.58F, 2);
+				}
+			}
+			case SCALES -> {
+				if (scales.reduction().get() <= 0) {
+					SkillVisuals.clear(owner, id);
+				} else if (DragonBossPolicy.hasScaleAtlas(EntityType.getKey(owner.getType()).toString())) {
+					shell(owner, id, "surface", ThreatVisualEntity.ACTIVE, 1, 0, 2);
 				}
 			}
 			case ADAPTIVE -> {
@@ -770,7 +779,7 @@ public final class BossResistanceUpgrades {
 			case ADAPTIVE -> 0xC7B27A;
 			case AFTERGLOW -> 0xF2C46D;
 			case WARD -> 0xFFD45C;
-			case RENEWAL -> 0xF4E6B0;
+			case RENEWAL -> 0x9DE6AE;
 			case PHOENIX -> 0xFF5B3D;
 			case BLADEBREAK -> 0xE6B94A;
 			default -> 0xFFFFFF;

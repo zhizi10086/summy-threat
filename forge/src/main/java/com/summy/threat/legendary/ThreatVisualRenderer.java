@@ -341,6 +341,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		String id = entity.visualId();
 		float time = entity.moteTime(partialTick);
 		boolean impact = entity.drawnPhase() == ThreatVisualEntity.IMPACT;
+		if (ThreatVisualEntity.DRAGON_SCALES.equals(id)
+				&& (!impact || DragonScaleSurface.hasModelLayer(entity))) {
+			return;
+		}
 		float height = entity.interpolatedOffset(partialTick).y();
 		if (entity.role() == ThreatVisualEntity.GROUND_RING) {
 			if (id.equals("afterglow_renewal")) {

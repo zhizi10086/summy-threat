@@ -15,6 +15,9 @@
     "SmithingMenuMixin",
     "SummonCommandMixin"
   ],
+  "client": [
+    "EnderDragonRendererMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }

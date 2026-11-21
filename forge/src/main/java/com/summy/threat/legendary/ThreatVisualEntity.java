@@ -24,6 +24,7 @@ public final class ThreatVisualEntity extends Entity {
 	public static final byte PRIMARY = 0, BEAM = 1, MARKER = 2, AURA = 3, GROUND_RING = 4;
 	public static final byte WARNING = 0, ACTIVE = 1, IMPACT = 2, FADING = 3;
 	public static final int LOCKED = 1;
+	public static final String DRAGON_SCALES = "ancient_dragon_scales";
 	static final float JADE_BEAM_HEIGHT = 12.0F;
 	private static final int FADE_IN_TICKS = 6;
 	private static final int FADE_OUT_TICKS = 10;
@@ -43,7 +44,9 @@ public final class ThreatVisualEntity extends Entity {
 	// 多目标提示共用主代理。仅同步渲染所需的目标 ID 和冻结落点。
 	private static final EntityDataAccessor<CompoundTag> DETAILS = SynchedEntityData.defineId(
 			ThreatVisualEntity.class, EntityDataSerializers.COMPOUND_TAG);
-	// 附着来源仅用于服务器更新位置，不增加网络字段。
+	// 只有贴体层按宿主 ID 取状态；其余代理仍使用自己的坐标。
+	private static final EntityDataAccessor<Integer> SURFACE_OWNER = SynchedEntityData.defineId(
+			ThreatVisualEntity.class, EntityDataSerializers.INT);
 	@javax.annotation.Nullable
 	private LivingEntity auraOwner;
 	@javax.annotation.Nullable
@@ -101,6 +104,9 @@ public final class ThreatVisualEntity extends Entity {
 		if (visual != null) {
 			visual.skillOwner = owner;
 			visual.initialize(category, id, role, color, Long.MAX_VALUE);
+			if (category == BOSS && role == AURA && DRAGON_SCALES.equals(id)) {
+				visual.entityData.set(SURFACE_OWNER, owner.getId());
+			}
 			visual.setPos(origin.x, origin.y, origin.z);
 		}
 		return visual;
@@ -199,6 +205,7 @@ public final class ThreatVisualEntity extends Entity {
 	public float radius() { return entityData.get(RADIUS); }
 	public float angle() { return entityData.get(ANGLE); }
 	public float intensity() { return entityData.get(INTENSITY); }
+	public int surfaceOwnerId() { return entityData.get(SURFACE_OWNER); }
 	public int flags() { return entityData.get(FLAGS); }
 	public Vector3f offset() { return entityData.get(OFFSET); }
 
@@ -239,6 +246,7 @@ public final class ThreatVisualEntity extends Entity {
 		entityData.define(FLAGS, 0);
 		entityData.define(OFFSET, new Vector3f());
 		entityData.define(DETAILS, new CompoundTag());
+		entityData.define(SURFACE_OWNER, -1);
 	}
 
 	@Override
@@ -255,6 +263,8 @@ public final class ThreatVisualEntity extends Entity {
 			} else {
 				discard();
 			}
+		} else if (skillOwner != null && surfaceOwnerId() == skillOwner.getId()) {
+			setPos(skillOwner.getX(), skillOwner.getY(), skillOwner.getZ());
 		} else if (auraOwner != null) {
 			if (!auraOwner.isAlive() || auraOwner.level() != level()) {
 				discard();

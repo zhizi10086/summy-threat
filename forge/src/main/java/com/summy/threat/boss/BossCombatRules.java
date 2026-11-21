@@ -2,6 +2,7 @@ package com.summy.threat.boss;
 
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -19,6 +20,22 @@ final class BossCombatRules {
 		double along = offset.dot(ray) / lengthSq;
 		return along >= 0.0D && along <= 1.0D
 				&& offset.subtract(ray.scale(along)).lengthSqr() <= 0.75D * 0.75D;
+	}
+
+	static List<Vec3> sonicWavePoints(Vec3 origin, Vec3 end) {
+		Vec3 path = end.subtract(origin);
+		double length = path.length();
+		double limit = length - 0.1D;
+		if (limit < 0.25D) {
+			return List.of();
+		}
+		Vec3 direction = path.scale(1.0D / length);
+		var points = new ArrayList<Vec3>();
+		for (double distance = 1.0D; distance < limit - 0.35D; distance += 1.0D) {
+			points.add(origin.add(direction.scale(distance)));
+		}
+		points.add(origin.add(direction.scale(limit)));
+		return points;
 	}
 
 	static boolean inWingGale(Vec3 offset, Vec3 direction, double radius) {

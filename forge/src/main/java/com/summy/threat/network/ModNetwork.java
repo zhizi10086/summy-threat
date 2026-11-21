@@ -10,7 +10,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** 本模组最小网络层：同步 KJS 展示元数据与装备客户端配置快照。 */
 public final class ModNetwork {
-	private static final String PROTOCOL = "4";
+	private static final String PROTOCOL = "5";
 	public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
 			.named(new ResourceLocation(SummyThreat.MOD_ID, "main"))
 			.networkProtocolVersion(() -> PROTOCOL)
