@@ -6,10 +6,12 @@ import com.summy.threat.equipment.ThreatMovementContext;
 import com.summy.threat.leader.LeaderTargeting;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
@@ -25,6 +27,7 @@ public final class LegendaryActionCombat {
 		MOB_ATTACK,
 		INDIRECT_MAGIC,
 		EXPLOSION,
+		BOSS_EXPLOSION,
 		SONIC_BOOM
 	}
 
@@ -64,6 +67,8 @@ public final class LegendaryActionCombat {
 			case MOB_ATTACK -> owner.damageSources().mobAttack(owner);
 			case INDIRECT_MAGIC -> owner.damageSources().indirectMagic(owner, owner);
 			case EXPLOSION -> owner.damageSources().explosion(owner, owner);
+			case BOSS_EXPLOSION -> new DamageSource(owner.level().registryAccess()
+					.registryOrThrow(Registries.DAMAGE_TYPE).getHolderOrThrow(DamageTypes.EXPLOSION), owner, owner);
 			case SONIC_BOOM -> owner.damageSources().sonicBoom(owner);
 		};
 	}

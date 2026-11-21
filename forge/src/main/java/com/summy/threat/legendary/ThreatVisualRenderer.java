@@ -19,6 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Quaternionf;
 
 /** 客户端按视觉 ID 和角色绘制图元。 */
 public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntity> {
@@ -44,9 +45,12 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	// 原贴图的最后一行可见像素位于第 123 行，反转后宽端贴住天幕。
 	private static final float COLUMN_ROOT_V = 123.5F / 128.0F;
 	private static final int WHITE = 0xFFFFFF;
+	private static final int RESISTANCE_CHARGE_SHIFT = 2;
+	private static final int RESISTANCE_CHARGE_MASK = 0xF;
+	private static final int THRESHOLD_CONSUMED = 1 << 6;
 	private static final float[][] SHELL_VERTICES = sphereVertices();
-	private static final float[] ORBIT_TILT = {18, -38, 36, 58, -46, 24};
-	private static final float[] ORBIT_HEADING = {24, 48, 95, 4, 136, 124};
+	private static final float[] ORBIT_TILT = {18, -38, 36, 58, -46, 24, -27};
+	private static final float[] ORBIT_HEADING = {24, 48, 95, 4, 136, 124, 172};
 
 	public ThreatVisualRenderer(EntityRendererProvider.Context context) {
 		super(context);
@@ -194,6 +198,38 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 							warning ? color : 0xFFF0AD, fade * (warning ? 0.65F : 0.9F));
 				}
 			}
+			case "wing_gale" -> drawWingGale(pose, buffers, entity.radius(), offset, color,
+					fade * (warning ? Mth.lerp(entity.progress(), 0.32F, 0.61F) : 0.94F));
+			case "skull_barrage" -> {
+				float radius = entity.radius();
+				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.82F);
+				float rune = warning ? Mth.lerp(entity.progress(), 0.78F, 0.46F) : 0.52F;
+				drawGround(pose, buffers, RUNE, radius * rune, 0.058F, color, fade * (warning ? 0.72F : 0.38F));
+				if (!warning) {
+					drawGround(pose, buffers, RING, radius * 0.86F / RING_OUTER_DIAMETER_UV,
+							0.073F, 0xD6FFC7, fade * 0.91F);
+				}
+			}
+			case "sculk_sonic" -> {
+				if (entity.role() == ThreatVisualEntity.GROUND_RING) {
+					pose.pushPose();
+					// 声波环垂直于射线，向射线来向抬高环面可避开击中的墙壁。
+					if (offset.lengthSquared() > 1.0E-6F) {
+						pose.mulPose(new Quaternionf().rotationTo(0.0F, 1.0F, 0.0F,
+								-offset.x(), -offset.y(), -offset.z()));
+					}
+					drawBossPulse(entity, pose, buffers, time, color, fade);
+					pose.popPose();
+				} else {
+					drawAimedRay(pose, buffers, offset, warning, 0.75F, color, fade, time, 0xD7FBFF);
+				}
+			}
+			case "prismatic_scale", "withering_shroud", "sculk_carapace" ->
+				drawBossNativeShell(entity, pose, buffers, partialTick, color, fade);
+			case "dragonheart_ignition", "crown_of_decay", "deepdark_resonance", "ancient_dragon_scales",
+					"adaptive_hide", "afterglow_renewal", "warding_charges", "renewal_charges",
+					"phoenix_ember", "bladebreak_carapace" ->
+				drawResistanceUpgrade(entity, pose, buffers, partialTick, color, fade);
 			case "dominion_roar", "tempo_guard" -> {
 				if (entity.role() == ThreatVisualEntity.AURA) {
 					drawBossShell(entity, pose, buffers, partialTick, color, fade * entity.intensity());
@@ -239,8 +275,178 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 	}
 
+	private static void drawWingGale(PoseStack pose, MultiBufferSource buffers, float radius,
+			org.joml.Vector3f direction, int color, float alpha) {
+		if (direction.x() == 0.0F && direction.z() == 0.0F) {
+			return;
+		}
+		float heading = (float) Math.atan2(direction.z(), direction.x());
+		float halfAngle = Mth.PI / 3.0F;
+		float textureRadius = SECTOR_OUTER_DIAMETER_UV * 0.5F;
+		var fill = buffers.getBuffer(RenderType.entityTranslucentEmissive(SECTOR));
+		var matrix = pose.last();
+		int segments = 24;
+		// 九十度的原扇形纹样映射到服务端冻结的一百二十度扇区。
+		for (int index = 0; index < segments; index++) {
+			float t0 = 2.0F * index / segments - 1.0F;
+			float t1 = 2.0F * (index + 1) / segments - 1.0F;
+			float angle0 = heading + t0 * halfAngle;
+			float angle1 = heading + t1 * halfAngle;
+			float texture0 = t0 * Mth.PI / 4.0F;
+			float texture1 = t1 * Mth.PI / 4.0F;
+			vertex(fill, matrix, 0.0F, 0.047F, 0.0F, 0.5F, 0.5F, color, alpha);
+			vertex(fill, matrix, Mth.cos(angle1) * radius, 0.047F, Mth.sin(angle1) * radius,
+					0.5F + Mth.cos(texture1) * textureRadius, 0.5F + Mth.sin(texture1) * textureRadius, color, alpha);
+			vertex(fill, matrix, Mth.cos(angle0) * radius, 0.047F, Mth.sin(angle0) * radius,
+					0.5F + Mth.cos(texture0) * textureRadius, 0.5F + Mth.sin(texture0) * textureRadius, color, alpha);
+			vertex(fill, matrix, 0.0F, 0.047F, 0.0F, 0.5F, 0.5F, color, alpha);
+		}
+		int edgeColor = FastColor.ARGB32.lerp(0.48F, color, WHITE);
+		var edge = buffers.getBuffer(RenderType.debugQuads());
+		for (int side = -1; side <= 1; side += 2) {
+			float angle = heading + side * halfAngle;
+			Vec3 start = new Vec3(0.0D, 0.056D, 0.0D);
+			Vec3 end = new Vec3(Mth.cos(angle) * radius, start.y, Mth.sin(angle) * radius);
+			drawSolidBeam(edge, matrix, start, end, 0.028D, edgeColor, alpha);
+		}
+	}
+
+	private void drawBossNativeShell(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float fade) {
+		String id = entity.visualId();
+		byte phase = entity.drawnPhase();
+		boolean impact = phase == ThreatVisualEntity.IMPACT;
+		float time = entity.moteTime(partialTick);
+		if (entity.role() == ThreatVisualEntity.MARKER) {
+			drawGround(pose, buffers, RUNE, entity.radius(), 0.038F, color, fade * 0.64F);
+			drawBillboard(pose, buffers, CLOUD, 0.0F, 0.50F, 0.0F, entity.radius() * 0.55F, 0.0F, color, fade * 0.54F);
+			return;
+		}
+		float strength = switch (phase) {
+			case ThreatVisualEntity.WARNING -> Mth.lerp(entity.intensity(), 0.19F, 0.36F);
+			case ThreatVisualEntity.IMPACT -> 0.96F;
+			default -> 0.46F;
+		};
+		drawBossShell(entity, pose, buffers, partialTick, color, fade * strength);
+		float height = entity.interpolatedOffset(partialTick).y();
+		if (id.equals("prismatic_scale") && impact) {
+			drawShellFlash(entity, pose, buffers, SHARD, height, color, fade);
+		} else if (id.equals("withering_shroud") && phase != ThreatVisualEntity.WARNING) {
+			drawShellMist(pose, buffers, entity.radius(), height, 3, time, color, fade * 0.29F);
+		}
+	}
+
+	private void drawResistanceUpgrade(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float fade) {
+		String id = entity.visualId();
+		float time = entity.moteTime(partialTick);
+		boolean impact = entity.drawnPhase() == ThreatVisualEntity.IMPACT;
+		float height = entity.interpolatedOffset(partialTick).y();
+		if (entity.role() == ThreatVisualEntity.GROUND_RING) {
+			if (id.equals("afterglow_renewal")) {
+				// 恢复期的环纹从脚下向上浮动，收到淡出后停在当前一刻。
+				float rise = (time % 48.0F) / 48.0F;
+				float alpha = (0.24F + 0.42F * Mth.sin(rise * Mth.PI)) * fade;
+				drawAuraRim(pose, buffers, entity.radius(), 0.045F + rise * entity.radius() * 0.59F,
+						time, 0, color, alpha);
+			} else {
+				drawBossPulse(entity, pose, buffers, time, color, fade);
+			}
+			return;
+		}
+		if (entity.role() == ThreatVisualEntity.MARKER) {
+			float radius = entity.radius();
+			drawGround(pose, buffers, RUNE, radius, 0.045F, color, fade * 0.85F);
+			if (id.equals("bladebreak_carapace")) {
+				drawAuraRim(pose, buffers, radius, 0.052F, time, 0, color, fade * 0.89F);
+			}
+			return;
+		}
+		// 充能、适应和云纹都由服务端同步，客户端只把层数绘成几何或亮度。
+		int charge = (entity.flags() >> RESISTANCE_CHARGE_SHIFT) & RESISTANCE_CHARGE_MASK;
+		float intensity = Mth.clamp(entity.intensity(), 0.0F, 1.0F);
+		float strength = impact ? 0.94F : 0.20F + 0.51F * intensity;
+		switch (id) {
+			case "crown_of_decay" -> {
+				drawShellMist(pose, buffers, entity.radius(), height, Math.min(3, charge), time, color,
+						fade * (0.20F + 0.13F * Math.min(3, charge)));
+				strength = impact ? strength : 0.31F * intensity;
+			}
+			case "ancient_dragon_scales" -> {
+				if (impact) {
+					drawShellFlash(entity, pose, buffers, SHARD, height, color, fade);
+				}
+			}
+			case "phoenix_ember" -> {
+				if (impact) {
+					drawShellFlash(entity, pose, buffers, SHARD, height, color, fade);
+				} else if ((entity.flags() & THRESHOLD_CONSUMED) != 0) {
+					strength = 0.13F;
+				}
+			}
+			case "bladebreak_carapace" -> {
+				if (impact) {
+					drawShellFlash(entity, pose, buffers, CRACK, height, color, fade);
+					strength = 0.38F;
+				}
+			}
+			default -> { }
+		}
+		int sockets = switch (id) {
+			case "warding_charges" -> Math.max(3, charge);
+			case "renewal_charges" -> Math.max(2, charge);
+			case "adaptive_hide" -> 2;
+			default -> 0;
+		};
+		drawBossShell(entity, pose, buffers, partialTick, color, fade * strength, charge, sockets);
+	}
+
+	private static void drawBossPulse(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float time, int color, float fade) {
+		float radius = entity.radius();
+		if (entity.drawnPhase() == ThreatVisualEntity.IMPACT) {
+			float progress = Mth.clamp(time / 9.0F, 0.0F, 1.0F);
+			float wave = radius * Mth.lerp(progress, 0.30F, 1.0F);
+			drawAuraRim(pose, buffers, wave, 0.062F, time, 0, color, fade * 0.94F);
+		} else {
+			drawAuraRim(pose, buffers, radius, 0.056F, time, 0, color,
+					fade * Mth.lerp(Mth.clamp(entity.intensity(), 0.0F, 1.0F), 0.30F, 0.72F));
+		}
+	}
+
+	private void drawShellFlash(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			ResourceLocation texture, float height, int color, float alpha) {
+		float shellRadius = entity.bossShellRadius(entity.bossShellLayer());
+		var offset = entity.offset();
+		Vec3 direction = new Vec3(offset.x(), 0.0D, offset.z());
+		// 断刃甲壳同步受击方向。只同步壳体高度时，碎片贴近镜头可见的一侧。
+		if (direction.lengthSqr() < 1.0E-6D) {
+			direction = entityRenderDispatcher.camera.getPosition().subtract(entity.position().add(0.0D, height * 0.5F, 0.0D));
+		}
+		Vec3 point = direction.normalize().scale(shellRadius * 0.90F);
+		drawBillboard(pose, buffers, texture, (float) point.x, height * 0.5F + (float) point.y, (float) point.z,
+				Math.min(0.85F, shellRadius * 0.28F), 23.0F, color, alpha);
+	}
+
+	private void drawShellMist(PoseStack pose, MultiBufferSource buffers, float radius, float height,
+			int count, float time, int color, float alpha) {
+		for (int index = 0; index < count; index++) {
+			float angle = index * (Mth.TWO_PI / 3.0F) + time * 0.036F;
+			drawBillboard(pose, buffers, CLOUD, Mth.cos(angle) * radius * 0.51F, height * 0.29F,
+					Mth.sin(angle) * radius * 0.51F, radius * 0.46F, angle * 12.0F, color, alpha);
+		}
+	}
+
 	private void drawBossShell(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
 			float partialTick, int color, float alpha) {
+		drawBossShell(entity, pose, buffers, partialTick, color, alpha, 0, 0);
+	}
+
+	private void drawBossShell(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float alpha, int charge, int sockets) {
+		if (alpha <= 0.0F) {
+			return;
+		}
 		int layer = entity.bossShellLayer();
 		float radius = entity.bossShellRadius(layer);
 		float centerY = entity.interpolatedOffset(partialTick).y() * 0.5F;
@@ -262,11 +468,18 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		// 先定环面倾角，再绕环面的局部法线转动。各层保留自己的半径、色相与环面。
 		pose.mulPose(Axis.YP.rotationDegrees((time * (1.6F + layer * 0.23F) * (layer % 2 == 0 ? 1 : -1)) % 360));
 		drawGround(pose, buffers, SHELL, radius * 1.07F, 0.0F, color, alpha * 0.78F);
-		for (int index = 0; index < 2; index++) {
-			float angle = layer + index * 2.4F;
+		int shards = sockets > 0 ? sockets : 2;
+		float angleStep = sockets > 0 ? Mth.TWO_PI / sockets : 2.4F;
+		float shardSize = radius * (sockets > 0 ? Math.min(0.12F, 0.82F / sockets) : 0.087F);
+		for (int index = 0; index < shards; index++) {
+			float angle = layer + index * angleStep;
 			float x = Mth.cos(angle) * radius;
 			float z = Mth.sin(angle) * radius;
-			drawGroundShard(pose, buffers, x, z, radius * 0.087F, color, alpha);
+			float shardAlpha = alpha;
+			if (sockets > 0) {
+				shardAlpha = index < charge ? Math.min(1.0F, alpha * 2.1F) : alpha * 0.39F;
+			}
+			drawGroundShard(pose, buffers, x, z, shardSize, color, shardAlpha);
 		}
 		pose.popPose();
 	}
@@ -1120,11 +1333,16 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 
 	private static void drawAimedRay(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,
 			boolean warning, float radius, int color, float fade, float time) {
+		drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time, 0xFFF6CD);
+	}
+
+	private static void drawAimedRay(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,
+			boolean warning, float radius, int color, float fade, float time, int coreColor) {
 		if (warning) {
 			drawSolidBeam(buffers.getBuffer(RenderType.debugQuads()), pose.last(), Vec3.ZERO,
 					new Vec3(offset.x(), offset.y(), offset.z()), 0.025D, color, fade * 0.74F);
 		} else {
-			drawLink(pose, buffers, offset, 0.25F, 0xFFF6CD, fade * 0.98F, time);
+			drawLink(pose, buffers, offset, 0.25F, coreColor, fade * 0.98F, time);
 			drawLink(pose, buffers, offset, radius, color, fade * 0.61F, time);
 		}
 	}

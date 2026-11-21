@@ -56,6 +56,15 @@ public final class LegendaryDamageSettlement {
 		boolean settled = damage.observed && !damage.cancelled
 				&& ((damage.finalAmount > 0.0F && target.getHealth() < damage.healthBeforeApply)
 						|| damage.absorptionConsumed);
+		// 必须等 Forge 的伤害事件与实际扣血完成，再在原版进入死亡分支前应用一次性防死。
+		if (bossDefense && settled && target.getHealth() <= 0.0F) {
+			BossCombat.preventBossDeath(target, source);
+		}
+		// Forge 在完全吸收后仍可报告零伤害；只在结算未被取消时扣层。
+		if (bossDefense && (settled || damage.fullBlock && !damage.cancelled)) {
+			BossCombat.onSettledDamage(target, source, damage.healthBeforeApply, damage.spell, damage.fracture,
+					damage.aegis, damage.ward);
+		}
 		if (settled) {
 			if (ownHit) {
 				outgoing.settled = true;
@@ -66,10 +75,6 @@ public final class LegendaryDamageSettlement {
 			if (echo) {
 				EchoSentenceService.onSettledDamage(target, source);
 			}
-		}
-		if (bossDefense && (settled || damage.aegis && damage.fullBlock && !damage.cancelled
-				&& (!damage.observed || damage.finalAmount > 0.0F))) {
-			BossCombat.onSettledDamage(target, source, damage.spell, damage.fracture, damage.aegis);
 		}
 	}
 
@@ -84,16 +89,21 @@ public final class LegendaryDamageSettlement {
 	public static float beforeAbsorption(LivingEntity target, DamageSource source, float amount) {
 		Damage damage = ACTIVE.get();
 		if (damage != null && damage.target == target && damage.source == source) {
-			int reserved = 0;
+			int reservedAegis = 0;
+			int reservedWard = 0;
 			for (Damage pending = damage.parent; pending != null; pending = pending.parent) {
 				if (pending.target == target && pending.aegis) {
-					reserved++;
+					reservedAegis++;
+				}
+				if (pending.target == target && pending.ward) {
+					reservedWard++;
 				}
 			}
-			float reduced = BossCombat.previewAegis(target, source, amount, reserved);
+			float reduced = BossCombat.previewAegis(target, source, amount, reservedAegis);
 			damage.aegis = reduced < amount;
-			damage.fullBlock = damage.aegis && reduced == 0.0F;
-			amount = reduced;
+			amount = BossCombat.previewWard(target, source, reduced, reservedWard);
+			damage.ward = amount < reduced;
+			damage.fullBlock = (damage.aegis || damage.ward) && amount == 0.0F;
 			damage.beforeAbsorption = amount;
 			damage.absorptionBeforeApply = target.getAbsorptionAmount();
 		}
@@ -134,6 +144,7 @@ public final class LegendaryDamageSettlement {
 		boolean spell;
 		boolean fracture;
 		boolean aegis;
+		boolean ward;
 		boolean fullBlock;
 
 		Damage(LivingEntity target, DamageSource source, Damage parent) {

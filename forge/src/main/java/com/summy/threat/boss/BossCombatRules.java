@@ -21,6 +21,22 @@ final class BossCombatRules {
 				&& offset.subtract(ray.scale(along)).lengthSqr() <= 0.75D * 0.75D;
 	}
 
+	static boolean inWingGale(Vec3 offset, Vec3 direction, double radius) {
+		if (offset.horizontalDistanceSqr() > radius * radius + 1.0E-8D || Math.abs(offset.y) > radius) {
+			return false;
+		}
+		double horizontal = offset.horizontalDistance();
+		return horizontal > 1.0E-6D && offset.dot(direction) + 1.0E-8D >= horizontal * 0.5D;
+	}
+
+	static List<Vec3> skullBarragePoints(Vec3 center, Vec3 direction) {
+		Vec3 side = new Vec3(-direction.z, 0, direction.x).normalize().scale(3.5D);
+		if (side.lengthSqr() < 1.0D) {
+			side = new Vec3(3.5D, 0, 0);
+		}
+		return List.of(center, center.add(side), center.subtract(side));
+	}
+
 	static float damageAfterDefense(float damage, float maxHealth, double regularPercent,
 			double combinedCap, double thresholdPercent, double excessPercent) {
 		return damageAfterDefense(damage, maxHealth, regularPercent, combinedCap, thresholdPercent, excessPercent, 0);

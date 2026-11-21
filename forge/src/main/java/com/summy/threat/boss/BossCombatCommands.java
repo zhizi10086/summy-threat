@@ -57,6 +57,10 @@ public final class BossCombatCommands {
 						source.sendFailure(Component.literal("未接入的 Boss 传奇抗性：" + id));
 						return 0;
 					}
+					if (!BossCombat.supportsResistance(owner, id)) {
+						source.sendFailure(Component.literal("目标 Boss 不可使用该专属传奇抗性"));
+						return 0;
+					}
 					BossCombat.setResistance(owner, id);
 				}
 				default -> { }
@@ -71,6 +75,10 @@ public final class BossCombatCommands {
 					List<BossAbilityId> abilities = BossAbilityId.decode(raw);
 					if (abilities == null) {
 						source.sendFailure(Component.literal("需要三项不同且已接入的 Boss 常规能力"));
+						return 0;
+					}
+					if (!BossCombat.supportsAbilities(owner, abilities)) {
+						source.sendFailure(Component.literal("目标 Boss 不可使用指定的专属常规能力"));
 						return 0;
 					}
 					BossCombat.setAbilities(owner, abilities);

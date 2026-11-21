@@ -322,7 +322,23 @@ public final class Config {
 			ForgeConfigSpec.IntValue windup, ForgeConfigSpec.IntValue cooldown) {
 	}
 
+	public record BossGuardValues(ForgeConfigSpec.DoubleValue weight, ForgeConfigSpec.IntValue windup,
+			ForgeConfigSpec.IntValue cooldown, ForgeConfigSpec.IntValue duration, ForgeConfigSpec.DoubleValue reduction) {
+	}
+
 	public static final ForgeConfigSpec.BooleanValue BOSS_ABILITIES_ENABLED;
+	public static final ForgeConfigSpec.DoubleValue BOSS_ABILITY_EXCLUSIVE_WEIGHT;
+	public static final BossCastValues BOSS_WING_GALE;
+	public static final ForgeConfigSpec.DoubleValue BOSS_WING_GALE_PUSH;
+	public static final ForgeConfigSpec.DoubleValue BOSS_WING_GALE_LIFT;
+	public static final BossCastValues BOSS_SKULL_BARRAGE;
+	public static final BossCastValues BOSS_SCULK_SONIC;
+	public static final BossGuardValues BOSS_PRISMATIC_SCALE;
+	public static final BossGuardValues BOSS_WITHERING_SHROUD;
+	public static final ForgeConfigSpec.IntValue BOSS_SHROUD_WITHER_DURATION;
+	public static final BossGuardValues BOSS_SCULK_CARAPACE;
+	public static final ForgeConfigSpec.ConfigValue<?>[] BOSS_CAST_AND_GUARD_VALUES;
+	public static final ForgeConfigSpec.ConfigValue<?>[] BOSS_RESISTANCE_UPGRADE_VALUES;
 	public static final BossCastValues BOSS_VERDICT_RAY;
 	public static final BossCastValues BOSS_COLLAPSE_MARK;
 	public static final BossCastValues BOSS_SUNDERING_RING;
@@ -916,7 +932,34 @@ public final class Config {
 		builder.push("spell_eater");
 		BOSS_SPELL_EATER_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
 		BOSS_SPELL_EATER_REDUCTION = builder.defineInRange("damage_reduction_percent", 18.0D, 0.0D, 100.0D);
+		builder.pop();
+		BOSS_ABILITY_EXCLUSIVE_WEIGHT = builder.defineInRange("exclusive_weight_multiplier", 1.5D, 0.0D, 10.0D);
+		builder.push("wing_gale");
+		BOSS_WING_GALE = defineBossCastValues(builder, 220, 18, 160);
+		BOSS_WING_GALE_PUSH = builder.defineInRange("push_strength", 0.9D, 0.0D, 10.0D);
+		BOSS_WING_GALE_LIFT = builder.defineInRange("lift_strength", 0.25D, 0.0D, 10.0D);
+		builder.pop();
+		BOSS_SKULL_BARRAGE = defineBossCast(builder, "skull_barrage", 220, 20, 180);
+		BOSS_SCULK_SONIC = defineBossCast(builder, "sculk_sonic", 50, 25, 200);
+		builder.push("prismatic_scale");
+		BOSS_PRISMATIC_SCALE = defineBossGuardValues(builder, 200, "projectile_reduction_percent", 20);
+		builder.pop();
+		builder.push("withering_shroud");
+		BOSS_WITHERING_SHROUD = defineBossGuardValues(builder, 220, "melee_reduction_percent", 15);
+		BOSS_SHROUD_WITHER_DURATION = builder.defineInRange("wither_duration_ticks", 80, 0, 12000);
+		builder.pop();
+		builder.push("sculk_carapace");
+		BOSS_SCULK_CARAPACE = defineBossGuardValues(builder, 200, "damage_reduction_percent", 18);
 		builder.pop(2);
+		var bossValues = new java.util.ArrayList<ForgeConfigSpec.ConfigValue<?>>();
+		for (var cast : List.of(BOSS_VERDICT_RAY, BOSS_COLLAPSE_MARK, BOSS_SUNDERING_RING, BOSS_GRAVITY_TETHER,
+				BOSS_CHAIN_PUNISHMENT, BOSS_WING_GALE, BOSS_SKULL_BARRAGE, BOSS_SCULK_SONIC)) {
+			bossValues.addAll(List.of(cast.weight(), cast.damage(), cast.windup(), cast.cooldown()));
+		}
+		for (var guard : List.of(BOSS_PRISMATIC_SCALE, BOSS_WITHERING_SHROUD, BOSS_SCULK_CARAPACE)) {
+			bossValues.addAll(List.of(guard.weight(), guard.windup(), guard.cooldown(), guard.duration(), guard.reduction()));
+		}
+		BOSS_CAST_AND_GUARD_VALUES = bossValues.toArray(ForgeConfigSpec.ConfigValue<?>[]::new);
 
 		builder.comment("Boss 传奇抗性升级").push("boss_legendary_resistance");
 		BOSS_RESISTANCE_UPGRADES_ENABLED = builder.define("enable", true);
@@ -949,7 +992,9 @@ public final class Config {
 		BOSS_AEGIS_MAX = builder.defineInRange("max_charges", 3, 1, 3);
 		BOSS_AEGIS_RESTORE = builder.defineInRange("restore_ticks", 160, 1, 12000);
 		BOSS_AEGIS_REDUCTION = builder.defineInRange("damage_reduction_percent", 50.0D, 0.0D, 100.0D);
-		builder.pop(2);
+		builder.pop();
+		BOSS_RESISTANCE_UPGRADE_VALUES = com.summy.threat.boss.BossResistanceUpgradeConfig.define(builder);
+		builder.pop();
 
 		SPEC = builder.build();
 	}
@@ -971,6 +1016,15 @@ public final class Config {
 				builder.defineInRange("damage_base", damage, 0.0D, 10000.0D),
 				builder.defineInRange("windup_ticks", windup, 0, 200),
 				builder.defineInRange("cooldown_ticks", cooldown, 0, 12000));
+	}
+
+	private static BossGuardValues defineBossGuardValues(ForgeConfigSpec.Builder builder,
+			int cooldown, String reductionKey, double reduction) {
+		return new BossGuardValues(builder.defineInRange("weight", 1.0D, 0.0D, 100.0D),
+				builder.defineInRange("windup_ticks", 12, 0, 200),
+				builder.defineInRange("cooldown_ticks", cooldown, 0, 12000),
+				builder.defineInRange("duration_ticks", 80, 0, 12000),
+				builder.defineInRange(reductionKey, reduction, 0.0D, 100.0D));
 	}
 
 	/** 三列法抗表均声明为 21 个独立配置值，禁止一列推导另一列。 */

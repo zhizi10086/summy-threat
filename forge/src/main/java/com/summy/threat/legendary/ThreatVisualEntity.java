@@ -293,7 +293,10 @@ public final class ThreatVisualEntity extends Entity {
 			case "reactive_carapace" -> 2;
 			case "spell_eater" -> 3;
 			case "dominion_roar" -> 4;
-			case "projectile_aegis", "tempo_guard" -> 5;
+			case "projectile_aegis", "tempo_guard", "dragonheart_ignition", "crown_of_decay",
+					"deepdark_resonance", "ancient_dragon_scales", "adaptive_hide", "afterglow_renewal",
+					"warding_charges", "renewal_charges", "phoenix_ember", "bladebreak_carapace" -> 5;
+			case "prismatic_scale", "withering_shroud", "sculk_carapace" -> 6;
 			default -> -1;
 		};
 	}

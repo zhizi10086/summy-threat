@@ -1,5 +1,6 @@
 package com.summy.threat.boss;
 
+import com.summy.threat.legendary.LegendaryBossProfile;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,37 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BossAbilityRulesTest {
+	@Test
+	void eachVanillaBossCanUseOnlyItsOwnExclusivePair() {
+		assertEquals(11, BossAbilityId.pool(LegendaryBossProfile.enderDragon()).size());
+		assertEquals(9, BossAbilityId.pool(LegendaryBossProfile.dragonBoss()).size());
+		assertTrue(BossAbilityId.pool(LegendaryBossProfile.enderDragon()).contains(BossAbilityId.WING_GALE));
+		assertFalse(BossAbilityId.pool(LegendaryBossProfile.enderDragon()).contains(BossAbilityId.SCULK_SONIC));
+		assertTrue(BossAbilityId.pool(LegendaryBossProfile.warden()).contains(BossAbilityId.SCULK_CARAPACE));
+		assertTrue(BossAbilityId.pool(LegendaryBossProfile.wither()).contains(BossAbilityId.SKULL_BARRAGE));
+	}
+
+	@Test
+	void wingGaleIncludesItsArcBoundaryButRejectsSideAndOverrangeTargets() {
+		Vec3 direction = new Vec3(1, 0, 0);
+		assertTrue(BossCombatRules.inWingGale(new Vec3(6, 0, Math.sqrt(108)), direction, 12));
+		assertFalse(BossCombatRules.inWingGale(new Vec3(6, 0, 10.40), direction, 12));
+		assertFalse(BossCombatRules.inWingGale(new Vec3(1, 0, 4), direction, 12));
+		assertFalse(BossCombatRules.inWingGale(new Vec3(12.01, 0, 0), direction, 12));
+		assertTrue(BossCombatRules.inWingGale(new Vec3(12, -9, 0), direction, 12));
+		assertFalse(BossCombatRules.inWingGale(new Vec3(12, -12.01, 0), direction, 12));
+	}
+
+	@Test
+	void skullBarrageFreezesThreeDistinctReachableCentersAroundTheTarget() {
+		Vec3 center = new Vec3(13, 45, 6);
+		List<Vec3> points = BossCombatRules.skullBarragePoints(center, new Vec3(1, 0, 0));
+		assertEquals(3, points.stream().distinct().count());
+		assertTrue(points.stream().anyMatch(center::equals));
+		assertTrue(points.stream().allMatch(point -> point.y == center.y && point.distanceTo(center) < 5));
+		assertEquals(center, points.get(1).add(points.get(2)).scale(0.5));
+	}
+
 	@Test
 	void selectionRejectsCorruptionAndRetainsAnExplicitClear() {
 		assertEquals(List.of(), BossAbilityId.decode(""));

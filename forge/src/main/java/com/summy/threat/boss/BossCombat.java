@@ -6,6 +6,7 @@ import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.leader.LeaderTargeting;
 import com.summy.threat.leader.LegendaryResistance;
 import com.summy.threat.legendary.LegendaryActionCombat;
+import com.summy.threat.legendary.LegendaryBossProfileResolver;
 import com.summy.threat.legendary.LegendaryDamageSettlement;
 import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
@@ -17,9 +18,13 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -40,6 +45,7 @@ import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Boss 常规能力与传奇抗性。绝对冷却存档，进行中的施法随实体离开清理。 */
 public final class BossCombat {
@@ -51,6 +57,7 @@ public final class BossCombat {
 	private static final String BASTION = "distant_bastion";
 	private static final String AEGIS = "projectile_aegis";
 	private static final String TEMPO = "tempo_guard";
+	private static final List<String> EXISTING_RESISTANCES = List.of(BASE, FRACTURE, BASTION, AEGIS, TEMPO);
 	private static final String TEMPO_STATE = "summy_threat:boss_tempo";
 	private static final UUID TEMPO_SPEED = UUID.fromString("6f5c1a2e-b055-4a0b-9d1e-000000000002");
 	private static final String AEGIS_STATE = "summy_threat:boss_aegis";
@@ -63,9 +70,13 @@ public final class BossCombat {
 	private static final Map<LivingEntity, Chain> CHAINS = new HashMap<>();
 	private static final Map<LivingEntity, Long> CARAPACES = new HashMap<>();
 	private static final Map<LivingEntity, Long> ROARS = new HashMap<>();
+	private static final Map<LivingEntity, ExclusiveGuard> EXCLUSIVE_GUARDS = new HashMap<>();
+
+	private record ExclusiveGuard(BossAbilityId ability, long end) {
+	}
 
 	private record Cast(BossAbilityId ability, Vec3 origin, Vec3 direction, long start, long impact,
-			double damage, LivingEntity target) {
+			double damage, LivingEntity target, List<Vec3> points) {
 	}
 
 	private record Chain(LivingEntity previous, Vec3 previousPoint, Set<UUID> used, int step, long next,
@@ -84,6 +95,7 @@ public final class BossCombat {
 
 	static boolean boss(LivingEntity entity) {
 		return entity.level() instanceof ServerLevel && entity.isAlive()
+				&& !(entity instanceof EnderDragon dragon && dragon.getPhaseManager().getCurrentPhase().getPhase() == EnderDragonPhase.DYING)
 				&& entity.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
 				&& MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS;
 	}
@@ -123,8 +135,7 @@ public final class BossCombat {
 			return;
 		}
 		if (ScalingState.enabled() && Config.BOSS_RESISTANCE_UPGRADES_ENABLED.get()
-				&& LegendaryResistance.isProtected(owner)
-				&& !validResistance(owner.getPersistentData().getString(RESISTANCE))) {
+				&& LegendaryResistance.isProtected(owner)) {
 			ensureResistance(owner);
 		}
 		tickResistanceVisuals(owner);
@@ -142,6 +153,15 @@ public final class BossCombat {
 		long now = level.getGameTime();
 		tickTether(owner, level, now);
 		tickChain(owner, level, now);
+		ExclusiveGuard exclusiveGuard = EXCLUSIVE_GUARDS.get(owner);
+		if (exclusiveGuard != null) {
+			if (now < exclusiveGuard.end) {
+				showExclusiveGuard(owner, exclusiveGuard.ability, ThreatVisualEntity.ACTIVE, 0.8F);
+			} else {
+				EXCLUSIVE_GUARDS.remove(owner);
+				SkillVisuals.finish(owner, exclusiveGuard.ability.id, "cast");
+			}
+		}
 		Long roarEnd = ROARS.get(owner);
 		if (roarEnd != null && now < roarEnd) {
 			showShell(owner, BossAbilityId.DOMINION_ROAR.id, "guard", BossAbilityId.DOMINION_ROAR.color,
@@ -164,8 +184,7 @@ public final class BossCombat {
 		Cast cast = CASTS.get(owner);
 		if (cast != null) {
 			if (now >= cast.impact) {
-				CASTS.remove(owner);
-				resolve(owner, level, cast);
+				resolveCast(owner, level, cast);
 			} else {
 				showCast(owner, cast, now, ThreatVisualEntity.WARNING);
 			}
@@ -178,6 +197,7 @@ public final class BossCombat {
 					|| ability == BossAbilityId.GRAVITY_TETHER && TETHERS.containsKey(owner)
 					|| ability == BossAbilityId.REACTIVE_CARAPACE && CARAPACES.containsKey(owner)
 					|| ability == BossAbilityId.DOMINION_ROAR && ROARS.containsKey(owner)
+					|| ability.exclusiveGuard() && EXCLUSIVE_GUARDS.containsKey(owner)
 					|| ability == BossAbilityId.CHAIN_PUNISHMENT && CHAINS.containsKey(owner)) {
 				continue;
 			}
@@ -185,32 +205,62 @@ public final class BossCombat {
 			boolean chain = ability == BossAbilityId.CHAIN_PUNISHMENT;
 			boolean ring = roar || ability == BossAbilityId.SUNDERING_RING || ability == BossAbilityId.GRAVITY_TETHER;
 			boolean carapace = ability == BossAbilityId.REACTIVE_CARAPACE;
-			LivingEntity target = target(level, owner, ring ? ability.radius : SEEK_RANGE, ring || carapace || chain);
+			var guard = ability.exclusiveGuard() ? guardValues(ability) : null;
+			Vec3 wingOrigin = ability == BossAbilityId.WING_GALE && owner instanceof EnderDragon dragon
+					? dragon.head.getBoundingBox().getCenter() : null;
+			Vec3 sonicOrigin = ability == BossAbilityId.SCULK_SONIC ? owner.getEyePosition() : null;
+			LivingEntity target = wingOrigin != null
+					? selectTarget(level, owner, wingOrigin, enemy -> {
+						Vec3 offset = enemy.getBoundingBox().getCenter().subtract(wingOrigin);
+						return BossCombatRules.inWingGale(offset, new Vec3(offset.x, 0, offset.z).normalize(), ability.radius)
+								&& unobstructed(level, owner, wingOrigin, enemy);
+					})
+					: sonicOrigin != null
+							? selectTarget(level, owner, sonicOrigin, enemy ->
+									enemy.getBoundingBox().getCenter().distanceToSqr(sonicOrigin) <= ability.radius * ability.radius
+											&& unobstructed(level, owner, sonicOrigin, enemy))
+							: target(level, owner, ring ? ability.radius : SEEK_RANGE, ring || carapace || chain || guard != null);
 			if (target == null) {
 				continue;
 			}
-			var values = carapace || roar ? null : castValues(ability);
+			var values = carapace || roar || guard != null ? null : castValues(ability);
 			Vec3 origin = switch (ability) {
 				case VERDICT_RAY -> owner.getEyePosition();
-				case SUNDERING_RING, GRAVITY_TETHER, REACTIVE_CARAPACE, DOMINION_ROAR, CHAIN_PUNISHMENT -> owner.position();
+				case SCULK_SONIC -> sonicOrigin;
+				case WING_GALE -> wingOrigin;
+				case SUNDERING_RING, GRAVITY_TETHER, REACTIVE_CARAPACE, DOMINION_ROAR, CHAIN_PUNISHMENT,
+						PRISMATIC_SCALE, WITHERING_SHROUD, SCULK_CARAPACE -> owner.position();
 				default -> LegendaryActionCombat.groundProjection(target, 16.0D);
 			};
 			Vec3 direction = target.getBoundingBox().getCenter().subtract(origin).normalize();
-			if (ability == BossAbilityId.VERDICT_RAY && (direction.lengthSqr() < 0.5D
-					|| !LegendaryActionCombat.hasLineOfSight(owner, target))) {
+			if (ability == BossAbilityId.WING_GALE) {
+				direction = new Vec3(direction.x, 0, direction.z).normalize();
+				if (direction.lengthSqr() < 0.5D) {
+					continue;
+				}
+			}
+			if (ability.ray() && (direction.lengthSqr() < 0.5D || ability == BossAbilityId.VERDICT_RAY
+					&& !LegendaryActionCombat.hasLineOfSight(owner, target))) {
 				continue;
 			}
 			int windup = carapace ? Config.BOSS_CARAPACE_WINDUP.get()
-					: roar ? Config.BOSS_ROAR_WINDUP.get() : values.windup().get();
+					: roar ? Config.BOSS_ROAR_WINDUP.get() : guard != null ? guard.windup().get() : values.windup().get();
 			int cooldown = carapace ? Config.BOSS_CARAPACE_COOLDOWN.get()
-					: roar ? Config.BOSS_ROAR_COOLDOWN.get() : values.cooldown().get();
-			cast = new Cast(ability, origin, direction, now, now + windup, values == null ? 0 : values.damage().get(), target);
+					: roar ? Config.BOSS_ROAR_COOLDOWN.get() : guard != null ? guard.cooldown().get() : values.cooldown().get();
+			List<Vec3> points = switch (ability) {
+				case WING_GALE -> List.of(groundAt(owner, origin));
+				case SKULL_BARRAGE -> BossCombatRules.skullBarragePoints(origin, target.position().subtract(owner.position()))
+						.stream().map(point -> groundAt(owner, point)).toList();
+				default -> List.of();
+			};
+			cast = new Cast(ability, origin, direction, now, now + windup,
+					values == null ? 0 : values.damage().get(), target, points);
 			ability.startCooldown(state, now, cooldown);
 			data.put(STATE, state);
+			CASTS.put(owner, cast);
 			if (cast.impact == now) {
-				resolve(owner, level, cast);
+				resolveCast(owner, level, cast);
 			} else {
-				CASTS.put(owner, cast);
 				showCast(owner, cast, now, ThreatVisualEntity.WARNING);
 			}
 			return;
@@ -218,16 +268,20 @@ public final class BossCombat {
 	}
 
 	private static LivingEntity target(ServerLevel level, LivingEntity owner, double range, boolean lineOfSight) {
+		Vec3 origin = owner.position();
+		Vec3 sight = owner.getBoundingBox().getCenter();
+		return selectTarget(level, owner, origin, enemy -> enemy.distanceToSqr(origin) <= range * range
+				&& (!lineOfSight || unobstructed(level, owner, sight, enemy)));
+	}
+
+	private static LivingEntity selectTarget(ServerLevel level, LivingEntity owner, Vec3 origin, Predicate<LivingEntity> inRange) {
 		LivingEntity current = LeaderTargeting.currentTarget(owner);
-		double rangeSq = range * range;
-		if (current != null && current.level() == level && current.distanceToSqr(owner) <= rangeSq
-				&& LeaderTargeting.isTarget(owner, current)
-				&& (!lineOfSight || unobstructed(level, owner, owner.getBoundingBox().getCenter(), current))) {
+		if (current != null && current.level() == level && LeaderTargeting.isTarget(owner, current)
+				&& inRange.test(current)) {
 			return current;
 		}
-		return level.getPlayers(player -> player.distanceToSqr(owner) <= rangeSq && LeaderTargeting.isTarget(owner, player)
-				&& (!lineOfSight || unobstructed(level, owner, owner.getBoundingBox().getCenter(), player)))
-				.stream().min(Comparator.comparingDouble(owner::distanceToSqr)).orElse(null);
+		return level.getPlayers(player -> LeaderTargeting.isTarget(owner, player) && inRange.test(player))
+				.stream().min(Comparator.comparingDouble(player -> player.distanceToSqr(origin))).orElse(null);
 	}
 
 	private static Config.BossCastValues castValues(BossAbilityId ability) {
@@ -237,8 +291,31 @@ public final class BossCombat {
 			case SUNDERING_RING -> Config.BOSS_SUNDERING_RING;
 			case GRAVITY_TETHER -> Config.BOSS_GRAVITY_TETHER;
 			case CHAIN_PUNISHMENT -> Config.BOSS_CHAIN_PUNISHMENT;
+			case WING_GALE -> Config.BOSS_WING_GALE;
+			case SCULK_SONIC -> Config.BOSS_SCULK_SONIC;
+			case SKULL_BARRAGE -> Config.BOSS_SKULL_BARRAGE;
 			default -> throw new IllegalArgumentException(ability.id);
 		};
+	}
+
+	private static Config.BossGuardValues guardValues(BossAbilityId ability) {
+		return switch (ability) {
+			case PRISMATIC_SCALE -> Config.BOSS_PRISMATIC_SCALE;
+			case WITHERING_SHROUD -> Config.BOSS_WITHERING_SHROUD;
+			case SCULK_CARAPACE -> Config.BOSS_SCULK_CARAPACE;
+			default -> throw new IllegalArgumentException(ability.id);
+		};
+	}
+
+	private static void showExclusiveGuard(LivingEntity owner, BossAbilityId ability, byte phase, float progress) {
+		showShell(owner, ability.id, "cast", ability.color, phase, progress, 0, 2);
+	}
+
+	private static Vec3 groundAt(LivingEntity owner, Vec3 point) {
+		Vec3 high = point.add(0, 1.0D, 0);
+		BlockHitResult block = owner.level().clip(new ClipContext(high, high.add(0, -24.0D, 0),
+				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner));
+		return block.getType() == HitResult.Type.BLOCK ? block.getLocation() : point;
 	}
 
 	private static BlockHitResult clipRay(LivingEntity owner, Cast cast) {
@@ -253,13 +330,26 @@ public final class BossCombat {
 	}
 
 	private static void showCast(LivingEntity owner, Cast cast, long now, byte phase) {
-		Vec3 offset = cast.ability == BossAbilityId.VERDICT_RAY
+		Vec3 offset = cast.ability.ray()
 				? clipRay(owner, cast).getLocation().subtract(cast.origin) : Vec3.ZERO;
 		showCast(owner, cast, now, phase, offset);
 	}
 
 	private static void showCast(LivingEntity owner, Cast cast, long now, byte phase, Vec3 offset) {
 		float progress = (float) (now - cast.start) / Math.max(1L, cast.impact - cast.start);
+		if (cast.ability.exclusiveGuard()) {
+			showExclusiveGuard(owner, cast.ability, phase, Math.min(1.0F, progress));
+			return;
+		}
+		if (cast.ability == BossAbilityId.SKULL_BARRAGE) {
+			int index = 0;
+			for (Vec3 point : cast.points) {
+				SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "skull_" + index++,
+						ThreatVisualEntity.MARKER, phase, point, (float) cast.ability.radius, Math.min(1.0F, progress),
+						1.0F, 0, Vec3.ZERO, phase == ThreatVisualEntity.IMPACT ? 10 : 2);
+			}
+			return;
+		}
 		if (cast.ability == BossAbilityId.REACTIVE_CARAPACE) {
 			showShell(owner, cast.ability.id, "cast", cast.ability.color, phase, Math.min(1.0F, progress), 0, 2);
 			return;
@@ -271,13 +361,40 @@ public final class BossCombat {
 			return;
 		}
 		Vec3 visualOrigin = (cast.ability == BossAbilityId.GRAVITY_TETHER || cast.ability == BossAbilityId.DOMINION_ROAR)
-				? LegendaryActionCombat.groundProjection(owner, 16.0D) : cast.origin;
+				? LegendaryActionCombat.groundProjection(owner, 16.0D)
+				: cast.ability == BossAbilityId.WING_GALE ? cast.points.get(0) : cast.origin;
 		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "cast",
 				ThreatVisualEntity.PRIMARY, phase, visualOrigin, (float) cast.ability.radius,
-				Math.min(1.0F, progress), 1.0F, 0, offset, phase == ThreatVisualEntity.IMPACT ? 5 : 2);
+				Math.min(1.0F, progress), 1.0F, 0, cast.ability == BossAbilityId.WING_GALE ? cast.direction : offset,
+				phase == ThreatVisualEntity.IMPACT ? 8 : 2);
+	}
+
+	private static void resolveCast(LivingEntity owner, ServerLevel level, Cast cast) {
+		try {
+			resolve(owner, level, cast);
+		} finally {
+			CASTS.remove(owner, cast);
+		}
+	}
+
+	private static boolean castActive(LivingEntity owner, Cast cast) {
+		// 命中事件可同步清除技能。清除后，本次施法不能继续伤害或控制其他目标。
+		return CASTS.get(owner) == cast && boss(owner) && abilitiesEnabled();
 	}
 
 	private static void resolve(LivingEntity owner, ServerLevel level, Cast cast) {
+		if (cast.ability.exclusiveGuard()) {
+			int duration = guardValues(cast.ability).duration().get();
+			if (duration > 0) {
+				EXCLUSIVE_GUARDS.put(owner, new ExclusiveGuard(cast.ability, cast.impact + duration));
+				showExclusiveGuard(owner, cast.ability, ThreatVisualEntity.ACTIVE, 1);
+			}
+			return;
+		}
+		if (cast.ability == BossAbilityId.WING_GALE || cast.ability == BossAbilityId.SKULL_BARRAGE) {
+			resolveExclusiveArea(owner, level, cast);
+			return;
+		}
 		if (cast.ability == BossAbilityId.REACTIVE_CARAPACE) {
 			CARAPACES.put(owner, cast.impact + Config.BOSS_CARAPACE_DURATION.get());
 			showShell(owner, cast.ability.id, "cast", cast.ability.color, ThreatVisualEntity.ACTIVE, 1, 0, 2);
@@ -298,7 +415,7 @@ public final class BossCombat {
 			resolveRoar(owner, level, cast);
 			return;
 		}
-		boolean ray = cast.ability == BossAbilityId.VERDICT_RAY;
+		boolean ray = cast.ability.ray();
 		boolean ring = cast.ability == BossAbilityId.SUNDERING_RING;
 		boolean tether = cast.ability == BossAbilityId.GRAVITY_TETHER;
 		Map<LivingEntity, String> pulled = tether ? new HashMap<>() : Map.of();
@@ -309,20 +426,26 @@ public final class BossCombat {
 		if (block != null && block.getType() == HitResult.Type.BLOCK) {
 			SkillVisuals.rayBlockBurst(level, end.relative(block.getDirection(), 0.08D));
 		}
+		if (cast.ability == BossAbilityId.SCULK_SONIC && center.distanceToSqr(end) > 0.01D) {
+			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "endpoint",
+					ThreatVisualEntity.GROUND_RING, ThreatVisualEntity.IMPACT,
+					end.subtract(cast.direction.scale(0.05D)), 1.5F, 1, 1, 0, cast.direction, 8);
+		}
 		AABB area = new AABB(center, end).inflate(ray ? 0.75D : cast.ability.radius);
 		for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, area,
 				entity -> LeaderTargeting.isTarget(owner, entity))) {
-			if (!owner.isAlive() || !abilitiesEnabled()) {
+			if (!castActive(owner, cast)) {
 				return;
 			}
 			boolean inRange = ray ? BossCombatRules.inRay(target.getBoundingBox().getCenter(), cast.origin, end)
 					: target.position().distanceToSqr(center) <= cast.ability.radius * cast.ability.radius;
 			if (inRange && (!(ring || tether)
 					|| unobstructed(level, owner, center.add(0, owner.getBbHeight() * 0.5D, 0), target))) {
-				boolean hit = LegendaryActionCombat.hitBossAbility(owner, target, cast.ability.id,
-						ray || ring || tether ? LegendaryActionCombat.DamageKind.INDIRECT_MAGIC : LegendaryActionCombat.DamageKind.MOB_ATTACK,
-						cast.damage);
-				if (ring && hit && target.isAlive() && owner.isAlive() && abilitiesEnabled()) {
+				var kind = cast.ability == BossAbilityId.SCULK_SONIC ? LegendaryActionCombat.DamageKind.SONIC_BOOM
+						: ray || ring || tether ? LegendaryActionCombat.DamageKind.INDIRECT_MAGIC
+						: LegendaryActionCombat.DamageKind.MOB_ATTACK;
+				boolean hit = LegendaryActionCombat.hitBossAbility(owner, target, cast.ability.id, kind, cast.damage);
+				if (ring && hit && target.isAlive() && castActive(owner, cast)) {
 					LegendaryActionCombat.push(target, cast.origin, Config.BOSS_SUNDERING_PUSH.get(),
 							Config.BOSS_SUNDERING_LIFT.get(), cast.ability.id, level.getGameTime() + 20);
 				}
@@ -331,7 +454,7 @@ public final class BossCombat {
 				}
 			}
 		}
-		if (!pulled.isEmpty() && owner.isAlive() && abilitiesEnabled()) {
+		if (!pulled.isEmpty() && castActive(owner, cast)) {
 			TETHERS.put(owner, new Tether(pulled, cast.impact + Config.BOSS_TETHER_DURATION.get()));
 			tickTether(owner, level, cast.impact);
 		}
@@ -346,6 +469,44 @@ public final class BossCombat {
 			if (unobstructed(level, owner, center, other)) {
 				LegendaryActionCombat.push(other, owner.position(), Config.BOSS_ROAR_PUSH.get(), 0,
 						ability.id, level.getGameTime() + 20);
+			}
+		}
+	}
+
+	private static void resolveExclusiveArea(LivingEntity owner, ServerLevel level, Cast cast) {
+		showCast(owner, cast, cast.impact, ThreatVisualEntity.IMPACT);
+		var ability = cast.ability;
+		double radius = ability.radius;
+		if (ability == BossAbilityId.WING_GALE) {
+			for (LivingEntity enemy : level.getEntitiesOfClass(LivingEntity.class,
+					new AABB(cast.origin, cast.origin).inflate(radius), target -> LeaderTargeting.isTarget(owner, target))) {
+				if (!castActive(owner, cast)) {
+					return;
+				}
+				if (BossCombatRules.inWingGale(enemy.getBoundingBox().getCenter().subtract(cast.origin), cast.direction, radius)
+						&& unobstructed(level, owner, cast.origin, enemy)
+						&& LegendaryActionCombat.hitBossAbility(owner, enemy, ability.id,
+								LegendaryActionCombat.DamageKind.MOB_ATTACK, cast.damage)
+						&& enemy.isAlive() && castActive(owner, cast)) {
+					LegendaryActionCombat.push(enemy, cast.origin, Config.BOSS_WING_GALE_PUSH.get(),
+							Config.BOSS_WING_GALE_LIFT.get(), ability.id, cast.impact + 20);
+				}
+			}
+			return;
+		}
+		// 三个落点共享目标集合。伤害事件取消也消费该目标的一次齐射机会。
+		Set<UUID> used = new HashSet<>();
+		for (Vec3 point : cast.points) {
+			for (LivingEntity enemy : level.getEntitiesOfClass(LivingEntity.class, new AABB(point, point).inflate(radius),
+					target -> LeaderTargeting.isTarget(owner, target))) {
+				if (!castActive(owner, cast)) {
+					return;
+				}
+				if (enemy.position().distanceToSqr(point) <= radius * radius
+						&& unobstructed(level, owner, point.add(0, 0.22D, 0), enemy) && used.add(enemy.getUUID())) {
+					LegendaryActionCombat.hitBossAbility(owner, enemy, ability.id,
+							LegendaryActionCombat.DamageKind.BOSS_EXPLOSION, cast.damage);
+				}
 			}
 		}
 	}
@@ -458,6 +619,12 @@ public final class BossCombat {
 				spell &= regular >= roar;
 				regular = Math.max(regular, roar);
 			}
+			var guard = EXCLUSIVE_GUARDS.get(entity);
+			if (guard != null && entity.level().getGameTime() < guard.end && exclusiveGuardMatches(entity, source, guard.ability)) {
+				double exclusive = guardValues(guard.ability).reduction().get();
+				spell &= regular >= exclusive;
+				regular = Math.max(regular, exclusive);
+			}
 		}
 		boolean fracture = FRACTURE.equals(data.getString(RESISTANCE)) && upgradesEnabled(entity);
 		double upgrade = tracksBastion(entity) && source.getEntity() instanceof LivingEntity attacker
@@ -466,6 +633,10 @@ public final class BossCombat {
 		if (TEMPO.equals(data.getString(RESISTANCE)) && upgradesEnabled(entity)
 				&& data.getCompound(TEMPO_STATE).getLong("active_until") > entity.level().getGameTime()) {
 			upgrade = Config.BOSS_TEMPO_REDUCTION.get();
+		}
+		String selectedUpgrade = data.getString(RESISTANCE);
+		if (upgradesEnabled(entity) && BossResistanceUpgrades.known(selectedUpgrade)) {
+			upgrade = BossResistanceUpgrades.reduction(entity, source, selectedUpgrade);
 		}
 		float reduced = BossCombatRules.damageAfterDefense(amount, entity.getMaxHealth(), regular,
 				Config.BOSS_COMBINED_REDUCTION_CAP.get(), Config.BOSS_FRACTURE_THRESHOLD.get(),
@@ -476,6 +647,40 @@ public final class BossCombat {
 		return reduced;
 	}
 
+	private static boolean exclusiveGuardMatches(LivingEntity owner, DamageSource source, BossAbilityId guard) {
+		boolean melee = melee(owner, source);
+		return switch (guard) {
+			case PRISMATIC_SCALE -> source.is(DamageTypeTags.IS_PROJECTILE)
+					&& !source.is(DamageTypeTags.IS_EXPLOSION) && !source.is(DamageTypes.MAGIC)
+					&& !source.is(DamageTypes.INDIRECT_MAGIC);
+			case WITHERING_SHROUD -> melee && source.getEntity().distanceToSqr(owner) <= guard.radius * guard.radius;
+			case SCULK_CARAPACE -> melee || source.is(DamageTypeTags.IS_EXPLOSION);
+			default -> false;
+		};
+	}
+
+	static boolean melee(LivingEntity target, DamageSource source) {
+		return source.getEntity() instanceof LivingEntity attacker && attacker == source.getDirectEntity()
+				&& ThreatHitContext.current(target, source) == null && (source.is(DamageTypes.PLAYER_ATTACK)
+						|| source.is(DamageTypes.MOB_ATTACK) || source.is(DamageTypes.MOB_ATTACK_NO_AGGRO));
+	}
+
+	private static void onExclusiveGuardHit(LivingEntity owner, DamageSource source) {
+		var guard = EXCLUSIVE_GUARDS.get(owner);
+		if (!abilitiesEnabled() || guard == null || owner.level().getGameTime() >= guard.end
+				|| !exclusiveGuardMatches(owner, source, guard.ability)) {
+			return;
+		}
+		showShell(owner, guard.ability.id, "hit", guard.ability.color, ThreatVisualEntity.IMPACT, 1, 0, 8);
+		if (guard.ability == BossAbilityId.WITHERING_SHROUD && source.getEntity() instanceof LivingEntity attacker
+				&& Config.BOSS_SHROUD_WITHER_DURATION.get() > 0 && attacker.addEffect(
+						new MobEffectInstance(MobEffects.WITHER, Config.BOSS_SHROUD_WITHER_DURATION.get(), 0), owner)) {
+			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, guard.ability.id, guard.ability.color,
+					"rebound_" + attacker.getId(), ThreatVisualEntity.MARKER, ThreatVisualEntity.IMPACT,
+					LegendaryActionCombat.groundProjection(attacker, 8), 0.85F, 1, 1, 0, Vec3.ZERO, 8);
+		}
+	}
+
 	public static boolean tracksDefense(LivingEntity entity, DamageSource source) {
 		if (!Config.SPEC.isLoaded() || !ScalingState.enabled() || !hasBossState(entity) || !boss(entity)
 				|| source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
@@ -484,9 +689,28 @@ public final class BossCombat {
 		var data = entity.getPersistentData();
 		String upgrade = data.getString(RESISTANCE);
 		return (upgradesEnabled(entity) && (BASTION.equals(upgrade) || FRACTURE.equals(upgrade) || TEMPO.equals(upgrade)
+					|| BossResistanceUpgrades.needsSettlement(upgrade)
 					|| AEGIS.equals(upgrade) && source.is(DamageTypeTags.IS_PROJECTILE)))
+				|| abilitiesEnabled() && EXCLUSIVE_GUARDS.containsKey(entity)
 				|| (abilitiesEnabled() && (source.is(DamageTypes.MAGIC) || source.is(DamageTypes.INDIRECT_MAGIC))
 					&& data.getString(ABILITIES).contains(BossAbilityId.SPELL_EATER.id));
+	}
+
+	public static float previewWard(LivingEntity entity, DamageSource source, float amount, int reserved) {
+		return amount > 0.0F && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY) && boss(entity)
+				&& ScalingState.enabled() && upgradesEnabled(entity)
+				&& "warding_charges".equals(entity.getPersistentData().getString(RESISTANCE))
+				? BossResistanceUpgrades.previewWard(entity, source, amount, reserved) : amount;
+	}
+
+	public static boolean preventBossDeath(LivingEntity entity, DamageSource source) {
+		return entity.level() instanceof ServerLevel && !entity.isRemoved() && Config.SPEC.isLoaded()
+				&& ScalingState.enabled() && upgradesEnabled(entity)
+				&& entity.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
+				&& MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS
+				&& "phoenix_ember".equals(entity.getPersistentData().getString(RESISTANCE))
+				&& !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+				&& BossResistanceUpgrades.preventDeath(entity, source);
 	}
 
 	public static float previewAegis(LivingEntity entity, DamageSource source, float amount, int reserved) {
@@ -522,6 +746,10 @@ public final class BossCombat {
 
 	private static void tickResistanceVisuals(LivingEntity owner) {
 		var data = owner.getPersistentData();
+		String id = data.getString(RESISTANCE);
+		if (BossResistanceUpgrades.known(id)) {
+			BossResistanceUpgrades.tick(owner, id, ScalingState.enabled() && upgradesEnabled(owner));
+		}
 		boolean tempo = TEMPO.equals(data.getString(RESISTANCE)) && ScalingState.enabled() && upgradesEnabled(owner)
 				&& data.getCompound(TEMPO_STATE).getLong("active_until") > owner.level().getGameTime();
 		if (TEMPO.equals(data.getString(RESISTANCE))) {
@@ -541,14 +769,14 @@ public final class BossCombat {
 		}
 	}
 
-	private static void showShell(LivingEntity owner, String id, String slot, int color, byte phase,
+	static void showShell(LivingEntity owner, String id, String slot, int color, byte phase,
 			float intensity, int flags, int lifetime) {
 		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, id, color, slot, ThreatVisualEntity.AURA, phase,
 				owner.position(), owner.getBbWidth(),
 				1, intensity, flags, new Vec3(0, owner.getBbHeight() + 0.32D, 0), lifetime);
 	}
 
-	private static boolean upgradesEnabled(LivingEntity entity) {
+	static boolean upgradesEnabled(LivingEntity entity) {
 		return Config.BOSS_RESISTANCE_UPGRADES_ENABLED.get() && LegendaryResistance.isProtected(entity);
 	}
 
@@ -557,17 +785,19 @@ public final class BossCombat {
 				&& boss(entity) && Config.SPEC.isLoaded() && ScalingState.enabled() && upgradesEnabled(entity);
 	}
 
-	public static void onSettledDamage(LivingEntity entity, DamageSource source, boolean spell, boolean fracture, boolean aegis) {
-		if (tracksBastion(entity) && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
-				&& source.getEntity() instanceof LivingEntity attacker && attacker == source.getDirectEntity()
-				&& attacker.distanceToSqr(entity) <= 36.0D && ThreatHitContext.current(entity, source) == null
-				&& (source.is(DamageTypes.PLAYER_ATTACK) || source.is(DamageTypes.MOB_ATTACK)
-					|| source.is(DamageTypes.MOB_ATTACK_NO_AGGRO))) {
+	public static void onSettledDamage(LivingEntity entity, DamageSource source, float healthBefore,
+			boolean spell, boolean fracture, boolean aegis, boolean ward) {
+		if (tracksBastion(entity) && melee(entity, source) && source.getEntity().distanceToSqr(entity) <= 36.0D) {
 			entity.getPersistentData().putLong(BASTION_DISABLED,
 					entity.level().getGameTime() + Config.BOSS_BASTION_DISABLE.get());
 		}
 		if (!boss(entity) || !ScalingState.enabled()) {
 			return;
+		}
+		onExclusiveGuardHit(entity, source);
+		String id = entity.getPersistentData().getString(RESISTANCE);
+		if (upgradesEnabled(entity) && BossResistanceUpgrades.known(id)) {
+			BossResistanceUpgrades.settled(entity, source, id, healthBefore, ward);
 		}
 		if (spell && abilitiesEnabled()) {
 			showShell(entity, "spell_eater", "hit", BossAbilityId.SPELL_EATER.color, ThreatVisualEntity.IMPACT, 1, 0, 8);
@@ -643,7 +873,7 @@ public final class BossCombat {
 		setSpeed(owner, PRESSURE_SPEED, "Summy Threat 不屈威压", amount);
 	}
 
-	private static void setSpeed(LivingEntity owner, UUID id, String name, double amount) {
+	static void setSpeed(LivingEntity owner, UUID id, String name, double amount) {
 		var speed = owner.getAttribute(Attributes.MOVEMENT_SPEED);
 		if (speed == null) {
 			return;
@@ -653,7 +883,7 @@ public final class BossCombat {
 			speed.removeModifier(id);
 			current = null;
 		}
-		if (amount > 0.0D && current == null) {
+		if (amount != 0.0D && current == null) {
 			speed.addTransientModifier(new AttributeModifier(id, name,
 					amount, AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
@@ -667,7 +897,7 @@ public final class BossCombat {
 		var data = owner.getPersistentData();
 		if (data.contains(ABILITIES, Tag.TAG_STRING)) {
 			var selected = BossAbilityId.decode(data.getString(ABILITIES));
-			if (selected != null && (selected.isEmpty() || selected.size() == 3
+			if (selected != null && supportsAbilities(owner, selected) && (selected.isEmpty() || selected.size() == 3
 					|| data.getCompound(STATE).getBoolean("partial_selection"))) {
 				return selected;
 			}
@@ -677,7 +907,7 @@ public final class BossCombat {
 	}
 
 	static List<BossAbilityId> rollAbilities(LivingEntity owner) {
-		var pool = new ArrayList<>(List.of(BossAbilityId.values()));
+		var pool = new ArrayList<>(BossAbilityId.pool(LegendaryBossProfileResolver.resolve(owner)));
 		pool.removeIf(ability -> weight(ability) <= 0.0D);
 		var selected = new ArrayList<BossAbilityId>();
 		while (!pool.isEmpty() && selected.size() < 3) {
@@ -701,7 +931,7 @@ public final class BossCombat {
 	}
 
 	private static double weight(BossAbilityId ability) {
-		return switch (ability) {
+		double base = switch (ability) {
 			case VERDICT_RAY -> Config.BOSS_VERDICT_RAY.weight().get();
 			case COLLAPSE_MARK -> Config.BOSS_COLLAPSE_MARK.weight().get();
 			case SPELL_EATER -> Config.BOSS_SPELL_EATER_WEIGHT.get();
@@ -711,7 +941,15 @@ public final class BossCombat {
 			case REACTIVE_CARAPACE -> Config.BOSS_CARAPACE_WEIGHT.get();
 			case CHAIN_PUNISHMENT -> Config.BOSS_CHAIN_PUNISHMENT.weight().get();
 			case DOMINION_ROAR -> Config.BOSS_ROAR_WEIGHT.get();
+			case WING_GALE, SKULL_BARRAGE, SCULK_SONIC -> castValues(ability).weight().get();
+			case PRISMATIC_SCALE, WITHERING_SHROUD, SCULK_CARAPACE -> guardValues(ability).weight().get();
 		};
+		return base * (ability.exclusive() ? Config.BOSS_ABILITY_EXCLUSIVE_WEIGHT.get() : 1.0D);
+	}
+
+	static boolean supportsAbilities(LivingEntity owner, List<BossAbilityId> abilities) {
+		var profile = LegendaryBossProfileResolver.resolve(owner);
+		return abilities.stream().allMatch(ability -> ability.supports(profile));
 	}
 
 	static void setAbilities(LivingEntity owner, List<BossAbilityId> selected) {
@@ -723,7 +961,8 @@ public final class BossCombat {
 
 	private static void ensureResistance(LivingEntity owner) {
 		String selected = owner.getPersistentData().getString(RESISTANCE);
-		if (!validResistance(selected)) {
+		if (!supportsResistance(owner, selected)
+				|| BossResistanceUpgrades.known(selected) && !BossResistanceUpgrades.validState(owner, selected)) {
 			if (owner.getPersistentData().contains(RESISTANCE)) {
 				SummyThreat.LOGGER.warn("[Summy Threat] Boss {} 的传奇抗性标签异常，重新抽取", owner.getUUID());
 			}
@@ -732,32 +971,43 @@ public final class BossCombat {
 	}
 
 	static boolean validResistance(String id) {
-		return BASE.equals(id) || FRACTURE.equals(id) || BASTION.equals(id) || AEGIS.equals(id) || TEMPO.equals(id);
+		return EXISTING_RESISTANCES.contains(id) || BossResistanceUpgrades.known(id);
+	}
+
+	static boolean supportsResistance(LivingEntity owner, String id) {
+		return EXISTING_RESISTANCES.contains(id) || BossResistanceUpgrades.supports(id, owner);
 	}
 
 	static String rollResistance(LivingEntity owner) {
-		double basic = Config.BOSS_RESISTANCE_BASE_WEIGHT.get();
-		double fracture = Config.BOSS_FRACTURE_GUARD_WEIGHT.get();
-		double bastion = Config.BOSS_BASTION_WEIGHT.get();
-		double aegis = Config.BOSS_AEGIS_WEIGHT.get();
-		double tempo = Config.BOSS_TEMPO_WEIGHT.get();
-		double pick = owner.getRandom().nextDouble() * (basic + fracture + bastion + aegis + tempo);
+		var pool = new ArrayList<>(EXISTING_RESISTANCES);
+		BossResistanceUpgrades.ids().stream().filter(id -> BossResistanceUpgrades.supports(id, owner)).forEach(pool::add);
+		double pick = owner.getRandom().nextDouble() * pool.stream().mapToDouble(BossCombat::resistanceWeight).sum();
 		String selected = BASE;
-		if ((pick -= basic) >= 0 && (pick -= fracture) < 0) {
-			selected = FRACTURE;
-		} else if (pick >= 0 && (pick -= bastion) < 0) {
-			selected = BASTION;
-		} else if (pick >= 0 && (pick -= aegis) < 0) {
-			selected = AEGIS;
-		} else if (pick >= 0 && tempo > 0) {
-			selected = TEMPO;
+		for (String id : pool) {
+			pick -= resistanceWeight(id);
+			if (pick < 0) {
+				selected = id;
+				break;
+			}
 		}
 		setResistance(owner, selected);
 		return selected;
 	}
 
+	private static double resistanceWeight(String id) {
+		return switch (id) {
+			case BASE -> Config.BOSS_RESISTANCE_BASE_WEIGHT.get();
+			case FRACTURE -> Config.BOSS_FRACTURE_GUARD_WEIGHT.get();
+			case BASTION -> Config.BOSS_BASTION_WEIGHT.get();
+			case AEGIS -> Config.BOSS_AEGIS_WEIGHT.get();
+			case TEMPO -> Config.BOSS_TEMPO_WEIGHT.get();
+			default -> BossResistanceUpgrades.weight(id);
+		};
+	}
+
 	static void setResistance(LivingEntity owner, String id) {
 		SkillVisuals.clear(owner, owner.getPersistentData().getString(RESISTANCE));
+		BossResistanceUpgrades.clear(owner);
 		owner.getPersistentData().putString(RESISTANCE, id == null ? BASE : id);
 		owner.getPersistentData().remove(BASTION_DISABLED);
 		owner.getPersistentData().remove(AEGIS_STATE);
@@ -771,6 +1021,7 @@ public final class BossCombat {
 		CARAPACES.remove(owner);
 		ROARS.remove(owner);
 		CHAINS.remove(owner);
+		EXCLUSIVE_GUARDS.remove(owner);
 		for (BossAbilityId ability : BossAbilityId.values()) {
 			SkillVisuals.clear(owner, ability.id);
 		}
@@ -782,6 +1033,7 @@ public final class BossCombat {
 		owner.getPersistentData().remove(ABILITIES);
 		owner.getPersistentData().remove(STATE);
 		SkillVisuals.clear(owner, owner.getPersistentData().getString(RESISTANCE));
+		BossResistanceUpgrades.clear(owner);
 		owner.getPersistentData().remove(RESISTANCE);
 		owner.getPersistentData().remove(BASTION_DISABLED);
 		owner.getPersistentData().remove(AEGIS_STATE);
@@ -798,6 +1050,7 @@ public final class BossCombat {
 			CARAPACES.remove(living);
 			ROARS.remove(living);
 			CHAINS.remove(living);
+			EXCLUSIVE_GUARDS.remove(living);
 		}
 	}
 
@@ -815,5 +1068,6 @@ public final class BossCombat {
 		CARAPACES.clear();
 		ROARS.clear();
 		CHAINS.clear();
+		EXCLUSIVE_GUARDS.clear();
 	}
 }
