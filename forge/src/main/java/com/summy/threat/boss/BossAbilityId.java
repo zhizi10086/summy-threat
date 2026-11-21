@@ -12,7 +12,9 @@ enum BossAbilityId {
 	SUNDERING_RING("sundering_ring", 7.0D, 0xFFC77D),
 	UNYIELDING_PRESSURE("unyielding_pressure", 0.0D, 0xE6B94A),
 	GRAVITY_TETHER("gravity_tether", 10.0D, 0xB76CFF),
-	REACTIVE_CARAPACE("reactive_carapace", 0.0D, 0xD9B74C);
+	REACTIVE_CARAPACE("reactive_carapace", 0.0D, 0x7EDC91),
+	CHAIN_PUNISHMENT("chain_punishment", 6.0D, 0xFFD45C),
+	DOMINION_ROAR("dominion_roar", 8.0D, 0xFFD45C);
 
 	final String id;
 	final double radius;

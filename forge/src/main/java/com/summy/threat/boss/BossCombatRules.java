@@ -2,6 +2,9 @@ package com.summy.threat.boss;
 
 import net.minecraft.world.phys.Vec3;
 
+import java.util.List;
+import java.util.stream.Stream;
+
 final class BossCombatRules {
 	private BossCombatRules() {
 	}
@@ -39,6 +42,26 @@ final class BossCombatRules {
 
 	static boolean distantBastion(double distanceSq, long now, long disabledUntil) {
 		return distanceSq > 12.0D * 12.0D && now >= disabledUntil;
+	}
+
+	record Tempo(List<Long> hits, long activeUntil, long readyAt) {
+		static final Tempo EMPTY = new Tempo(List.of(), 0, 0);
+
+		boolean active(long now) {
+			return now < activeUntil;
+		}
+
+		Tempo hit(long now, int window, int required, int duration, int cooldown) {
+			if (now < readyAt || hits.contains(now)) {
+				return this;
+			}
+			// 滑动窗口只保留当前窗口内的命中，避免旧命中阻断后续有效组合。
+			List<Long> current = Stream.concat(hits.stream().filter(tick -> tick > now - window),
+					Stream.of(now)).toList();
+			return current.size() >= required
+					? new Tempo(List.of(), now + duration, now + Math.max(cooldown, duration))
+					: new Tempo(current, 0, 0);
+		}
 	}
 
 	record Charges(int count, long next) {

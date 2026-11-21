@@ -35,6 +35,8 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -48,6 +50,9 @@ public final class BossCombat {
 	private static final String FRACTURE = "fracture_guard";
 	private static final String BASTION = "distant_bastion";
 	private static final String AEGIS = "projectile_aegis";
+	private static final String TEMPO = "tempo_guard";
+	private static final String TEMPO_STATE = "summy_threat:boss_tempo";
+	private static final UUID TEMPO_SPEED = UUID.fromString("6f5c1a2e-b055-4a0b-9d1e-000000000002");
 	private static final String AEGIS_STATE = "summy_threat:boss_aegis";
 	private static final String BASTION_DISABLED = "summy_threat:boss_bastion_disabled_until";
 	private static final String PRESSURE_ACTIVE = "pressure_active";
@@ -55,9 +60,15 @@ public final class BossCombat {
 	private static final double SEEK_RANGE = 24.0D;
 	private static final Map<LivingEntity, Cast> CASTS = new HashMap<>();
 	private static final Map<LivingEntity, Tether> TETHERS = new HashMap<>();
+	private static final Map<LivingEntity, Chain> CHAINS = new HashMap<>();
 	private static final Map<LivingEntity, Long> CARAPACES = new HashMap<>();
+	private static final Map<LivingEntity, Long> ROARS = new HashMap<>();
 
 	private record Cast(BossAbilityId ability, Vec3 origin, Vec3 direction, long start, long impact,
+			double damage, LivingEntity target) {
+	}
+
+	private record Chain(LivingEntity previous, Vec3 previousPoint, Set<UUID> used, int step, long next,
 			double damage) {
 	}
 
@@ -130,6 +141,15 @@ public final class BossCombat {
 		}
 		long now = level.getGameTime();
 		tickTether(owner, level, now);
+		tickChain(owner, level, now);
+		Long roarEnd = ROARS.get(owner);
+		if (roarEnd != null && now < roarEnd) {
+			showShell(owner, BossAbilityId.DOMINION_ROAR.id, "guard", BossAbilityId.DOMINION_ROAR.color,
+					ThreatVisualEntity.ACTIVE, 0.78F, 0, 2);
+		} else if (roarEnd != null) {
+			ROARS.remove(owner);
+			SkillVisuals.finish(owner, BossAbilityId.DOMINION_ROAR.id, "guard");
+		}
 		Long carapaceEnd = CARAPACES.get(owner);
 		if (carapaceEnd != null) {
 			if (now < carapaceEnd) {
@@ -156,19 +176,23 @@ public final class BossCombat {
 		for (BossAbilityId ability : selected) {
 			if (!ability.active() || !ability.ready(state, now)
 					|| ability == BossAbilityId.GRAVITY_TETHER && TETHERS.containsKey(owner)
-					|| ability == BossAbilityId.REACTIVE_CARAPACE && CARAPACES.containsKey(owner)) {
+					|| ability == BossAbilityId.REACTIVE_CARAPACE && CARAPACES.containsKey(owner)
+					|| ability == BossAbilityId.DOMINION_ROAR && ROARS.containsKey(owner)
+					|| ability == BossAbilityId.CHAIN_PUNISHMENT && CHAINS.containsKey(owner)) {
 				continue;
 			}
-			boolean ring = ability == BossAbilityId.SUNDERING_RING || ability == BossAbilityId.GRAVITY_TETHER;
+			boolean roar = ability == BossAbilityId.DOMINION_ROAR;
+			boolean chain = ability == BossAbilityId.CHAIN_PUNISHMENT;
+			boolean ring = roar || ability == BossAbilityId.SUNDERING_RING || ability == BossAbilityId.GRAVITY_TETHER;
 			boolean carapace = ability == BossAbilityId.REACTIVE_CARAPACE;
-			LivingEntity target = target(level, owner, ring ? ability.radius : SEEK_RANGE, ring || carapace);
+			LivingEntity target = target(level, owner, ring ? ability.radius : SEEK_RANGE, ring || carapace || chain);
 			if (target == null) {
 				continue;
 			}
-			var values = carapace ? null : castValues(ability);
+			var values = carapace || roar ? null : castValues(ability);
 			Vec3 origin = switch (ability) {
 				case VERDICT_RAY -> owner.getEyePosition();
-				case SUNDERING_RING, GRAVITY_TETHER, REACTIVE_CARAPACE -> owner.position();
+				case SUNDERING_RING, GRAVITY_TETHER, REACTIVE_CARAPACE, DOMINION_ROAR, CHAIN_PUNISHMENT -> owner.position();
 				default -> LegendaryActionCombat.groundProjection(target, 16.0D);
 			};
 			Vec3 direction = target.getBoundingBox().getCenter().subtract(origin).normalize();
@@ -176,9 +200,11 @@ public final class BossCombat {
 					|| !LegendaryActionCombat.hasLineOfSight(owner, target))) {
 				continue;
 			}
-			int windup = carapace ? Config.BOSS_CARAPACE_WINDUP.get() : values.windup().get();
-			int cooldown = carapace ? Config.BOSS_CARAPACE_COOLDOWN.get() : values.cooldown().get();
-			cast = new Cast(ability, origin, direction, now, now + windup, carapace ? 0 : values.damage().get());
+			int windup = carapace ? Config.BOSS_CARAPACE_WINDUP.get()
+					: roar ? Config.BOSS_ROAR_WINDUP.get() : values.windup().get();
+			int cooldown = carapace ? Config.BOSS_CARAPACE_COOLDOWN.get()
+					: roar ? Config.BOSS_ROAR_COOLDOWN.get() : values.cooldown().get();
+			cast = new Cast(ability, origin, direction, now, now + windup, values == null ? 0 : values.damage().get(), target);
 			ability.startCooldown(state, now, cooldown);
 			data.put(STATE, state);
 			if (cast.impact == now) {
@@ -210,6 +236,7 @@ public final class BossCombat {
 			case COLLAPSE_MARK -> Config.BOSS_COLLAPSE_MARK;
 			case SUNDERING_RING -> Config.BOSS_SUNDERING_RING;
 			case GRAVITY_TETHER -> Config.BOSS_GRAVITY_TETHER;
+			case CHAIN_PUNISHMENT -> Config.BOSS_CHAIN_PUNISHMENT;
 			default -> throw new IllegalArgumentException(ability.id);
 		};
 	}
@@ -237,7 +264,13 @@ public final class BossCombat {
 			showShell(owner, cast.ability.id, "cast", cast.ability.color, phase, Math.min(1.0F, progress), 0, 2);
 			return;
 		}
-		Vec3 visualOrigin = cast.ability == BossAbilityId.GRAVITY_TETHER
+		if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT) {
+			if (cast.target.isAlive() && cast.target.level() == owner.level()) {
+				showChainMarker(owner, cast.target, "aim", phase, progress);
+			}
+			return;
+		}
+		Vec3 visualOrigin = (cast.ability == BossAbilityId.GRAVITY_TETHER || cast.ability == BossAbilityId.DOMINION_ROAR)
 				? LegendaryActionCombat.groundProjection(owner, 16.0D) : cast.origin;
 		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "cast",
 				ThreatVisualEntity.PRIMARY, phase, visualOrigin, (float) cast.ability.radius,
@@ -248,6 +281,21 @@ public final class BossCombat {
 		if (cast.ability == BossAbilityId.REACTIVE_CARAPACE) {
 			CARAPACES.put(owner, cast.impact + Config.BOSS_CARAPACE_DURATION.get());
 			showShell(owner, cast.ability.id, "cast", cast.ability.color, ThreatVisualEntity.ACTIVE, 1, 0, 2);
+			return;
+		}
+		if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT) {
+			SkillVisuals.finish(owner, cast.ability.id, "aim");
+			var first = cast.target;
+			if (first.level() == level && LeaderTargeting.isTarget(owner, first)
+					&& first.distanceToSqr(owner) <= SEEK_RANGE * SEEK_RANGE
+					&& unobstructed(level, owner, owner.getBoundingBox().getCenter(), first)) {
+				resolveChainStep(owner, level, cast.impact, owner.getBoundingBox().getCenter(), first,
+						new HashSet<>(), 0, cast.damage);
+			}
+			return;
+		}
+		if (cast.ability == BossAbilityId.DOMINION_ROAR) {
+			resolveRoar(owner, level, cast);
 			return;
 		}
 		boolean ray = cast.ability == BossAbilityId.VERDICT_RAY;
@@ -286,6 +334,65 @@ public final class BossCombat {
 		if (!pulled.isEmpty() && owner.isAlive() && abilitiesEnabled()) {
 			TETHERS.put(owner, new Tether(pulled, cast.impact + Config.BOSS_TETHER_DURATION.get()));
 			tickTether(owner, level, cast.impact);
+		}
+	}
+
+	private static void resolveRoar(LivingEntity owner, ServerLevel level, Cast cast) {
+		var ability = cast.ability;
+		Vec3 center = owner.getBoundingBox().getCenter();
+		ROARS.put(owner, cast.impact + Config.BOSS_ROAR_DURATION.get());
+		showCast(owner, cast, cast.impact, ThreatVisualEntity.IMPACT);
+		for (LivingEntity other : LeaderTargeting.offensiveTargets(owner, ability.radius)) {
+			if (unobstructed(level, owner, center, other)) {
+				LegendaryActionCombat.push(other, owner.position(), Config.BOSS_ROAR_PUSH.get(), 0,
+						ability.id, level.getGameTime() + 20);
+			}
+		}
+	}
+
+	private static void showChainMarker(LivingEntity owner, LivingEntity target, String slot, byte phase, float progress) {
+		var ability = BossAbilityId.CHAIN_PUNISHMENT;
+		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, ability.id, ability.color, slot,
+				ThreatVisualEntity.MARKER, phase, LegendaryActionCombat.groundProjection(target, 16.0D),
+				Math.max(0.62F, target.getBbWidth() * 0.6F), progress, 1, 0, Vec3.ZERO,
+				phase == ThreatVisualEntity.WARNING ? 2 : 9);
+	}
+
+	private static void resolveChainStep(LivingEntity owner, ServerLevel level, long now, Vec3 from, LivingEntity target,
+			Set<UUID> used, int step, double damage) {
+		var ability = BossAbilityId.CHAIN_PUNISHMENT;
+		Vec3 to = target.getBoundingBox().getCenter();
+		used.add(target.getUUID());
+		String slot = "step_" + step;
+		showChainMarker(owner, target, "marker_" + step, ThreatVisualEntity.IMPACT, 1);
+		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, ability.id, ability.color, slot, ThreatVisualEntity.BEAM,
+				ThreatVisualEntity.IMPACT, from, 0.26F, 1, 1, 0, to.subtract(from), 10);
+		LegendaryActionCombat.hitBossAbility(owner, target, ability.id,
+				LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, damage);
+		// 已选中的一跳即消耗，即使伤害被拦截也继续以上一目标为起点。
+		if (step < 3 && owner.isAlive() && abilitiesEnabled() && CHAINS.get(owner) == null) {
+			CHAINS.put(owner, new Chain(target, to, used, step + 1,
+					now + Config.BOSS_CHAIN_STEP.get(), damage * Config.BOSS_CHAIN_DECAY.get()));
+		}
+	}
+
+	private static void tickChain(LivingEntity owner, ServerLevel level, long now) {
+		Chain chain = CHAINS.get(owner);
+		if (chain == null || now < chain.next) {
+			return;
+		}
+		CHAINS.remove(owner);
+		var ability = BossAbilityId.CHAIN_PUNISHMENT;
+		Vec3 from = chain.previous.isAlive() && chain.previous.level() == level
+				? chain.previous.getBoundingBox().getCenter() : chain.previousPoint;
+		var next = level.getEntitiesOfClass(LivingEntity.class, new AABB(from, from).inflate(ability.radius),
+				other -> LeaderTargeting.isTarget(owner, other) && !chain.used.contains(other.getUUID())
+						&& other.getBoundingBox().getCenter().distanceToSqr(from) <= ability.radius * ability.radius
+						&& unobstructed(level, owner, from, other)).stream()
+				.min(Comparator.comparingDouble((LivingEntity other) -> other.getBoundingBox().getCenter().distanceToSqr(from))
+						.thenComparingInt(LivingEntity::getId)).orElse(null);
+		if (next != null) {
+			resolveChainStep(owner, level, now, from, next, chain.used, chain.step, chain.damage);
 		}
 	}
 
@@ -346,16 +453,25 @@ public final class BossCombat {
 				spell &= regular >= carapace;
 				regular = Math.max(regular, carapace);
 			}
+			if (entity.level().getGameTime() < ROARS.getOrDefault(entity, 0L)) {
+				double roar = Config.BOSS_ROAR_REDUCTION.get();
+				spell &= regular >= roar;
+				regular = Math.max(regular, roar);
+			}
 		}
 		boolean fracture = FRACTURE.equals(data.getString(RESISTANCE)) && upgradesEnabled(entity);
-		double bastion = tracksBastion(entity) && source.getEntity() instanceof LivingEntity attacker
+		double upgrade = tracksBastion(entity) && source.getEntity() instanceof LivingEntity attacker
 				&& BossCombatRules.distantBastion(entity.distanceToSqr(attacker), entity.level().getGameTime(),
 						data.getLong(BASTION_DISABLED)) ? Config.BOSS_BASTION_REDUCTION.get() : 0.0D;
+		if (TEMPO.equals(data.getString(RESISTANCE)) && upgradesEnabled(entity)
+				&& data.getCompound(TEMPO_STATE).getLong("active_until") > entity.level().getGameTime()) {
+			upgrade = Config.BOSS_TEMPO_REDUCTION.get();
+		}
 		float reduced = BossCombatRules.damageAfterDefense(amount, entity.getMaxHealth(), regular,
 				Config.BOSS_COMBINED_REDUCTION_CAP.get(), Config.BOSS_FRACTURE_THRESHOLD.get(),
-				fracture ? Config.BOSS_FRACTURE_REDUCTION.get() : 0.0D, bastion);
+				fracture ? Config.BOSS_FRACTURE_REDUCTION.get() : 0.0D, upgrade);
 		float withoutFracture = BossCombatRules.damageAfterDefense(amount, entity.getMaxHealth(), regular,
-				Config.BOSS_COMBINED_REDUCTION_CAP.get(), 0, 0, bastion);
+				Config.BOSS_COMBINED_REDUCTION_CAP.get(), 0, 0, upgrade);
 		LegendaryDamageSettlement.bossDefenseFeedback(entity, source, spell && reduced < amount, reduced < withoutFracture);
 		return reduced;
 	}
@@ -367,7 +483,7 @@ public final class BossCombat {
 		}
 		var data = entity.getPersistentData();
 		String upgrade = data.getString(RESISTANCE);
-		return (upgradesEnabled(entity) && (BASTION.equals(upgrade) || FRACTURE.equals(upgrade)
+		return (upgradesEnabled(entity) && (BASTION.equals(upgrade) || FRACTURE.equals(upgrade) || TEMPO.equals(upgrade)
 					|| AEGIS.equals(upgrade) && source.is(DamageTypeTags.IS_PROJECTILE)))
 				|| (abilitiesEnabled() && (source.is(DamageTypes.MAGIC) || source.is(DamageTypes.INDIRECT_MAGIC))
 					&& data.getString(ABILITIES).contains(BossAbilityId.SPELL_EATER.id));
@@ -405,6 +521,15 @@ public final class BossCombat {
 	}
 
 	private static void tickResistanceVisuals(LivingEntity owner) {
+		var data = owner.getPersistentData();
+		boolean tempo = TEMPO.equals(data.getString(RESISTANCE)) && ScalingState.enabled() && upgradesEnabled(owner)
+				&& data.getCompound(TEMPO_STATE).getLong("active_until") > owner.level().getGameTime();
+		if (TEMPO.equals(data.getString(RESISTANCE))) {
+			setSpeed(owner, TEMPO_SPEED, "Summy Threat 连势壁垒", tempo ? Config.BOSS_TEMPO_SPEED.get() - 1.0D : 0);
+			if (tempo) {
+				showShell(owner, TEMPO, "guard", 0xFF9858, ThreatVisualEntity.ACTIVE, 0.86F, 0, 2);
+			}
+		}
 		if (usesAegis(owner)) {
 			showShell(owner, AEGIS, "idle", 0x8FD3FF, ThreatVisualEntity.ACTIVE, 0.75F, charges(owner).count(), 2);
 		}
@@ -419,7 +544,7 @@ public final class BossCombat {
 	private static void showShell(LivingEntity owner, String id, String slot, int color, byte phase,
 			float intensity, int flags, int lifetime) {
 		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, id, color, slot, ThreatVisualEntity.AURA, phase,
-				owner.position(), Math.max(0.85F, owner.getBbWidth() * 1.02F),
+				owner.position(), owner.getBbWidth(),
 				1, intensity, flags, new Vec3(0, owner.getBbHeight() + 0.32D, 0), lifetime);
 	}
 
@@ -450,6 +575,10 @@ public final class BossCombat {
 		if (fracture && upgradesEnabled(entity) && FRACTURE.equals(entity.getPersistentData().getString(RESISTANCE))) {
 			showShell(entity, FRACTURE, "hit", 0xFFB15A, ThreatVisualEntity.IMPACT, 1, 0, 8);
 		}
+		if (TEMPO.equals(entity.getPersistentData().getString(RESISTANCE)) && upgradesEnabled(entity)
+				&& !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			recordTempoHit(entity);
+		}
 		if (aegis && usesAegis(entity)) {
 			var current = charges(entity);
 			if (current.count() > 0) {
@@ -457,6 +586,31 @@ public final class BossCombat {
 				saveCharges(entity, next);
 				showShell(entity, AEGIS, "hit", 0x8FD3FF, ThreatVisualEntity.IMPACT, 1, 0, 8);
 			}
+		}
+	}
+
+	private static void recordTempoHit(LivingEntity entity) {
+		var data = entity.getPersistentData();
+		var tag = data.getCompound(TEMPO_STATE);
+		var state = new BossCombatRules.Tempo(java.util.Arrays.stream(tag.getLongArray("hits")).boxed().toList(),
+				tag.getLong("active_until"), tag.getLong("ready_at"));
+		long now = entity.level().getGameTime();
+		var next = state.hit(now, Config.BOSS_TEMPO_WINDOW.get(), Config.BOSS_TEMPO_REQUIRED.get(),
+				Config.BOSS_TEMPO_DURATION.get(), Config.BOSS_TEMPO_COOLDOWN.get());
+		if (next == state) {
+			return;
+		}
+		tag.putLongArray("hits", next.hits().stream().mapToLong(Long::longValue).toArray());
+		tag.putLong("active_until", next.activeUntil());
+		tag.putLong("ready_at", next.readyAt());
+		data.put(TEMPO_STATE, tag);
+		if (next.active(now)) {
+			setSpeed(entity, TEMPO_SPEED, "Summy Threat 连势壁垒", Config.BOSS_TEMPO_SPEED.get() - 1.0D);
+			showShell(entity, TEMPO, "guard", 0xFF9858, ThreatVisualEntity.ACTIVE, 0.86F, 0, 2);
+			SkillVisuals.show(entity, ThreatVisualEntity.BOSS, TEMPO, 0xFF9858, "pulse",
+					ThreatVisualEntity.GROUND_RING, ThreatVisualEntity.IMPACT,
+					LegendaryActionCombat.groundProjection(entity, 16.0D),
+					Math.max(2.4F, entity.getBbWidth()), 1, 1, 0, Vec3.ZERO, 12);
 		}
 	}
 
@@ -486,17 +640,21 @@ public final class BossCombat {
 	}
 
 	private static void setPressureSpeed(LivingEntity owner, double amount) {
+		setSpeed(owner, PRESSURE_SPEED, "Summy Threat 不屈威压", amount);
+	}
+
+	private static void setSpeed(LivingEntity owner, UUID id, String name, double amount) {
 		var speed = owner.getAttribute(Attributes.MOVEMENT_SPEED);
 		if (speed == null) {
 			return;
 		}
-		var current = speed.getModifier(PRESSURE_SPEED);
+		var current = speed.getModifier(id);
 		if (current != null && (amount == 0.0D || current.getAmount() != amount)) {
-			speed.removeModifier(PRESSURE_SPEED);
+			speed.removeModifier(id);
 			current = null;
 		}
 		if (amount > 0.0D && current == null) {
-			speed.addTransientModifier(new AttributeModifier(PRESSURE_SPEED, "Summy Threat 不屈威压",
+			speed.addTransientModifier(new AttributeModifier(id, name,
 					amount, AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
 	}
@@ -551,6 +709,8 @@ public final class BossCombat {
 			case UNYIELDING_PRESSURE -> Config.BOSS_PRESSURE_WEIGHT.get();
 			case GRAVITY_TETHER -> Config.BOSS_GRAVITY_TETHER.weight().get();
 			case REACTIVE_CARAPACE -> Config.BOSS_CARAPACE_WEIGHT.get();
+			case CHAIN_PUNISHMENT -> Config.BOSS_CHAIN_PUNISHMENT.weight().get();
+			case DOMINION_ROAR -> Config.BOSS_ROAR_WEIGHT.get();
 		};
 	}
 
@@ -572,7 +732,7 @@ public final class BossCombat {
 	}
 
 	static boolean validResistance(String id) {
-		return BASE.equals(id) || FRACTURE.equals(id) || BASTION.equals(id) || AEGIS.equals(id);
+		return BASE.equals(id) || FRACTURE.equals(id) || BASTION.equals(id) || AEGIS.equals(id) || TEMPO.equals(id);
 	}
 
 	static String rollResistance(LivingEntity owner) {
@@ -580,14 +740,17 @@ public final class BossCombat {
 		double fracture = Config.BOSS_FRACTURE_GUARD_WEIGHT.get();
 		double bastion = Config.BOSS_BASTION_WEIGHT.get();
 		double aegis = Config.BOSS_AEGIS_WEIGHT.get();
-		double pick = owner.getRandom().nextDouble() * (basic + fracture + bastion + aegis);
+		double tempo = Config.BOSS_TEMPO_WEIGHT.get();
+		double pick = owner.getRandom().nextDouble() * (basic + fracture + bastion + aegis + tempo);
 		String selected = BASE;
 		if ((pick -= basic) >= 0 && (pick -= fracture) < 0) {
 			selected = FRACTURE;
 		} else if (pick >= 0 && (pick -= bastion) < 0) {
 			selected = BASTION;
-		} else if (pick >= 0 && aegis > 0) {
+		} else if (pick >= 0 && (pick -= aegis) < 0) {
 			selected = AEGIS;
+		} else if (pick >= 0 && tempo > 0) {
+			selected = TEMPO;
 		}
 		setResistance(owner, selected);
 		return selected;
@@ -598,12 +761,16 @@ public final class BossCombat {
 		owner.getPersistentData().putString(RESISTANCE, id == null ? BASE : id);
 		owner.getPersistentData().remove(BASTION_DISABLED);
 		owner.getPersistentData().remove(AEGIS_STATE);
+		owner.getPersistentData().remove(TEMPO_STATE);
+		setSpeed(owner, TEMPO_SPEED, "Summy Threat 连势壁垒", 0);
 	}
 
 	private static void cancelCast(LivingEntity owner) {
 		CASTS.remove(owner);
 		TETHERS.remove(owner);
 		CARAPACES.remove(owner);
+		ROARS.remove(owner);
+		CHAINS.remove(owner);
 		for (BossAbilityId ability : BossAbilityId.values()) {
 			SkillVisuals.clear(owner, ability.id);
 		}
@@ -618,6 +785,8 @@ public final class BossCombat {
 		owner.getPersistentData().remove(RESISTANCE);
 		owner.getPersistentData().remove(BASTION_DISABLED);
 		owner.getPersistentData().remove(AEGIS_STATE);
+		owner.getPersistentData().remove(TEMPO_STATE);
+		setSpeed(owner, TEMPO_SPEED, "Summy Threat 连势壁垒", 0);
 	}
 
 	@SubscribeEvent
@@ -627,6 +796,8 @@ public final class BossCombat {
 			CASTS.remove(living);
 			TETHERS.remove(living);
 			CARAPACES.remove(living);
+			ROARS.remove(living);
+			CHAINS.remove(living);
 		}
 	}
 
@@ -642,5 +813,7 @@ public final class BossCombat {
 		CASTS.clear();
 		TETHERS.clear();
 		CARAPACES.clear();
+		ROARS.clear();
+		CHAINS.clear();
 	}
 }

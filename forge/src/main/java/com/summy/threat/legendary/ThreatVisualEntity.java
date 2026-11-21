@@ -283,11 +283,37 @@ public final class ThreatVisualEntity extends Entity {
 		return distanceSquared < range * range;
 	}
 
+	int bossShellLayer() {
+		if (category() != BOSS || role() != AURA) {
+			return -1;
+		}
+		return switch (visualId()) {
+			case "legendary_resistance" -> 0;
+			case "unyielding_pressure" -> 1;
+			case "reactive_carapace" -> 2;
+			case "spell_eater" -> 3;
+			case "dominion_roar" -> 4;
+			case "projectile_aegis", "tempo_guard" -> 5;
+			default -> -1;
+		};
+	}
+
+	float bossShellRadius(int layer) {
+		// 对角线保留模型四角，额外留出首领头部、肢体和环带的空间。
+		return (float) Math.hypot(radius() * 0.85F, offset().y() * 0.5F) + 0.30F + 0.22F * layer;
+	}
+
 	@Override
 	public AABB getBoundingBoxForCulling() {
 		Vector3f offset = offset();
 		Vec3 beam = position().add(offset.x(), offset.y(), offset.z());
 		float horizontal = Math.max(1.0F, radius());
+		int shellLayer = bossShellLayer();
+		if (shellLayer >= 0) {
+			double extent = bossShellRadius(shellLayer) + 0.25D;
+			Vec3 center = position().add(0.0D, offset.y() * 0.5D, 0.0D);
+			return new AABB(center, center).inflate(extent);
+		}
 		if (role() == PRIMARY && LegendaryActionId.COLLAPSING_HORIZON.id().equals(visualId())) {
 			// 同步半径是安全圈，裁剪仍须覆盖固定外圈。
 			horizontal = (float) CollapsingHorizonAction.OUTER_RADIUS;

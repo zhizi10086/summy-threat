@@ -44,6 +44,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	// 原贴图的最后一行可见像素位于第 123 行，反转后宽端贴住天幕。
 	private static final float COLUMN_ROOT_V = 123.5F / 128.0F;
 	private static final int WHITE = 0xFFFFFF;
+	private static final float[][] SHELL_VERTICES = sphereVertices();
+	private static final float[] ORBIT_TILT = {18, -38, 36, 58, -46, 24};
+	private static final float[] ORBIT_HEADING = {24, 48, 95, 4, 136, 124};
 
 	public ThreatVisualRenderer(EntityRendererProvider.Context context) {
 		super(context);
@@ -183,9 +186,27 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 							warning ? color : 0xECD5FF, fade * 0.76F);
 				}
 			}
+			case "chain_punishment" -> {
+				if (entity.role() == ThreatVisualEntity.BEAM) {
+					drawLink(pose, buffers, offset, entity.radius(), color, fade, time);
+				} else {
+					drawGround(pose, buffers, RUNE, entity.radius(), 0.035F,
+							warning ? color : 0xFFF0AD, fade * (warning ? 0.65F : 0.9F));
+				}
+			}
+			case "dominion_roar", "tempo_guard" -> {
+				if (entity.role() == ThreatVisualEntity.AURA) {
+					drawBossShell(entity, pose, buffers, partialTick, color, fade * entity.intensity());
+				} else {
+					float radius = entity.radius();
+					float pulse = warning ? Mth.lerp(entity.progress(), 0.45F, 0.98F) : 1.0F;
+					drawAuraRim(pose, buffers, radius, 0.04F, time, 0, color, fade * 0.76F);
+					drawRing(pose, buffers, radius * pulse, warning ? color : 0xFFF3CC, fade * 0.94F);
+				}
+			}
 			case "reactive_carapace" -> {
 				float strength = entity.intensity();
-				drawBossShell(pose, buffers, entity.radius(), offset.y(), color,
+				drawBossShell(entity, pose, buffers, partialTick, color,
 						fade * (warning ? Mth.lerp(strength, 0.20F, 0.42F) : Mth.lerp(strength, 0.45F, 0.95F)));
 				if (!warning) {
 					drawBodyCrack(pose, buffers, entity.radius() * 1.36F, offset.y() * 0.46F,
@@ -193,11 +214,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				}
 			}
 			case "unyielding_pressure" -> {
-				drawBossShell(pose, buffers, entity.radius(), offset.y(), color, fade * 0.65F);
+				drawBossShell(entity, pose, buffers, partialTick, 0xCB92FF, fade * 0.74F);
 				drawAuraRim(pose, buffers, entity.radius() * 1.4F, 0.04F, time, 0, color, fade * 0.86F);
 			}
-			case "spell_eater" -> drawBossShell(pose, buffers, entity.radius(), offset.y(), color,
-					fade * entity.intensity());
+			case "spell_eater" -> drawBossShell(entity, pose, buffers, partialTick, color,
+					fade * Math.max(0.42F, entity.intensity()));
 			case "fracture_guard" -> drawBodyCrack(pose, buffers, entity.radius() * 1.75F, offset.y() * 0.45F,
 					color, fade * 0.97F);
 			case "distant_bastion" -> drawAuraRim(pose, buffers, entity.radius(), 0.045F, time,
@@ -205,7 +226,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			case "projectile_aegis" -> {
 				float radius = entity.radius();
 				if (entity.drawnPhase() == ThreatVisualEntity.IMPACT) {
-					drawBossShell(pose, buffers, radius, offset.y(), color, fade * 0.86F);
+					drawBossShell(entity, pose, buffers, partialTick, 0xA9D6FF, fade * 0.92F);
 				} else {
 					for (int i = 0; i < entity.flags(); i++) {
 						drawBillboard(pose, buffers, SHARD, (i - 1) * radius * 0.69F, offset.y() + 0.22F,
@@ -213,23 +234,75 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					}
 				}
 			}
-			case "legendary_resistance" -> {
-				float radius = entity.radius();
-				pose.pushPose();
-				pose.scale(1.0F, Math.max(0.55F, offset.y()) / (2.0F * radius), 1.0F);
-				drawAura(pose, buffers, radius, color, fade * 0.23F);
-				pose.popPose();
-			}
+			case "legendary_resistance" -> drawBossShell(entity, pose, buffers, partialTick, color, fade * 0.55F);
 			default -> { }
 		}
 	}
 
-	private static void drawBossShell(PoseStack pose, MultiBufferSource buffers, float radius, float height,
-			int color, float alpha) {
+	private void drawBossShell(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float alpha) {
+		int layer = entity.bossShellLayer();
+		float radius = entity.bossShellRadius(layer);
+		float centerY = entity.interpolatedOffset(partialTick).y() * 0.5F;
+		Vec3 view = entityRenderDispatcher.camera.getPosition().subtract(entity.position().add(0, centerY, 0)).normalize();
+		float time = entity.moteTime(partialTick);
 		pose.pushPose();
-		pose.scale(1.0F, Math.max(0.55F, height) / (2.0F * radius), 1.0F);
-		drawAura(pose, buffers, radius, color, alpha);
+		pose.translate(0, centerY, 0);
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHELL));
+		var matrix = pose.last();
+		// 从壳贴图的一个不透明像素取色。正面保持通透，侧廓略亮。
+		for (float[] point : SHELL_VERTICES) {
+			float face = (float) Math.abs(point[0] * view.x + point[1] * view.y + point[2] * view.z);
+			float rim = 1.0F - face;
+			vertex(buffer, matrix, point[0] * radius, point[1] * radius, point[2] * radius,
+					115.5F / 128, 81.5F / 128, color, alpha * (0.010F + 0.052F * rim * rim));
+		}
+		pose.mulPose(Axis.YP.rotationDegrees(ORBIT_HEADING[layer]));
+		pose.mulPose(Axis.ZP.rotationDegrees(ORBIT_TILT[layer]));
+		// 先定环面倾角，再绕环面的局部法线转动。各层保留自己的半径、色相与环面。
+		pose.mulPose(Axis.YP.rotationDegrees((time * (1.6F + layer * 0.23F) * (layer % 2 == 0 ? 1 : -1)) % 360));
+		drawGround(pose, buffers, SHELL, radius * 1.07F, 0.0F, color, alpha * 0.78F);
+		for (int index = 0; index < 2; index++) {
+			float angle = layer + index * 2.4F;
+			float x = Mth.cos(angle) * radius;
+			float z = Mth.sin(angle) * radius;
+			drawGroundShard(pose, buffers, x, z, radius * 0.087F, color, alpha);
+		}
 		pose.popPose();
+	}
+
+	private static void drawGroundShard(PoseStack pose, MultiBufferSource buffers, float x, float z,
+			float size, int color, float alpha) {
+		pose.pushPose();
+		pose.translate(x, 0.014F, z);
+		drawGround(pose, buffers, SHARD, size, 0, color, alpha);
+		pose.popPose();
+	}
+
+	private static float[][] sphereVertices() {
+		int latitudes = 8;
+		int longitudes = 16;
+		float[][] mesh = new float[latitudes * longitudes * 4][];
+		float[][][] points = new float[latitudes + 1][longitudes][];
+		for (int row = 0; row <= latitudes; row++) {
+			float latitude = (float) (Math.PI * (row / (double) latitudes - 0.5));
+			for (int col = 0; col < longitudes; col++) {
+				float longitude = (float) (2 * Math.PI * col / longitudes);
+				points[row][col] = new float[]{Mth.cos(latitude) * Mth.cos(longitude),
+						Mth.sin(latitude), Mth.cos(latitude) * Mth.sin(longitude)};
+			}
+		}
+		int vertex = 0;
+		for (int row = 0; row < latitudes; row++) {
+			for (int col = 0; col < longitudes; col++) {
+				int next = (col + 1) % longitudes;
+				mesh[vertex++] = points[row][col];
+				mesh[vertex++] = points[row + 1][col];
+				mesh[vertex++] = points[row + 1][next];
+				mesh[vertex++] = points[row][next];
+			}
+		}
+		return mesh;
 	}
 
 	private static void drawBeam(PoseStack pose, VertexConsumer buffer, float width, float scroll,

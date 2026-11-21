@@ -70,4 +70,19 @@ class BossAbilityRulesTest {
 		assertEquals(new BossCombatRules.Charges(2, 1320), second.restore(1160, 3, 160));
 		assertEquals(ready, second.restore(1320, 3, 160));
 	}
+	@Test
+	void tempoCountsOnlyDistinctTicksInARollingWindowAndDoesNotBankHitsInCooldown() {
+		var first = BossCombatRules.Tempo.EMPTY.hit(20, 60, 3, 60, 120);
+		assertEquals(first, first.hit(20, 60, 3, 60, 120));
+		var expiredFirst = first.hit(40, 60, 3, 60, 120).hit(80, 60, 3, 60, 120);
+		assertFalse(expiredFirst.active(80));
+		var activated = expiredFirst.hit(81, 60, 3, 60, 120);
+		assertTrue(activated.active(81));
+		assertTrue(activated.active(140));
+		assertFalse(activated.active(141));
+		assertEquals(activated, activated.hit(180, 60, 3, 60, 120));
+		assertEquals(activated, activated.hit(200, 60, 3, 60, 120));
+		assertFalse(activated.hit(201, 60, 3, 60, 120).active(201));
+	}
+
 }

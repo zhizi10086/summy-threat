@@ -156,7 +156,7 @@ public final class LegendaryResistance {
 		if (MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS) {
 			SkillVisuals.show(entity, ThreatVisualEntity.BOSS, "legendary_resistance", 0xF4E6B0,
 					"base", ThreatVisualEntity.AURA, ThreatVisualEntity.ACTIVE, entity.position(),
-					Math.max(0.55F, entity.getBbWidth() * 0.58F), 0.0F, 1.0F, 0,
+					entity.getBbWidth(), 0.0F, 1.0F, 0,
 					new Vec3(0.0D, entity.getBbHeight(), 0.0D), 12);
 		} else {
 			LeaderVisuals.legendaryResistance(entity);
