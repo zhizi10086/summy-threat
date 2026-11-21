@@ -325,6 +325,14 @@ public final class Config {
 	public static final ForgeConfigSpec.BooleanValue BOSS_ABILITIES_ENABLED;
 	public static final BossCastValues BOSS_VERDICT_RAY;
 	public static final BossCastValues BOSS_COLLAPSE_MARK;
+	public static final BossCastValues BOSS_SUNDERING_RING;
+	public static final ForgeConfigSpec.DoubleValue BOSS_SUNDERING_PUSH;
+	public static final ForgeConfigSpec.DoubleValue BOSS_SUNDERING_LIFT;
+	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_WEIGHT;
+	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_ENTER;
+	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_EXIT;
+	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_REDUCTION;
+	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_SPEED;
 	public static final ForgeConfigSpec.DoubleValue BOSS_SPELL_EATER_WEIGHT;
 	public static final ForgeConfigSpec.DoubleValue BOSS_SPELL_EATER_REDUCTION;
 	public static final ForgeConfigSpec.BooleanValue BOSS_RESISTANCE_UPGRADES_ENABLED;
@@ -333,6 +341,9 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue BOSS_FRACTURE_GUARD_WEIGHT;
 	public static final ForgeConfigSpec.DoubleValue BOSS_FRACTURE_THRESHOLD;
 	public static final ForgeConfigSpec.DoubleValue BOSS_FRACTURE_REDUCTION;
+	public static final ForgeConfigSpec.DoubleValue BOSS_BASTION_WEIGHT;
+	public static final ForgeConfigSpec.DoubleValue BOSS_BASTION_REDUCTION;
+	public static final ForgeConfigSpec.IntValue BOSS_BASTION_DISABLE;
 
 	/** 魔法抗性总开关 */
 	public static final ForgeConfigSpec.BooleanValue MAGIC_RESISTANCE_ENABLED;
@@ -832,16 +843,28 @@ public final class Config {
 				.define("betrayal_immune", true);
 		builder.pop();
 
-		builder.comment("Boss 常规能力首批").push("boss_abilities");
+		builder.comment("Boss 常规能力").push("boss_abilities");
 		BOSS_ABILITIES_ENABLED = builder.define("enable", true);
 		BOSS_VERDICT_RAY = defineBossCast(builder, "verdict_ray", 145, 22, 180);
 		BOSS_COLLAPSE_MARK = defineBossCast(builder, "collapse_mark", 220, 25, 160);
+		builder.push("sundering_ring");
+		BOSS_SUNDERING_RING = defineBossCastValues(builder, 130, 20, 160);
+		BOSS_SUNDERING_PUSH = builder.defineInRange("push_strength", 0.8D, 0.0D, 4.0D);
+		BOSS_SUNDERING_LIFT = builder.defineInRange("lift_strength", 0.25D, 0.0D, 4.0D);
+		builder.pop();
+		builder.push("unyielding_pressure");
+		BOSS_PRESSURE_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
+		BOSS_PRESSURE_ENTER = builder.defineInRange("enter_threshold_percent", 50.0D, 0.0D, 100.0D);
+		BOSS_PRESSURE_EXIT = builder.defineInRange("exit_threshold_percent", 55.0D, 0.0D, 100.0D);
+		BOSS_PRESSURE_REDUCTION = builder.defineInRange("damage_reduction_percent", 10.0D, 0.0D, 100.0D);
+		BOSS_PRESSURE_SPEED = builder.defineInRange("speed_multiplier", 1.10D, 1.0D, 4.0D);
+		builder.pop();
 		builder.push("spell_eater");
 		BOSS_SPELL_EATER_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
 		BOSS_SPELL_EATER_REDUCTION = builder.defineInRange("damage_reduction_percent", 18.0D, 0.0D, 100.0D);
 		builder.pop(2);
 
-		builder.comment("Boss 传奇抗性升级首批").push("boss_legendary_resistance");
+		builder.comment("Boss 传奇抗性升级").push("boss_legendary_resistance");
 		BOSS_RESISTANCE_UPGRADES_ENABLED = builder.define("enable", true);
 		BOSS_COMBINED_REDUCTION_CAP = builder.defineInRange("combined_reduction_cap_percent", 35.0D, 0.0D, 100.0D);
 		builder.push("legendary_resistance");
@@ -851,6 +874,11 @@ public final class Config {
 		BOSS_FRACTURE_GUARD_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
 		BOSS_FRACTURE_THRESHOLD = builder.defineInRange("threshold_percent", 6.0D, 0.0D, 100.0D);
 		BOSS_FRACTURE_REDUCTION = builder.defineInRange("excess_reduction_percent", 50.0D, 0.0D, 100.0D);
+		builder.pop();
+		builder.push("distant_bastion");
+		BOSS_BASTION_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
+		BOSS_BASTION_REDUCTION = builder.defineInRange("damage_reduction_percent", 25.0D, 0.0D, 100.0D);
+		BOSS_BASTION_DISABLE = builder.defineInRange("melee_disable_ticks", 80, 0, 12000);
 		builder.pop(2);
 
 		SPEC = builder.build();
@@ -862,12 +890,17 @@ public final class Config {
 	private static BossCastValues defineBossCast(ForgeConfigSpec.Builder builder, String id,
 			double damage, int windup, int cooldown) {
 		builder.push(id);
-		var values = new BossCastValues(builder.defineInRange("weight", 1.0D, 0.0D, 100.0D),
+		var values = defineBossCastValues(builder, damage, windup, cooldown);
+		builder.pop();
+		return values;
+	}
+
+	private static BossCastValues defineBossCastValues(ForgeConfigSpec.Builder builder,
+			double damage, int windup, int cooldown) {
+		return new BossCastValues(builder.defineInRange("weight", 1.0D, 0.0D, 100.0D),
 				builder.defineInRange("damage_base", damage, 0.0D, 10000.0D),
 				builder.defineInRange("windup_ticks", windup, 0, 200),
 				builder.defineInRange("cooldown_ticks", cooldown, 0, 12000));
-		builder.pop();
-		return values;
 	}
 
 	/** 三列法抗表均声明为 21 个独立配置值，禁止一列推导另一列。 */

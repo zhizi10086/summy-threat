@@ -2,6 +2,7 @@ package com.summy.threat.legendary;
 
 import com.summy.threat.equipment.ThreatCategory;
 import com.summy.threat.equipment.ThreatHitContext;
+import com.summy.threat.boss.BossCombat;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
@@ -40,7 +41,8 @@ public final class LegendaryDamageSettlement {
 				&& (parent == null || parent.target != target || parent.source != source);
 		boolean riposte = LegendaryActionState.selection(target) == LegendaryActionId.LEGENDARY_RIPOSTE;
 		boolean echo = EchoSentenceService.active(target);
-		if (parent == null && (target.level().isClientSide() || !(ownHit || riposte || echo))) {
+		boolean bastion = BossCombat.tracksBastion(target);
+		if (parent == null && (target.level().isClientSide() || !(ownHit || riposte || echo || bastion))) {
 			action.run();
 			return;
 		}
@@ -63,6 +65,9 @@ public final class LegendaryDamageSettlement {
 			}
 			if (echo) {
 				EchoSentenceService.onSettledDamage(target, source);
+			}
+			if (bastion) {
+				BossCombat.onSettledDamage(target, source);
 			}
 		}
 	}

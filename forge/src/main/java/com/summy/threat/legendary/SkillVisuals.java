@@ -2,6 +2,7 @@ package com.summy.threat.legendary;
 
 import com.summy.threat.SummyThreat;
 import com.summy.threat.scaling.ScalingState;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -30,6 +31,11 @@ public final class SkillVisuals {
 	private static final Set<ThreatVisualEntity> PENDING_REMOVE = new HashSet<>();
 
 	private SkillVisuals() {
+	}
+
+	public static void rayBlockBurst(ServerLevel level, Vec3 point) {
+		level.sendParticles(ParticleTypes.CRIT, point.x, point.y, point.z,
+				10, 0.12D, 0.12D, 0.12D, 0.10D);
 	}
 
 	public static void show(LivingEntity owner, byte category, String id, int color, String slot,

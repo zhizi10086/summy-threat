@@ -20,10 +20,24 @@ final class BossCombatRules {
 
 	static float damageAfterDefense(float damage, float maxHealth, double regularPercent,
 			double combinedCap, double thresholdPercent, double excessPercent) {
+		return damageAfterDefense(damage, maxHealth, regularPercent, combinedCap, thresholdPercent, excessPercent, 0);
+	}
+
+	static float damageAfterDefense(float damage, float maxHealth, double regularPercent,
+			double combinedCap, double thresholdPercent, double excessPercent, double upgradePercent) {
 		double regularReduction = damage * Math.min(combinedCap, regularPercent) / 100.0D;
-		double excess = Math.max(0.0D, damage - regularReduction - maxHealth * thresholdPercent / 100.0D);
+		double remaining = damage - regularReduction;
+		double excess = Math.max(0.0D, remaining - maxHealth * thresholdPercent / 100.0D);
 		double totalReduction = Math.min(damage * combinedCap / 100.0D,
-				regularReduction + excess * excessPercent / 100.0D);
+				regularReduction + excess * excessPercent / 100.0D + damage * upgradePercent / 100.0D);
 		return (float) (damage - totalReduction);
+	}
+
+	static boolean pressured(boolean active, double health, double maxHealth, double enter, double exit) {
+		return maxHealth > 0 && health <= maxHealth * (active ? Math.max(enter, exit) : enter) / 100.0D;
+	}
+
+	static boolean distantBastion(double distanceSq, long now, long disabledUntil) {
+		return distanceSq > 12.0D * 12.0D && now >= disabledUntil;
 	}
 }

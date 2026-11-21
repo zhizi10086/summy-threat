@@ -41,9 +41,9 @@ public final class LegendaryActionCombat {
 		return landed && !context.cancelled();
 	}
 
-	public static void hitBossAbility(LivingEntity owner, LivingEntity target, String ability,
+	public static boolean hitBossAbility(LivingEntity owner, LivingEntity target, String ability,
 			DamageKind kind, double base) {
-		hitScaled(owner, target, kind, base, ThreatCategory.BOSS_ABILITY, ability);
+		return hitScaled(owner, target, kind, base, ThreatCategory.BOSS_ABILITY, ability);
 	}
 
 	private static boolean hitScaled(LivingEntity owner, LivingEntity target, DamageKind kind,

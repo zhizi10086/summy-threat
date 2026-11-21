@@ -92,8 +92,7 @@ public final class LeaderVisuals {
 	}
 
 	static void rayBlockBurst(ServerLevel level, Vec3 point) {
-		level.sendParticles(ParticleTypes.CRIT, point.x, point.y, point.z,
-				10, 0.12D, 0.12D, 0.12D, 0.10D);
+		SkillVisuals.rayBlockBurst(level, point);
 	}
 
 	static void gravityWarning(LivingEntity owner, long elapsed) {

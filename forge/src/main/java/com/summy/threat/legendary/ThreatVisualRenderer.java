@@ -159,14 +159,12 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		float time = entity.moteTime(partialTick);
 		var offset = entity.interpolatedOffset(partialTick);
 		switch (entity.visualId()) {
-			case "verdict_ray" -> {
-				if (warning) {
-					drawSolidBeam(buffers.getBuffer(RenderType.debugQuads()), pose.last(), Vec3.ZERO,
-							new Vec3(offset.x(), offset.y(), offset.z()), 0.040D, color, fade * 0.78F);
-				} else {
-					drawLink(pose, buffers, offset, 0.55F, color, fade * 0.85F, time);
-					drawLink(pose, buffers, offset, 0.16F, 0xFFF0C7, fade, time);
-				}
+			case "verdict_ray" -> drawAimedRay(pose, buffers, offset, warning, 0.75F, color, fade, time);
+			case "sundering_ring" -> {
+				float radius = entity.radius();
+				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.90F);
+				float wave = warning ? Mth.lerp(entity.progress(), 0.38F, 0.94F) : 0.98F;
+				drawRing(pose, buffers, radius * wave, warning ? color : 0xFFF0C7, fade * 0.82F);
 			}
 			case "collapse_mark" -> {
 				float radius = entity.radius();
@@ -688,15 +686,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					drawBodyCrack(pose, buffers, 1.9F, 1.05F, 0xFFF3DA, fade * 0.90F);
 				}
 			}
-			case "hunt_ray" -> {
-				if (warning) {
-					drawSolidBeam(buffers.getBuffer(RenderType.debugQuads()), pose.last(), Vec3.ZERO,
-							new Vec3(offset.x(), offset.y(), offset.z()), 0.025D, color, fade * 0.74F);
-				} else {
-					drawLink(pose, buffers, offset, 0.25F, 0xFFF6CD, fade * 0.98F, time);
-					drawLink(pose, buffers, offset, radius, color, fade * 0.61F, time);
-				}
-			}
+			case "hunt_ray" -> drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time);
 			case "gravity_pulse" -> {
 				if (entity.role() == ThreatVisualEntity.BEAM) {
 					drawLink(pose, buffers, offset, radius, color, fade * 0.80F, time);
@@ -1005,6 +995,17 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		Vec3 lift = new Vec3(0.0D, 0.065D, 0.0D);
 		drawStrip(buffer, pose.last(), lift, end.add(lift), across, 0.0F,
 				Math.max(1.0F, (float) end.horizontalDistance() / 5.0F), color, alpha);
+	}
+
+	private static void drawAimedRay(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,
+			boolean warning, float radius, int color, float fade, float time) {
+		if (warning) {
+			drawSolidBeam(buffers.getBuffer(RenderType.debugQuads()), pose.last(), Vec3.ZERO,
+					new Vec3(offset.x(), offset.y(), offset.z()), 0.025D, color, fade * 0.74F);
+		} else {
+			drawLink(pose, buffers, offset, 0.25F, 0xFFF6CD, fade * 0.98F, time);
+			drawLink(pose, buffers, offset, radius, color, fade * 0.61F, time);
+		}
 	}
 
 	private static void drawLink(PoseStack pose, MultiBufferSource buffers, org.joml.Vector3f offset,

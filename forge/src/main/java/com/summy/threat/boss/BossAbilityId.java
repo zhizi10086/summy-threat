@@ -8,7 +8,9 @@ import java.util.List;
 enum BossAbilityId {
 	VERDICT_RAY("verdict_ray", 24.0D, 0xFFB15A),
 	COLLAPSE_MARK("collapse_mark", 4.0D, 0xFF8A4C),
-	SPELL_EATER("spell_eater", 0.0D, 0x79C8F4);
+	SPELL_EATER("spell_eater", 0.0D, 0x79C8F4),
+	SUNDERING_RING("sundering_ring", 7.0D, 0xFFC77D),
+	UNYIELDING_PRESSURE("unyielding_pressure", 0.0D, 0xD98A59);
 
 	final String id;
 	final double radius;
@@ -47,5 +49,9 @@ enum BossAbilityId {
 
 	void startCooldown(CompoundTag state, long now, int cooldown) {
 		state.putLong(id, now + cooldown);
+	}
+
+	boolean active() {
+		return this != SPELL_EATER && this != UNYIELDING_PRESSURE;
 	}
 }

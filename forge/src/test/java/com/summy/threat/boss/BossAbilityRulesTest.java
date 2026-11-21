@@ -41,4 +41,21 @@ class BossAbilityRulesTest {
 		assertEquals(3250, BossCombatRules.damageAfterDefense(5000, 35000, 18, 35, 6, 50), 0.01);
 		assertEquals(1000, BossCombatRules.damageAfterDefense(1000, 35000, 18, 0, 6, 50), 0.01);
 	}
+
+	@Test
+	void pressureKeepsItsPreviousStateBetweenTheTwoHealthThresholds() {
+		assertTrue(BossCombatRules.pressured(false, 50, 100, 50, 55));
+		assertFalse(BossCombatRules.pressured(false, 52, 100, 50, 55));
+		assertTrue(BossCombatRules.pressured(true, 55, 100, 50, 55));
+		assertFalse(BossCombatRules.pressured(true, 55.01, 100, 50, 55));
+	}
+
+	@Test
+	void distantBastionUsesStrictRangeAndAnInclusiveRecoveryTick() {
+		assertFalse(BossCombatRules.distantBastion(144, 100, 100));
+		assertFalse(BossCombatRules.distantBastion(145, 99, 100));
+		assertTrue(BossCombatRules.distantBastion(145, 100, 100));
+		assertEquals(650, BossCombatRules.damageAfterDefense(1000, 35000, 10, 35, 6, 0, 25), 0.01);
+		assertEquals(650, BossCombatRules.damageAfterDefense(1000, 35000, 18, 35, 6, 0, 25), 0.01);
+	}
 }
