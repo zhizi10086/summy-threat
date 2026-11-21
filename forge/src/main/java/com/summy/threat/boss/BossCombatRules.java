@@ -40,4 +40,24 @@ final class BossCombatRules {
 	static boolean distantBastion(double distanceSq, long now, long disabledUntil) {
 		return distanceSq > 12.0D * 12.0D && now >= disabledUntil;
 	}
+
+	record Charges(int count, long next) {
+		Charges spend(long now, int interval) {
+			return new Charges(count - 1, next == 0 ? now + interval : next);
+		}
+
+		Charges restore(long now, int maximum, int interval) {
+			if (count >= maximum) {
+				return new Charges(maximum, 0);
+			}
+			if (next == 0) {
+				return new Charges(count, now + interval);
+			}
+			if (now < next) {
+				return this;
+			}
+			int restored = (int) Math.min(maximum - count, 1 + (now - next) / interval);
+			return new Charges(count + restored, count + restored == maximum ? 0 : next + (long) restored * interval);
+		}
+	}
 }

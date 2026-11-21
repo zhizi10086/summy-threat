@@ -328,6 +328,14 @@ public final class Config {
 	public static final BossCastValues BOSS_SUNDERING_RING;
 	public static final ForgeConfigSpec.DoubleValue BOSS_SUNDERING_PUSH;
 	public static final ForgeConfigSpec.DoubleValue BOSS_SUNDERING_LIFT;
+	public static final BossCastValues BOSS_GRAVITY_TETHER;
+	public static final ForgeConfigSpec.IntValue BOSS_TETHER_DURATION;
+	public static final ForgeConfigSpec.DoubleValue BOSS_TETHER_PULL;
+	public static final ForgeConfigSpec.DoubleValue BOSS_CARAPACE_WEIGHT;
+	public static final ForgeConfigSpec.IntValue BOSS_CARAPACE_WINDUP;
+	public static final ForgeConfigSpec.IntValue BOSS_CARAPACE_COOLDOWN;
+	public static final ForgeConfigSpec.IntValue BOSS_CARAPACE_DURATION;
+	public static final ForgeConfigSpec.DoubleValue BOSS_CARAPACE_REDUCTION;
 	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_WEIGHT;
 	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_ENTER;
 	public static final ForgeConfigSpec.DoubleValue BOSS_PRESSURE_EXIT;
@@ -344,6 +352,11 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue BOSS_BASTION_WEIGHT;
 	public static final ForgeConfigSpec.DoubleValue BOSS_BASTION_REDUCTION;
 	public static final ForgeConfigSpec.IntValue BOSS_BASTION_DISABLE;
+	public static final ForgeConfigSpec.DoubleValue BOSS_AEGIS_WEIGHT;
+	public static final ForgeConfigSpec.IntValue BOSS_AEGIS_INITIAL;
+	public static final ForgeConfigSpec.IntValue BOSS_AEGIS_MAX;
+	public static final ForgeConfigSpec.IntValue BOSS_AEGIS_RESTORE;
+	public static final ForgeConfigSpec.DoubleValue BOSS_AEGIS_REDUCTION;
 
 	/** 魔法抗性总开关 */
 	public static final ForgeConfigSpec.BooleanValue MAGIC_RESISTANCE_ENABLED;
@@ -852,6 +865,18 @@ public final class Config {
 		BOSS_SUNDERING_PUSH = builder.defineInRange("push_strength", 0.8D, 0.0D, 4.0D);
 		BOSS_SUNDERING_LIFT = builder.defineInRange("lift_strength", 0.25D, 0.0D, 4.0D);
 		builder.pop();
+		builder.push("gravity_tether");
+		BOSS_GRAVITY_TETHER = defineBossCastValues(builder, 90, 20, 200);
+		BOSS_TETHER_DURATION = builder.defineInRange("pull_duration_ticks", 20, 1, 200);
+		BOSS_TETHER_PULL = builder.defineInRange("pull_per_tick", 0.12D, 0.0D, 2.0D);
+		builder.pop();
+		builder.push("reactive_carapace");
+		BOSS_CARAPACE_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
+		BOSS_CARAPACE_WINDUP = builder.defineInRange("windup_ticks", 16, 0, 200);
+		BOSS_CARAPACE_COOLDOWN = builder.defineInRange("cooldown_ticks", 180, 0, 12000);
+		BOSS_CARAPACE_DURATION = builder.defineInRange("duration_ticks", 60, 1, 12000);
+		BOSS_CARAPACE_REDUCTION = builder.defineInRange("damage_reduction_percent", 15.0D, 0.0D, 100.0D);
+		builder.pop();
 		builder.push("unyielding_pressure");
 		BOSS_PRESSURE_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
 		BOSS_PRESSURE_ENTER = builder.defineInRange("enter_threshold_percent", 50.0D, 0.0D, 100.0D);
@@ -879,6 +904,13 @@ public final class Config {
 		BOSS_BASTION_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
 		BOSS_BASTION_REDUCTION = builder.defineInRange("damage_reduction_percent", 25.0D, 0.0D, 100.0D);
 		BOSS_BASTION_DISABLE = builder.defineInRange("melee_disable_ticks", 80, 0, 12000);
+		builder.pop();
+		builder.push("projectile_aegis");
+		BOSS_AEGIS_WEIGHT = builder.defineInRange("weight", 1.0D, 0.0D, 100.0D);
+		BOSS_AEGIS_INITIAL = builder.defineInRange("initial_charges", 3, 0, 3);
+		BOSS_AEGIS_MAX = builder.defineInRange("max_charges", 3, 1, 3);
+		BOSS_AEGIS_RESTORE = builder.defineInRange("restore_ticks", 160, 1, 12000);
+		BOSS_AEGIS_REDUCTION = builder.defineInRange("damage_reduction_percent", 50.0D, 0.0D, 100.0D);
 		builder.pop(2);
 
 		SPEC = builder.build();

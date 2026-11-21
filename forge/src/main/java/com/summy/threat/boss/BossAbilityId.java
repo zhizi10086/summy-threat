@@ -10,7 +10,9 @@ enum BossAbilityId {
 	COLLAPSE_MARK("collapse_mark", 4.0D, 0xFF8A4C),
 	SPELL_EATER("spell_eater", 0.0D, 0x79C8F4),
 	SUNDERING_RING("sundering_ring", 7.0D, 0xFFC77D),
-	UNYIELDING_PRESSURE("unyielding_pressure", 0.0D, 0xD98A59);
+	UNYIELDING_PRESSURE("unyielding_pressure", 0.0D, 0xE6B94A),
+	GRAVITY_TETHER("gravity_tether", 10.0D, 0xB76CFF),
+	REACTIVE_CARAPACE("reactive_carapace", 0.0D, 0xD9B74C);
 
 	final String id;
 	final double radius;

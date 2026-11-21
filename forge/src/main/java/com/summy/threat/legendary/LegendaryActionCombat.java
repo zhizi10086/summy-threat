@@ -153,14 +153,19 @@ public final class LegendaryActionCombat {
 
 	public static void pull(LivingEntity target, Vec3 center, double horizontal,
 			String eventId, long expiresAt) {
+		pull(target, center, horizontal, eventId, expiresAt, true);
+	}
+
+	public static void pull(LivingEntity target, Vec3 center, double horizontal,
+			String eventId, long expiresAt, boolean respectKnockbackResistance) {
 		Vec3 delta = center.subtract(target.position());
 		Vec3 flat = new Vec3(delta.x, 0.0D, delta.z);
 		if (flat.lengthSqr() < 1.0E-6D) {
 			return;
 		}
-		Vec3 movement = target.getDeltaMovement().add(
-				flat.normalize().scale(horizontal * (1.0D - target.getAttributeValue(
-						net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE))));
+		double resistance = respectKnockbackResistance ? target.getAttributeValue(
+				net.minecraft.world.entity.ai.attributes.Attributes.KNOCKBACK_RESISTANCE) : 0.0D;
+		Vec3 movement = target.getDeltaMovement().add(flat.normalize().scale(horizontal * (1.0D - resistance)));
 		ThreatMovementContext.run(target, eventId, expiresAt,
 				() -> applyVelocity(target, movement));
 	}

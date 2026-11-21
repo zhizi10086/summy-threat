@@ -6,6 +6,7 @@ import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.leader.LeaderTargeting;
 import com.summy.threat.leader.LegendaryResistance;
 import com.summy.threat.legendary.LegendaryActionCombat;
+import com.summy.threat.legendary.LegendaryDamageSettlement;
 import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
@@ -46,14 +47,21 @@ public final class BossCombat {
 	private static final String BASE = "legendary_resistance";
 	private static final String FRACTURE = "fracture_guard";
 	private static final String BASTION = "distant_bastion";
+	private static final String AEGIS = "projectile_aegis";
+	private static final String AEGIS_STATE = "summy_threat:boss_aegis";
 	private static final String BASTION_DISABLED = "summy_threat:boss_bastion_disabled_until";
 	private static final String PRESSURE_ACTIVE = "pressure_active";
 	private static final UUID PRESSURE_SPEED = UUID.fromString("6f5c1a2e-b055-4a0b-9d1e-000000000001");
 	private static final double SEEK_RANGE = 24.0D;
 	private static final Map<LivingEntity, Cast> CASTS = new HashMap<>();
+	private static final Map<LivingEntity, Tether> TETHERS = new HashMap<>();
+	private static final Map<LivingEntity, Long> CARAPACES = new HashMap<>();
 
 	private record Cast(BossAbilityId ability, Vec3 origin, Vec3 direction, long start, long impact,
 			double damage) {
+	}
+
+	private record Tether(Map<LivingEntity, String> targets, long end) {
 	}
 
 	private BossCombat() {
@@ -108,6 +116,7 @@ public final class BossCombat {
 				&& !validResistance(owner.getPersistentData().getString(RESISTANCE))) {
 			ensureResistance(owner);
 		}
+		tickResistanceVisuals(owner);
 		if (!abilitiesEnabled()) {
 			cancelCast(owner);
 			setPressureSpeed(owner, 0);
@@ -115,7 +124,23 @@ public final class BossCombat {
 		}
 		List<BossAbilityId> selected = ensureAbilities(owner);
 		refreshPressure(owner, selected);
+		if (selected.contains(BossAbilityId.SPELL_EATER)) {
+			showShell(owner, "spell_eater", "idle", BossAbilityId.SPELL_EATER.color,
+					ThreatVisualEntity.ACTIVE, 0.22F, 0, 2);
+		}
 		long now = level.getGameTime();
+		tickTether(owner, level, now);
+		Long carapaceEnd = CARAPACES.get(owner);
+		if (carapaceEnd != null) {
+			if (now < carapaceEnd) {
+				showShell(owner, "reactive_carapace", "cast", BossAbilityId.REACTIVE_CARAPACE.color,
+						ThreatVisualEntity.ACTIVE,
+						Math.min(1.0F, (carapaceEnd - now) / (float) Config.BOSS_CARAPACE_DURATION.get()), 0, 2);
+			} else {
+				CARAPACES.remove(owner);
+				SkillVisuals.finish(owner, "reactive_carapace", "cast");
+			}
+		}
 		Cast cast = CASTS.get(owner);
 		if (cast != null) {
 			if (now >= cast.impact) {
@@ -129,22 +154,21 @@ public final class BossCombat {
 		CompoundTag data = owner.getPersistentData();
 		CompoundTag state = data.getCompound(STATE);
 		for (BossAbilityId ability : selected) {
-			if (!ability.active() || !ability.ready(state, now)) {
+			if (!ability.active() || !ability.ready(state, now)
+					|| ability == BossAbilityId.GRAVITY_TETHER && TETHERS.containsKey(owner)
+					|| ability == BossAbilityId.REACTIVE_CARAPACE && CARAPACES.containsKey(owner)) {
 				continue;
 			}
-			LivingEntity target = target(level, owner);
+			boolean ring = ability == BossAbilityId.SUNDERING_RING || ability == BossAbilityId.GRAVITY_TETHER;
+			boolean carapace = ability == BossAbilityId.REACTIVE_CARAPACE;
+			LivingEntity target = target(level, owner, ring ? ability.radius : SEEK_RANGE, ring || carapace);
 			if (target == null) {
-				return;
-			}
-			if (ability == BossAbilityId.SUNDERING_RING
-					&& (target.position().distanceToSqr(owner.position()) > ability.radius * ability.radius
-					|| !unobstructed(level, owner, owner.getBoundingBox().getCenter(), target))) {
 				continue;
 			}
-			var values = castValues(ability);
+			var values = carapace ? null : castValues(ability);
 			Vec3 origin = switch (ability) {
 				case VERDICT_RAY -> owner.getEyePosition();
-				case SUNDERING_RING -> owner.position();
+				case SUNDERING_RING, GRAVITY_TETHER, REACTIVE_CARAPACE -> owner.position();
 				default -> LegendaryActionCombat.groundProjection(target, 16.0D);
 			};
 			Vec3 direction = target.getBoundingBox().getCenter().subtract(origin).normalize();
@@ -152,8 +176,10 @@ public final class BossCombat {
 					|| !LegendaryActionCombat.hasLineOfSight(owner, target))) {
 				continue;
 			}
-			cast = new Cast(ability, origin, direction, now, now + values.windup().get(), values.damage().get());
-			ability.startCooldown(state, now, values.cooldown().get());
+			int windup = carapace ? Config.BOSS_CARAPACE_WINDUP.get() : values.windup().get();
+			int cooldown = carapace ? Config.BOSS_CARAPACE_COOLDOWN.get() : values.cooldown().get();
+			cast = new Cast(ability, origin, direction, now, now + windup, carapace ? 0 : values.damage().get());
+			ability.startCooldown(state, now, cooldown);
 			data.put(STATE, state);
 			if (cast.impact == now) {
 				resolve(owner, level, cast);
@@ -165,14 +191,16 @@ public final class BossCombat {
 		}
 	}
 
-	private static LivingEntity target(ServerLevel level, LivingEntity owner) {
+	private static LivingEntity target(ServerLevel level, LivingEntity owner, double range, boolean lineOfSight) {
 		LivingEntity current = LeaderTargeting.currentTarget(owner);
-		double rangeSq = SEEK_RANGE * SEEK_RANGE;
+		double rangeSq = range * range;
 		if (current != null && current.level() == level && current.distanceToSqr(owner) <= rangeSq
-				&& LeaderTargeting.isTarget(owner, current)) {
+				&& LeaderTargeting.isTarget(owner, current)
+				&& (!lineOfSight || unobstructed(level, owner, owner.getBoundingBox().getCenter(), current))) {
 			return current;
 		}
-		return level.getPlayers(player -> player.distanceToSqr(owner) <= rangeSq && LeaderTargeting.isTarget(owner, player))
+		return level.getPlayers(player -> player.distanceToSqr(owner) <= rangeSq && LeaderTargeting.isTarget(owner, player)
+				&& (!lineOfSight || unobstructed(level, owner, owner.getBoundingBox().getCenter(), player)))
 				.stream().min(Comparator.comparingDouble(owner::distanceToSqr)).orElse(null);
 	}
 
@@ -181,6 +209,7 @@ public final class BossCombat {
 			case VERDICT_RAY -> Config.BOSS_VERDICT_RAY;
 			case COLLAPSE_MARK -> Config.BOSS_COLLAPSE_MARK;
 			case SUNDERING_RING -> Config.BOSS_SUNDERING_RING;
+			case GRAVITY_TETHER -> Config.BOSS_GRAVITY_TETHER;
 			default -> throw new IllegalArgumentException(ability.id);
 		};
 	}
@@ -204,37 +233,91 @@ public final class BossCombat {
 
 	private static void showCast(LivingEntity owner, Cast cast, long now, byte phase, Vec3 offset) {
 		float progress = (float) (now - cast.start) / Math.max(1L, cast.impact - cast.start);
+		if (cast.ability == BossAbilityId.REACTIVE_CARAPACE) {
+			showShell(owner, cast.ability.id, "cast", cast.ability.color, phase, Math.min(1.0F, progress), 0, 2);
+			return;
+		}
+		Vec3 visualOrigin = cast.ability == BossAbilityId.GRAVITY_TETHER
+				? LegendaryActionCombat.groundProjection(owner, 16.0D) : cast.origin;
 		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "cast",
-				ThreatVisualEntity.PRIMARY, phase, cast.origin, (float) cast.ability.radius,
+				ThreatVisualEntity.PRIMARY, phase, visualOrigin, (float) cast.ability.radius,
 				Math.min(1.0F, progress), 1.0F, 0, offset, phase == ThreatVisualEntity.IMPACT ? 5 : 2);
 	}
 
 	private static void resolve(LivingEntity owner, ServerLevel level, Cast cast) {
+		if (cast.ability == BossAbilityId.REACTIVE_CARAPACE) {
+			CARAPACES.put(owner, cast.impact + Config.BOSS_CARAPACE_DURATION.get());
+			showShell(owner, cast.ability.id, "cast", cast.ability.color, ThreatVisualEntity.ACTIVE, 1, 0, 2);
+			return;
+		}
 		boolean ray = cast.ability == BossAbilityId.VERDICT_RAY;
 		boolean ring = cast.ability == BossAbilityId.SUNDERING_RING;
+		boolean tether = cast.ability == BossAbilityId.GRAVITY_TETHER;
+		Map<LivingEntity, String> pulled = tether ? new HashMap<>() : Map.of();
 		BlockHitResult block = ray ? clipRay(owner, cast) : null;
-		Vec3 end = block != null ? block.getLocation() : cast.origin;
-		showCast(owner, cast, cast.impact, ThreatVisualEntity.IMPACT, end.subtract(cast.origin));
+		Vec3 center = tether ? owner.position() : cast.origin;
+		Vec3 end = block != null ? block.getLocation() : center;
+		showCast(owner, cast, cast.impact, ThreatVisualEntity.IMPACT, end.subtract(center));
 		if (block != null && block.getType() == HitResult.Type.BLOCK) {
 			SkillVisuals.rayBlockBurst(level, end.relative(block.getDirection(), 0.08D));
 		}
-		AABB area = new AABB(cast.origin, end).inflate(ray ? 0.75D : cast.ability.radius);
+		AABB area = new AABB(center, end).inflate(ray ? 0.75D : cast.ability.radius);
 		for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, area,
 				entity -> LeaderTargeting.isTarget(owner, entity))) {
 			if (!owner.isAlive() || !abilitiesEnabled()) {
 				return;
 			}
 			boolean inRange = ray ? BossCombatRules.inRay(target.getBoundingBox().getCenter(), cast.origin, end)
-					: target.position().distanceToSqr(cast.origin) <= cast.ability.radius * cast.ability.radius;
-			if (inRange && (!ring || unobstructed(level, owner, cast.origin.add(0, owner.getBbHeight() * 0.5D, 0), target))) {
+					: target.position().distanceToSqr(center) <= cast.ability.radius * cast.ability.radius;
+			if (inRange && (!(ring || tether)
+					|| unobstructed(level, owner, center.add(0, owner.getBbHeight() * 0.5D, 0), target))) {
 				boolean hit = LegendaryActionCombat.hitBossAbility(owner, target, cast.ability.id,
-						ray || ring ? LegendaryActionCombat.DamageKind.INDIRECT_MAGIC : LegendaryActionCombat.DamageKind.MOB_ATTACK,
+						ray || ring || tether ? LegendaryActionCombat.DamageKind.INDIRECT_MAGIC : LegendaryActionCombat.DamageKind.MOB_ATTACK,
 						cast.damage);
 				if (ring && hit && target.isAlive() && owner.isAlive() && abilitiesEnabled()) {
 					LegendaryActionCombat.push(target, cast.origin, Config.BOSS_SUNDERING_PUSH.get(),
 							Config.BOSS_SUNDERING_LIFT.get(), cast.ability.id, level.getGameTime() + 20);
 				}
+				if (tether && hit && target.isAlive() && canPull(target)) {
+					pulled.put(target, "target_" + target.getId());
+				}
 			}
+		}
+		if (!pulled.isEmpty() && owner.isAlive() && abilitiesEnabled()) {
+			TETHERS.put(owner, new Tether(pulled, cast.impact + Config.BOSS_TETHER_DURATION.get()));
+			tickTether(owner, level, cast.impact);
+		}
+	}
+
+	private static boolean canPull(LivingEntity target) {
+		var kind = MonsterScaler.kindOf(target);
+		return kind != MonsterScaler.Kind.BOSS && kind != MonsterScaler.Kind.LEADER;
+	}
+
+	private static void tickTether(LivingEntity owner, ServerLevel level, long now) {
+		Tether tether = TETHERS.get(owner);
+		if (tether == null) {
+			return;
+		}
+		var ability = BossAbilityId.GRAVITY_TETHER;
+		Vec3 origin = owner.getBoundingBox().getCenter();
+		tether.targets.entrySet().removeIf(entry -> {
+			LivingEntity target = entry.getKey();
+			if (now >= tether.end || target.isRemoved() || target.level() != level || !canPull(target)
+					|| !LeaderTargeting.isTarget(owner, target)
+					|| target.distanceToSqr(owner) > ability.radius * ability.radius
+					|| !unobstructed(level, owner, origin, target)) {
+				SkillVisuals.finish(owner, ability.id, entry.getValue());
+				return true;
+			}
+			LegendaryActionCombat.pull(target, owner.position(), Config.BOSS_TETHER_PULL.get(), ability.id, tether.end, false);
+			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, ability.id, ability.color, entry.getValue(),
+					ThreatVisualEntity.BEAM, ThreatVisualEntity.ACTIVE, origin, 0.24F, 1, 1, 0,
+					target.getBoundingBox().getCenter().subtract(origin), 2);
+			return false;
+		});
+		if (tether.targets.isEmpty()) {
+			TETHERS.remove(owner);
 		}
 	}
 
@@ -246,25 +329,98 @@ public final class BossCombat {
 		var data = entity.getPersistentData();
 		List<BossAbilityId> selected = BossAbilityId.decode(data.getString(ABILITIES));
 		double regular = 0.0D;
+		boolean spell = false;
 		if (abilitiesEnabled() && selected != null) {
 			if (selected.contains(BossAbilityId.SPELL_EATER)
 					&& (source.is(DamageTypes.MAGIC) || source.is(DamageTypes.INDIRECT_MAGIC))) {
 				regular = Config.BOSS_SPELL_EATER_REDUCTION.get();
+				spell = regular > 0.0D;
 			}
 			if (selected.contains(BossAbilityId.UNYIELDING_PRESSURE) && isPressured(entity)) {
-				regular = Math.max(regular, Config.BOSS_PRESSURE_REDUCTION.get());
+				double pressure = Config.BOSS_PRESSURE_REDUCTION.get();
+				spell &= regular >= pressure;
+				regular = Math.max(regular, pressure);
+			}
+			if (entity.level().getGameTime() < CARAPACES.getOrDefault(entity, 0L)) {
+				double carapace = Config.BOSS_CARAPACE_REDUCTION.get();
+				spell &= regular >= carapace;
+				regular = Math.max(regular, carapace);
 			}
 		}
 		boolean fracture = FRACTURE.equals(data.getString(RESISTANCE)) && upgradesEnabled(entity);
 		double bastion = tracksBastion(entity) && source.getEntity() instanceof LivingEntity attacker
 				&& BossCombatRules.distantBastion(entity.distanceToSqr(attacker), entity.level().getGameTime(),
 						data.getLong(BASTION_DISABLED)) ? Config.BOSS_BASTION_REDUCTION.get() : 0.0D;
-		if (regular == 0.0D && bastion == 0.0D && !fracture) {
-			return amount;
-		}
-		return BossCombatRules.damageAfterDefense(amount, entity.getMaxHealth(), regular,
+		float reduced = BossCombatRules.damageAfterDefense(amount, entity.getMaxHealth(), regular,
 				Config.BOSS_COMBINED_REDUCTION_CAP.get(), Config.BOSS_FRACTURE_THRESHOLD.get(),
 				fracture ? Config.BOSS_FRACTURE_REDUCTION.get() : 0.0D, bastion);
+		float withoutFracture = BossCombatRules.damageAfterDefense(amount, entity.getMaxHealth(), regular,
+				Config.BOSS_COMBINED_REDUCTION_CAP.get(), 0, 0, bastion);
+		LegendaryDamageSettlement.bossDefenseFeedback(entity, source, spell && reduced < amount, reduced < withoutFracture);
+		return reduced;
+	}
+
+	public static boolean tracksDefense(LivingEntity entity, DamageSource source) {
+		if (!Config.SPEC.isLoaded() || !ScalingState.enabled() || !hasBossState(entity) || !boss(entity)
+				|| source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+			return false;
+		}
+		var data = entity.getPersistentData();
+		String upgrade = data.getString(RESISTANCE);
+		return (upgradesEnabled(entity) && (BASTION.equals(upgrade) || FRACTURE.equals(upgrade)
+					|| AEGIS.equals(upgrade) && source.is(DamageTypeTags.IS_PROJECTILE)))
+				|| (abilitiesEnabled() && (source.is(DamageTypes.MAGIC) || source.is(DamageTypes.INDIRECT_MAGIC))
+					&& data.getString(ABILITIES).contains(BossAbilityId.SPELL_EATER.id));
+	}
+
+	public static float previewAegis(LivingEntity entity, DamageSource source, float amount, int reserved) {
+		if (amount <= 0.0F || !source.is(DamageTypeTags.IS_PROJECTILE) || source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
+				|| !usesAegis(entity) || charges(entity).count() <= reserved) {
+			return amount;
+		}
+		return amount * (1.0F - Config.BOSS_AEGIS_REDUCTION.get().floatValue() / 100.0F);
+	}
+
+	private static boolean usesAegis(LivingEntity entity) {
+		return AEGIS.equals(entity.getPersistentData().getString(RESISTANCE)) && boss(entity) && upgradesEnabled(entity);
+	}
+
+	private static BossCombatRules.Charges charges(LivingEntity owner) {
+		var data = owner.getPersistentData();
+		var saved = data.getCompound(AEGIS_STATE);
+		int initial = data.contains(AEGIS_STATE, Tag.TAG_COMPOUND) ? saved.getInt("charges") : Config.BOSS_AEGIS_INITIAL.get();
+		var current = new BossCombatRules.Charges(initial, saved.getLong("restore_at"))
+				.restore(owner.level().getGameTime(), Config.BOSS_AEGIS_MAX.get(), Config.BOSS_AEGIS_RESTORE.get());
+		if (initial != current.count() || saved.getLong("restore_at") != current.next() || !data.contains(AEGIS_STATE)) {
+			saveCharges(owner, current);
+		}
+		return current;
+	}
+
+	private static void saveCharges(LivingEntity owner, BossCombatRules.Charges charges) {
+		var saved = new CompoundTag();
+		saved.putInt("charges", charges.count());
+		saved.putLong("restore_at", charges.next());
+		owner.getPersistentData().put(AEGIS_STATE, saved);
+	}
+
+	private static void tickResistanceVisuals(LivingEntity owner) {
+		if (usesAegis(owner)) {
+			showShell(owner, AEGIS, "idle", 0x8FD3FF, ThreatVisualEntity.ACTIVE, 0.75F, charges(owner).count(), 2);
+		}
+		if (tracksBastion(owner)) {
+			boolean ready = owner.level().getGameTime() >= owner.getPersistentData().getLong(BASTION_DISABLED);
+			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, BASTION, 0xF4E6B0, "idle", ThreatVisualEntity.PRIMARY,
+					ThreatVisualEntity.ACTIVE, LegendaryActionCombat.groundProjection(owner, 16.0D), 12.0F,
+					1, ready ? 0.72F : 0.12F, 0, Vec3.ZERO, 2);
+		}
+	}
+
+	private static void showShell(LivingEntity owner, String id, String slot, int color, byte phase,
+			float intensity, int flags, int lifetime) {
+		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, id, color, slot, ThreatVisualEntity.AURA, phase,
+				owner.position(), Math.max(0.85F, owner.getBbWidth() * 1.02F),
+				1, intensity, flags, new Vec3(0, owner.getBbHeight() + 0.32D, 0), lifetime);
 	}
 
 	private static boolean upgradesEnabled(LivingEntity entity) {
@@ -276,7 +432,7 @@ public final class BossCombat {
 				&& boss(entity) && Config.SPEC.isLoaded() && ScalingState.enabled() && upgradesEnabled(entity);
 	}
 
-	public static void onSettledDamage(LivingEntity entity, DamageSource source) {
+	public static void onSettledDamage(LivingEntity entity, DamageSource source, boolean spell, boolean fracture, boolean aegis) {
 		if (tracksBastion(entity) && !source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)
 				&& source.getEntity() instanceof LivingEntity attacker && attacker == source.getDirectEntity()
 				&& attacker.distanceToSqr(entity) <= 36.0D && ThreatHitContext.current(entity, source) == null
@@ -284,6 +440,23 @@ public final class BossCombat {
 					|| source.is(DamageTypes.MOB_ATTACK_NO_AGGRO))) {
 			entity.getPersistentData().putLong(BASTION_DISABLED,
 					entity.level().getGameTime() + Config.BOSS_BASTION_DISABLE.get());
+		}
+		if (!boss(entity) || !ScalingState.enabled()) {
+			return;
+		}
+		if (spell && abilitiesEnabled()) {
+			showShell(entity, "spell_eater", "hit", BossAbilityId.SPELL_EATER.color, ThreatVisualEntity.IMPACT, 1, 0, 8);
+		}
+		if (fracture && upgradesEnabled(entity) && FRACTURE.equals(entity.getPersistentData().getString(RESISTANCE))) {
+			showShell(entity, FRACTURE, "hit", 0xFFB15A, ThreatVisualEntity.IMPACT, 1, 0, 8);
+		}
+		if (aegis && usesAegis(entity)) {
+			var current = charges(entity);
+			if (current.count() > 0) {
+				var next = current.spend(entity.level().getGameTime(), Config.BOSS_AEGIS_RESTORE.get());
+				saveCharges(entity, next);
+				showShell(entity, AEGIS, "hit", 0x8FD3FF, ThreatVisualEntity.IMPACT, 1, 0, 8);
+			}
 		}
 	}
 
@@ -306,6 +479,10 @@ public final class BossCombat {
 			state.remove(PRESSURE_ACTIVE);
 		}
 		setPressureSpeed(owner, active ? Config.BOSS_PRESSURE_SPEED.get() - 1.0D : 0.0D);
+		if (active) {
+			showShell(owner, "unyielding_pressure", "idle", BossAbilityId.UNYIELDING_PRESSURE.color,
+					ThreatVisualEntity.ACTIVE, 0.72F, 0, 2);
+		}
 	}
 
 	private static void setPressureSpeed(LivingEntity owner, double amount) {
@@ -372,6 +549,8 @@ public final class BossCombat {
 			case SPELL_EATER -> Config.BOSS_SPELL_EATER_WEIGHT.get();
 			case SUNDERING_RING -> Config.BOSS_SUNDERING_RING.weight().get();
 			case UNYIELDING_PRESSURE -> Config.BOSS_PRESSURE_WEIGHT.get();
+			case GRAVITY_TETHER -> Config.BOSS_GRAVITY_TETHER.weight().get();
+			case REACTIVE_CARAPACE -> Config.BOSS_CARAPACE_WEIGHT.get();
 		};
 	}
 
@@ -393,30 +572,40 @@ public final class BossCombat {
 	}
 
 	static boolean validResistance(String id) {
-		return BASE.equals(id) || FRACTURE.equals(id) || BASTION.equals(id);
+		return BASE.equals(id) || FRACTURE.equals(id) || BASTION.equals(id) || AEGIS.equals(id);
 	}
 
 	static String rollResistance(LivingEntity owner) {
 		double basic = Config.BOSS_RESISTANCE_BASE_WEIGHT.get();
 		double fracture = Config.BOSS_FRACTURE_GUARD_WEIGHT.get();
 		double bastion = Config.BOSS_BASTION_WEIGHT.get();
-		double pick = owner.getRandom().nextDouble() * (basic + fracture + bastion);
-		String selected = pick < basic ? BASE : pick < basic + fracture ? FRACTURE : bastion > 0 ? BASTION : BASE;
+		double aegis = Config.BOSS_AEGIS_WEIGHT.get();
+		double pick = owner.getRandom().nextDouble() * (basic + fracture + bastion + aegis);
+		String selected = BASE;
+		if ((pick -= basic) >= 0 && (pick -= fracture) < 0) {
+			selected = FRACTURE;
+		} else if (pick >= 0 && (pick -= bastion) < 0) {
+			selected = BASTION;
+		} else if (pick >= 0 && aegis > 0) {
+			selected = AEGIS;
+		}
 		setResistance(owner, selected);
 		return selected;
 	}
 
 	static void setResistance(LivingEntity owner, String id) {
+		SkillVisuals.clear(owner, owner.getPersistentData().getString(RESISTANCE));
 		owner.getPersistentData().putString(RESISTANCE, id == null ? BASE : id);
 		owner.getPersistentData().remove(BASTION_DISABLED);
+		owner.getPersistentData().remove(AEGIS_STATE);
 	}
 
 	private static void cancelCast(LivingEntity owner) {
 		CASTS.remove(owner);
+		TETHERS.remove(owner);
+		CARAPACES.remove(owner);
 		for (BossAbilityId ability : BossAbilityId.values()) {
-			if (ability.active()) {
-				SkillVisuals.clear(owner, ability.id);
-			}
+			SkillVisuals.clear(owner, ability.id);
 		}
 	}
 
@@ -425,8 +614,10 @@ public final class BossCombat {
 		setPressureSpeed(owner, 0);
 		owner.getPersistentData().remove(ABILITIES);
 		owner.getPersistentData().remove(STATE);
+		SkillVisuals.clear(owner, owner.getPersistentData().getString(RESISTANCE));
 		owner.getPersistentData().remove(RESISTANCE);
 		owner.getPersistentData().remove(BASTION_DISABLED);
+		owner.getPersistentData().remove(AEGIS_STATE);
 	}
 
 	@SubscribeEvent
@@ -434,6 +625,8 @@ public final class BossCombat {
 		if (event.getLevel() instanceof ServerLevel && event.getEntity() instanceof LivingEntity living) {
 			// 代理由 SkillVisuals 在区块遍历完成后清理。绝对冷却随实体保存。
 			CASTS.remove(living);
+			TETHERS.remove(living);
+			CARAPACES.remove(living);
 		}
 	}
 
@@ -447,5 +640,7 @@ public final class BossCombat {
 	@SubscribeEvent
 	public static void onStop(ServerStoppedEvent event) {
 		CASTS.clear();
+		TETHERS.clear();
+		CARAPACES.clear();
 	}
 }

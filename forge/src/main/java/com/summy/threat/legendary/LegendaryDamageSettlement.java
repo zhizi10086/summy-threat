@@ -41,12 +41,12 @@ public final class LegendaryDamageSettlement {
 				&& (parent == null || parent.target != target || parent.source != source);
 		boolean riposte = LegendaryActionState.selection(target) == LegendaryActionId.LEGENDARY_RIPOSTE;
 		boolean echo = EchoSentenceService.active(target);
-		boolean bastion = BossCombat.tracksBastion(target);
-		if (parent == null && (target.level().isClientSide() || !(ownHit || riposte || echo || bastion))) {
+		boolean bossDefense = BossCombat.tracksDefense(target, source);
+		if (parent == null && (target.level().isClientSide() || !(ownHit || riposte || echo || bossDefense))) {
 			action.run();
 			return;
 		}
-		Damage damage = new Damage(target, source);
+		Damage damage = new Damage(target, source, parent);
 		ACTIVE.set(damage);
 		try {
 			action.run();
@@ -66,15 +66,34 @@ public final class LegendaryDamageSettlement {
 			if (echo) {
 				EchoSentenceService.onSettledDamage(target, source);
 			}
-			if (bastion) {
-				BossCombat.onSettledDamage(target, source);
-			}
+		}
+		if (bossDefense && (settled || damage.aegis && damage.fullBlock && !damage.cancelled
+				&& (!damage.observed || damage.finalAmount > 0.0F))) {
+			BossCombat.onSettledDamage(target, source, damage.spell, damage.fracture, damage.aegis);
+		}
+	}
+
+	public static void bossDefenseFeedback(LivingEntity target, DamageSource source, boolean spell, boolean fracture) {
+		Damage damage = ACTIVE.get();
+		if (damage != null && damage.target == target && damage.source == source) {
+			damage.spell = spell;
+			damage.fracture = fracture;
 		}
 	}
 
 	public static float beforeAbsorption(LivingEntity target, DamageSource source, float amount) {
 		Damage damage = ACTIVE.get();
 		if (damage != null && damage.target == target && damage.source == source) {
+			int reserved = 0;
+			for (Damage pending = damage.parent; pending != null; pending = pending.parent) {
+				if (pending.target == target && pending.aegis) {
+					reserved++;
+				}
+			}
+			float reduced = BossCombat.previewAegis(target, source, amount, reserved);
+			damage.aegis = reduced < amount;
+			damage.fullBlock = damage.aegis && reduced == 0.0F;
+			amount = reduced;
 			damage.beforeAbsorption = amount;
 			damage.absorptionBeforeApply = target.getAbsorptionAmount();
 		}
@@ -104,6 +123,7 @@ public final class LegendaryDamageSettlement {
 	private static final class Damage {
 		final LivingEntity target;
 		final DamageSource source;
+		final Damage parent;
 		float healthBeforeApply;
 		float absorptionBeforeApply;
 		float finalAmount;
@@ -111,10 +131,15 @@ public final class LegendaryDamageSettlement {
 		float beforeAbsorption;
 		boolean observed;
 		boolean cancelled;
+		boolean spell;
+		boolean fracture;
+		boolean aegis;
+		boolean fullBlock;
 
-		Damage(LivingEntity target, DamageSource source) {
+		Damage(LivingEntity target, DamageSource source, Damage parent) {
 			this.target = target;
 			this.source = source;
+			this.parent = parent;
 		}
 	}
 

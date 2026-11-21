@@ -153,7 +153,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		pose.popPose();
 	}
 
-	private static void drawBossAbility(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+	private void drawBossAbility(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
 			float partialTick, int color, float fade) {
 		boolean warning = entity.drawnPhase() == ThreatVisualEntity.WARNING;
 		float time = entity.moteTime(partialTick);
@@ -173,6 +173,46 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				drawGround(pose, buffers, warning ? RUNE : CRACK, markRadius, 0.050F,
 						warning ? color : 0xFFDBA2, fade * (warning ? 0.56F : 0.94F));
 			}
+			case "gravity_tether" -> {
+				if (entity.role() == ThreatVisualEntity.BEAM) {
+					drawLink(pose, buffers, offset, entity.radius(), color, fade * 0.95F, time);
+				} else {
+					float radius = entity.radius();
+					drawAuraRim(pose, buffers, radius, 0.04F, time, 0, color, fade * 0.84F);
+					drawRing(pose, buffers, radius * (warning ? Mth.lerp(entity.progress(), 0.90F, 0.45F) : 0.98F),
+							warning ? color : 0xECD5FF, fade * 0.76F);
+				}
+			}
+			case "reactive_carapace" -> {
+				float strength = entity.intensity();
+				drawBossShell(pose, buffers, entity.radius(), offset.y(), color,
+						fade * (warning ? Mth.lerp(strength, 0.20F, 0.42F) : Mth.lerp(strength, 0.45F, 0.95F)));
+				if (!warning) {
+					drawBodyCrack(pose, buffers, entity.radius() * 1.36F, offset.y() * 0.46F,
+							0xFFF0AD, fade * 0.65F);
+				}
+			}
+			case "unyielding_pressure" -> {
+				drawBossShell(pose, buffers, entity.radius(), offset.y(), color, fade * 0.65F);
+				drawAuraRim(pose, buffers, entity.radius() * 1.4F, 0.04F, time, 0, color, fade * 0.86F);
+			}
+			case "spell_eater" -> drawBossShell(pose, buffers, entity.radius(), offset.y(), color,
+					fade * entity.intensity());
+			case "fracture_guard" -> drawBodyCrack(pose, buffers, entity.radius() * 1.75F, offset.y() * 0.45F,
+					color, fade * 0.97F);
+			case "distant_bastion" -> drawAuraRim(pose, buffers, entity.radius(), 0.045F, time,
+					0, color, fade * entity.intensity());
+			case "projectile_aegis" -> {
+				float radius = entity.radius();
+				if (entity.drawnPhase() == ThreatVisualEntity.IMPACT) {
+					drawBossShell(pose, buffers, radius, offset.y(), color, fade * 0.86F);
+				} else {
+					for (int i = 0; i < entity.flags(); i++) {
+						drawBillboard(pose, buffers, SHARD, (i - 1) * radius * 0.69F, offset.y() + 0.22F,
+								0, 0.19F, 0.26F, color, fade * 0.96F);
+					}
+				}
+			}
 			case "legendary_resistance" -> {
 				float radius = entity.radius();
 				pose.pushPose();
@@ -182,6 +222,14 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			default -> { }
 		}
+	}
+
+	private static void drawBossShell(PoseStack pose, MultiBufferSource buffers, float radius, float height,
+			int color, float alpha) {
+		pose.pushPose();
+		pose.scale(1.0F, Math.max(0.55F, height) / (2.0F * radius), 1.0F);
+		drawAura(pose, buffers, radius, color, alpha);
+		pose.popPose();
 	}
 
 	private static void drawBeam(PoseStack pose, VertexConsumer buffer, float width, float scroll,

@@ -58,4 +58,16 @@ class BossAbilityRulesTest {
 		assertEquals(650, BossCombatRules.damageAfterDefense(1000, 35000, 10, 35, 6, 0, 25), 0.01);
 		assertEquals(650, BossCombatRules.damageAfterDefense(1000, 35000, 18, 35, 6, 0, 25), 0.01);
 	}
+
+	@Test
+	void aegisUsesTheOriginalRecoveryDeadlineAfterMoreHitsAndCatchesUpAfterUnload() {
+		var ready = new BossCombatRules.Charges(3, 0);
+		var first = ready.spend(1000, 160);
+		var second = first.spend(1022, 160);
+		assertEquals(1, second.count());
+		assertEquals(1160, second.next());
+		assertEquals(second, second.restore(1159, 3, 160));
+		assertEquals(new BossCombatRules.Charges(2, 1320), second.restore(1160, 3, 160));
+		assertEquals(ready, second.restore(1320, 3, 160));
+	}
 }
