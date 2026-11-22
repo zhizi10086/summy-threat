@@ -1078,6 +1078,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 
 	private void drawEximusSkill(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
 			float partialTick, int color, float fade) {
+		if (DragonSurfaceRules.tracksSurfaceOwner(entity.category(), entity.role(), entity.visualId())
+				&& DragonScaleSurface.hasModelLayer(entity)) {
+			return;
+		}
 		byte phase = entity.drawnPhase();
 		boolean warning = phase == ThreatVisualEntity.WARNING;
 		boolean impact = phase == ThreatVisualEntity.IMPACT;

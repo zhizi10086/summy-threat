@@ -4,7 +4,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import com.summy.threat.SummyThreat;
+import com.mojang.blaze3d.vertex.VertexFormatElement;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.LightTexture;
@@ -18,24 +18,48 @@ import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraftforge.client.event.EntityRenderersEvent;
 import net.minecraftforge.client.model.pipeline.VertexConsumerWrapper;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** 远古龙鳞复用宿主已经计算好的模型姿势，只叠加蒙版覆盖的鳞片。 */
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+
+/** 将同步防护代理绘制为有深度遮挡的模型轮廓光。 */
 public final class DragonScaleSurface {
 	private static final String ICE_AND_FIRE_RENDERER =
 			"com.github.alexthe666.iceandfire.client.render.entity.RenderDragonBase";
-	private static final RenderType ENDER = SurfaceRenderType.create("ender_dragon");
-	private static final RenderType ICE_AND_FIRE = SurfaceRenderType.create("ice_and_fire");
+	private static final float MODEL_EXPANSION = 1.035F;
+	private static final ResourceLocation WHITE =
+			ResourceLocation.fromNamespaceAndPath("minecraft", "textures/misc/white.png");
+	private static final RenderType BODY_RIM = BodyRimType.create();
 
 	private DragonScaleSurface() {
 	}
 
 	public static void renderEnderDragon(EnderDragon dragon, EntityModel<EnderDragon> model, PoseStack pose,
 			MultiBufferSource buffers, float partialTick) {
-		render(dragon, model, pose, buffers, partialTick, ENDER);
+		render(dragon, model, pose, buffers, partialTick);
+	}
+
+	static void addLivingLayers(EntityRenderersEvent.AddLayers event) {
+		Set<EntityRenderer<?>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (EntityType<?> type : ForgeRegistries.ENTITY_TYPES.getValues()) {
+			String id = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(type));
+			if (type.getCategory() != MobCategory.MONSTER && !DragonBossPolicy.hasScaleAtlas(id)) {
+				continue;
+			}
+			EntityRenderer<?> renderer = event.getEntityRenderer(type);
+			if (renderer instanceof LivingEntityRenderer<?, ?> living && seen.add(renderer)
+					&& (!DragonBossPolicy.isKnownIceFireDragon(id) || isIceAndFireRenderer(renderer))) {
+				addLivingLayer(living);
+			}
+		}
 	}
 
 	static boolean isIceAndFireRenderer(Object renderer) {
@@ -48,95 +72,188 @@ public final class DragonScaleSurface {
 	}
 
 	static boolean hasModelLayer(ThreatVisualEntity visual) {
+		if (!DragonSurfaceRules.tracksSurfaceOwner(visual.category(), visual.role(), visual.visualId())) {
+			return false;
+		}
 		Entity owner = visual.level().getEntity(visual.surfaceOwnerId());
 		if (!(owner instanceof LivingEntity living)) {
 			return false;
 		}
 		EntityRenderer<?> renderer = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(living);
-		return (owner instanceof EnderDragon && renderer instanceof EnderDragonRenderer)
-				|| (DragonBossPolicy.isKnownIceFireDragon(String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(owner.getType())))
-						&& isIceAndFireRenderer(renderer));
+		if (visual.category() == ThreatVisualEntity.EXIMUS) {
+			return renderer instanceof LivingEntityRenderer<?, ?>;
+		}
+		String id = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(owner.getType()));
+		return owner instanceof EnderDragon && renderer instanceof EnderDragonRenderer
+				|| DragonBossPolicy.isKnownIceFireDragon(id) && isIceAndFireRenderer(renderer);
 	}
 
 	private static <T extends LivingEntity> void render(T owner, EntityModel<T> model, PoseStack pose,
-			MultiBufferSource buffers, float partialTick, RenderType renderType) {
+			MultiBufferSource buffers, float partialTick) {
 		if (!owner.isAlive() || owner.isInvisible()) {
 			return;
 		}
-		float alpha = 0;
+		String ownerTypeId = String.valueOf(ForgeRegistries.ENTITY_TYPES.getKey(owner.getType()));
+		boolean supportedDragon = owner instanceof EnderDragon || DragonBossPolicy.isKnownIceFireDragon(ownerTypeId);
+		if (!DragonSurfaceRules.needsOwnerVisualLookup(supportedDragon,
+				owner.getPersistentData().getBoolean("summy_threat:eximus"))) {
+			return;
+		}
+		float alpha = 0.0F;
 		int color = 0;
-		// 空间范围只用来缩小查询；必须匹配当前宿主的网络 ID。
 		for (ThreatVisualEntity visual : owner.level().getEntitiesOfClass(ThreatVisualEntity.class,
-				owner.getBoundingBox().inflate(8), proxy -> proxy.surfaceOwnerId() == owner.getId())) {
-			float layerAlpha = (visual.drawnPhase() == ThreatVisualEntity.IMPACT ? 0.42F : 0.16F)
-					* visual.opacity(partialTick);
+				owner.getBoundingBox().inflate(1.25D), proxy -> proxy.surfaceOwnerId() == owner.getId())) {
+			if (!DragonSurfaceRules.tracksSurfaceOwner(visual.category(), visual.role(), visual.visualId())) {
+				continue;
+			}
+			float baseAlpha = visual.drawnPhase() == ThreatVisualEntity.IMPACT ? 0.98F : 0.64F;
+			float layerAlpha = baseAlpha * visual.opacity(partialTick);
 			if (layerAlpha > alpha) {
 				alpha = layerAlpha;
-				color = visual.color();
+				color = DragonSurfaceRules.color(visual.category(), visual.visualId(), visual.color());
 			}
 		}
-		if (alpha > 0) {
-			// 末影龙模型写死了白色；在顶点输出时染色，两类模型共用同一规则。
-			VertexConsumer tinted = new SurfaceTint(buffers.getBuffer(renderType), color);
-			model.renderToBuffer(pose, tinted, LightTexture.FULL_BRIGHT,
-					OverlayTexture.NO_OVERLAY, 1, 1, 1, alpha);
+		if (alpha <= 0.0F) {
+			return;
 		}
+		VertexConsumer rim = new RimQuadConsumer(buffers.getBuffer(BODY_RIM), color, alpha);
+		pose.pushPose();
+		pose.scale(MODEL_EXPANSION, MODEL_EXPANSION, MODEL_EXPANSION);
+		model.renderToBuffer(pose, rim, LightTexture.FULL_BRIGHT,
+				OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, alpha);
+		pose.popPose();
 	}
 
-	static <T extends LivingEntity, M extends EntityModel<T>> void addIceAndFireLayer(
+	private static <T extends LivingEntity, M extends EntityModel<T>> void addLivingLayer(
 			LivingEntityRenderer<T, M> renderer) {
-		renderer.addLayer(new IceAndFireLayer<>(renderer));
+		renderer.addLayer(new BodyRimLayer<>(renderer));
 	}
 
-	private static final class IceAndFireLayer<T extends LivingEntity, M extends EntityModel<T>>
+	private static final class BodyRimLayer<T extends LivingEntity, M extends EntityModel<T>>
 			extends RenderLayer<T, M> {
-		private IceAndFireLayer(RenderLayerParent<T, M> parent) {
+		private BodyRimLayer(RenderLayerParent<T, M> parent) {
 			super(parent);
 		}
 
 		@Override
 		public void render(PoseStack pose, MultiBufferSource buffers, int light, T owner,
 				float limbSwing, float limbAmount, float partialTick, float age, float yaw, float pitch) {
-			DragonScaleSurface.render(owner, getParentModel(), pose, buffers, partialTick, ICE_AND_FIRE);
+			DragonScaleSurface.render(owner, getParentModel(), pose, buffers, partialTick);
 		}
 	}
 
-	private static final class SurfaceTint extends VertexConsumerWrapper {
+	private static final class RimQuadConsumer extends VertexConsumerWrapper {
+		private final float[][] quad = new float[4][3];
+		private final float[][] normals = new float[4][3];
 		private final int red;
 		private final int green;
 		private final int blue;
+		private final int alpha;
+		private int quadSize;
+		private float x;
+		private float y;
+		private float z;
+		private float normalX;
+		private float normalY;
+		private float normalZ;
 
-		private SurfaceTint(VertexConsumer delegate, int rgb) {
-			super(delegate);
-			red = (rgb >> 16) & 255;
-			green = (rgb >> 8) & 255;
-			blue = rgb & 255;
+		private RimQuadConsumer(VertexConsumer parent, int color, float alpha) {
+			super(parent);
+			red = (color >> 16) & 255;
+			green = (color >> 8) & 255;
+			blue = color & 255;
+			this.alpha = Math.round(alpha * 255.0F);
+		}
+
+		@Override
+		public VertexConsumer vertex(double x, double y, double z) {
+			this.x = (float) x;
+			this.y = (float) y;
+			this.z = (float) z;
+			return this;
 		}
 
 		@Override
 		public VertexConsumer color(int r, int g, int b, int a) {
-			super.color(r * red / 255, g * green / 255, b * blue / 255, a);
 			return this;
+		}
+
+		@Override
+		public VertexConsumer uv(float u, float v) {
+			return this;
+		}
+
+		@Override
+		public VertexConsumer overlayCoords(int u, int v) {
+			return this;
+		}
+
+		@Override
+		public VertexConsumer uv2(int u, int v) {
+			return this;
+		}
+
+		@Override
+		public VertexConsumer normal(float x, float y, float z) {
+			normalX = x;
+			normalY = y;
+			normalZ = z;
+			return this;
+		}
+
+		@Override
+		public VertexConsumer misc(VertexFormatElement element, int... values) {
+			return this;
+		}
+
+		@Override
+		public void defaultColor(int r, int g, int b, int a) {
+		}
+
+		@Override
+		public void unsetDefaultColor() {
+		}
+
+		@Override
+		public void endVertex() {
+			float[] vertex = quad[quadSize];
+			vertex[0] = x;
+			vertex[1] = y;
+			vertex[2] = z;
+			float[] normal = normals[quadSize++];
+			normal[0] = normalX;
+			normal[1] = normalY;
+			normal[2] = normalZ;
+			if (quadSize != 4) {
+				return;
+			}
+			for (int index = 0; index < 4; index++) {
+				float[] point = quad[index];
+				float[] faceNormal = normals[index];
+				int vertexAlpha = Math.round(alpha * DragonSurfaceRules.rimStrength(faceNormal[2]) * 255.0F);
+				parent.vertex(point[0], point[1], point[2]).color(red, green, blue, vertexAlpha)
+						.uv(0.5F, 0.5F).overlayCoords(OverlayTexture.NO_OVERLAY)
+						.uv2(LightTexture.FULL_BRIGHT)
+						.normal(faceNormal[0], faceNormal[1], faceNormal[2]).endVertex();
+			}
+			quadSize = 0;
 		}
 	}
 
-	private abstract static class SurfaceRenderType extends RenderType {
-		private SurfaceRenderType() {
-			super("summy_threat_dragon_surface", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
-					256, false, false, () -> {}, () -> {});
+	private abstract static class BodyRimType extends RenderType {
+		private BodyRimType() {
+			super("summy_threat_body_rim", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
+					256, false, true, () -> {}, () -> {});
 		}
 
-		private static RenderType create(String atlas) {
-			ResourceLocation texture = ResourceLocation.fromNamespaceAndPath(SummyThreat.MOD_ID,
-					"textures/entity/ancient_dragon_scales/" + atlas + ".png");
-			// 只给共面的鳞片一个深度偏置，保持宿主轮廓，不向深度缓冲写入。
-			return create("summy_threat_dragon_surface_" + atlas, DefaultVertexFormat.NEW_ENTITY,
-					VertexFormat.Mode.QUADS, 256, false, false, CompositeState.builder()
+		private static RenderType create() {
+			return RenderType.create("summy_threat_body_rim", DefaultVertexFormat.NEW_ENTITY,
+					VertexFormat.Mode.QUADS, 256, false, true, CompositeState.builder()
 							.setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_EMISSIVE_SHADER)
-							.setTextureState(new TextureStateShard(texture, false, false))
+							.setTextureState(new TextureStateShard(WHITE, false, false))
 							.setTransparencyState(TRANSLUCENT_TRANSPARENCY)
 							.setDepthTestState(LEQUAL_DEPTH_TEST)
-							.setLayeringState(POLYGON_OFFSET_LAYERING)
+							.setLayeringState(NO_LAYERING)
 							.setCullState(NO_CULL)
 							.setOverlayState(OVERLAY)
 							.setWriteMaskState(COLOR_WRITE)

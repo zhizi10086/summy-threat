@@ -37,6 +37,7 @@ import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -776,9 +777,12 @@ public final class BossCombat {
 
 	static void showShell(LivingEntity owner, String id, String slot, int color, byte phase,
 			float intensity, int flags, int lifetime) {
+		var typeId = ForgeRegistries.ENTITY_TYPES.getKey(owner.getType());
+		var dimensions = BossCombatRules.shellDimensions(typeId == null ? "" : typeId.toString(),
+				owner.getBbWidth(), owner.getBbHeight() + 0.32D);
 		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, id, color, slot, ThreatVisualEntity.AURA, phase,
-				owner.position(), owner.getBbWidth(),
-				1, intensity, flags, new Vec3(0, owner.getBbHeight() + 0.32D, 0), lifetime);
+				owner.position(), (float) dimensions.horizontalRadius(),
+				1, intensity, flags, new Vec3(0, dimensions.verticalOffset(), 0), lifetime);
 	}
 
 	static boolean upgradesEnabled(LivingEntity entity) {

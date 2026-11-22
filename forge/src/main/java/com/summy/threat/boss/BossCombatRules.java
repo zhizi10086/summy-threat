@@ -1,5 +1,6 @@
 package com.summy.threat.boss;
 
+import com.summy.threat.legendary.DragonBossPolicy;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -8,6 +9,19 @@ import java.util.stream.Stream;
 
 final class BossCombatRules {
 	private BossCombatRules() {
+	}
+
+	static ShellDimensions shellDimensions(String entityTypeId, double horizontalRadius, double verticalOffset) {
+		if ("minecraft:ender_dragon".equals(entityTypeId)) {
+			return new ShellDimensions(1.8D, 6.0D);
+		}
+		if (DragonBossPolicy.isKnownIceFireDragon(entityTypeId)) {
+			return new ShellDimensions(horizontalRadius * 1.1D, verticalOffset * 1.1D);
+		}
+		return new ShellDimensions(horizontalRadius, verticalOffset);
+	}
+
+	record ShellDimensions(double horizontalRadius, double verticalOffset) {
 	}
 
 	static boolean inRay(Vec3 point, Vec3 origin, Vec3 end) {

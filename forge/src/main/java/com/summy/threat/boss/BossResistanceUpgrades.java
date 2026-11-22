@@ -775,7 +775,7 @@ public final class BossResistanceUpgrades {
 			case DRAGONHEART -> 0xB76CFF;
 			case CROWN -> 0x7CCB6B;
 			case RESONANCE -> 0x66E3F5;
-			case SCALES -> 0x8FD3FF;
+			case SCALES -> 0xFF72C4;
 			case ADAPTIVE -> 0xC7B27A;
 			case AFTERGLOW -> 0xF2C46D;
 			case WARD -> 0xFFD45C;

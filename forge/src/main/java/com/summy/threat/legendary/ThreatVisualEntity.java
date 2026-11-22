@@ -104,7 +104,7 @@ public final class ThreatVisualEntity extends Entity {
 		if (visual != null) {
 			visual.skillOwner = owner;
 			visual.initialize(category, id, role, color, Long.MAX_VALUE);
-			if (category == BOSS && role == AURA && DRAGON_SCALES.equals(id)) {
+			if (DragonSurfaceRules.tracksSurfaceOwner(category, role, id)) {
 				visual.entityData.set(SURFACE_OWNER, owner.getId());
 			}
 			visual.setPos(origin.x, origin.y, origin.z);

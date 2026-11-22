@@ -60,7 +60,7 @@ public final class EximusShield {
 	private static final String SHIELD_MODIFIER_NAME = "summy_threat:eximus_shield";
 	private static final String VISUAL_ID = "eximus_shield";
 	private static final String VISUAL_SLOT = "shield";
-	private static final int SHIELD_COLOR = 0x57BFFF;
+	private static final int SHIELD_COLOR = 0x8FD3FF;
 
 	private EximusShield() {
 	}
