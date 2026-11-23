@@ -88,6 +88,13 @@ public final class EximusArchetypeEffects {
 	private static final double STORM_TARGET_RANGE = 14.0D;
 	private static final double STORM_STRIKE_RADIUS = 3.0D;
 	private static final int STORM_LOCK_SLOTS = 3;
+	private static final int STORM_TRACK_TICKS = 60;
+	private static final int STORM_FIRST_WAVE = 80;
+	private static final int STORM_WAVE_INTERVAL = 12;
+	private static final int STORM_WAVE_COUNT = 3;
+	private static final int STORM_FLASH_TICKS = 3;
+	private static final int STORM_FINAL_FLASH_TICKS = 6;
+	private static final double STORM_WAVE_DAMAGE = 27.0D;
 	private static final double SHOCK_RANGE = 14.0D;
 	private static final double SHOCK_COLUMN_SPACING = SHOCK_RANGE / 8.0D;
 	private static final double SHOCK_COLUMN_RADIUS = 1.3D;
@@ -199,8 +206,11 @@ public final class EximusArchetypeEffects {
 		if (!(owner.level() instanceof ServerLevel) || event.getOldArchetype().isEmpty()) {
 			return;
 		}
-		// 冰盾已经授予受益者，原型变化只收掉该实体作为施法者的霜环。
-		if (EximusArchetype.FROST.id().equals(event.getOldArchetype())) {
+		if (EximusArchetype.STORM.id().equals(event.getOldArchetype())) {
+			resetStorm(owner, false);
+			SkillVisuals.clear(owner, EximusArchetype.STORM.id());
+		} else if (EximusArchetype.FROST.id().equals(event.getOldArchetype())) {
+			// 冰盾已经授予受益者，原型变化只收掉施法者的霜环。
 			SkillVisuals.finish(owner, EximusArchetype.FROST.id(), "field");
 		} else {
 			SkillVisuals.clear(owner, event.getOldArchetype());
@@ -826,7 +836,7 @@ public final class EximusArchetypeEffects {
 		}
 		if (state.castStart >= 0L) {
 			long elapsed = now - state.castStart;
-			if (elapsed < 60L) {
+			if (elapsed < STORM_TRACK_TICKS) {
 				if (owner.level() instanceof ServerLevel level) {
 					updateStormTracking(owner, state, level);
 					for (int index = 0; index < state.lockSlots.size(); index++) {
@@ -834,7 +844,7 @@ public final class EximusArchetypeEffects {
 						LivingEntity target = !slot.fixed && slot.targetId != null
 								&& level.getEntity(slot.targetId) instanceof LivingEntity living ? living : null;
 						showStorm(owner, "strike_" + index, ThreatVisualEntity.MARKER, ThreatVisualEntity.WARNING,
-								slot.point, (float) STORM_STRIKE_RADIUS, elapsed / 60.0F, 2,
+								slot.point, (float) STORM_STRIKE_RADIUS, elapsed / (float) STORM_TRACK_TICKS, 2,
 								target == null ? -1 : target.getId());
 						if (elapsed % 4L == 0L) {
 							stormTrackingSparks(level, slot.point, target, elapsed / 4L);
@@ -846,23 +856,29 @@ public final class EximusArchetypeEffects {
 			if (state.points.isEmpty()) {
 				state.points = state.lockSlots.stream().map(slot -> slot.point).toList();
 			}
-			for (int index = 0; index < state.points.size(); index++) {
-				Vec3 point = state.points.get(index);
-				if (elapsed < 80L && owner.level() instanceof ServerLevel) {
-					// 最后一秒固定落点，收缩刻度与实际 3 格边界同时绘制。
-					showStormPoint(owner, index, point, ThreatVisualEntity.ACTIVE, (elapsed - 60L) / 20.0F, 2);
-				} else if (!state.struck && elapsed >= 80L) {
-					strikeLightning(owner, point);
-					showStormPoint(owner, index, point, ThreatVisualEntity.IMPACT, 1.0F, 6);
+			int waveAt = STORM_FIRST_WAVE + state.waves * STORM_WAVE_INTERVAL;
+			if (state.waves < STORM_WAVE_COUNT && elapsed >= waveAt) {
+				state.waves++;
+				var points = state.points;
+				int flash = state.waves == STORM_WAVE_COUNT ? STORM_FINAL_FLASH_TICKS : STORM_FLASH_TICKS;
+				for (int index = 0; index < points.size(); index++) {
+					showStormPoint(owner, index, points.get(index), ThreatVisualEntity.IMPACT, 1.0F, flash);
 				}
-			}
-			if (elapsed >= 80L) {
-				state.struck = true;
-			}
-			if (elapsed > 85L) {
+				strikeStormWave(owner, state, points);
+			} else if (state.waves < STORM_WAVE_COUNT) {
+				int warningStart = state.waves == 0 ? STORM_TRACK_TICKS
+						: waveAt - STORM_WAVE_INTERVAL + STORM_FLASH_TICKS;
+				if (elapsed >= warningStart) {
+					float progress = (elapsed - warningStart) / (float) (waveAt - warningStart);
+					for (int index = 0; index < state.points.size(); index++) {
+						showStormPoint(owner, index, state.points.get(index), ThreatVisualEntity.ACTIVE, progress, 2);
+					}
+				}
+			} else if (elapsed >= waveAt - STORM_WAVE_INTERVAL + STORM_FINAL_FLASH_TICKS) {
 				state.castStart = -1L;
-				state.struck = false;
+				state.waves = 0;
 				state.points = List.of();
+				state.lockSlots = List.of();
 			}
 		}
 	}
@@ -940,19 +956,27 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	private static void strikeLightning(LivingEntity owner, Vec3 point) {
+	private static void strikeStormWave(LivingEntity owner, StormState state, List<Vec3> points) {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
-		var bolt = EntityType.LIGHTNING_BOLT.create(level);
-		if (bolt != null) {
-			bolt.moveTo(point.x, point.y, point.z);
-			bolt.setVisualOnly(true);
-			level.addFreshEntity(bolt);
+		// 同一波可覆盖多个落点，但圈重叠时每个活体只承受一次。
+		Set<LivingEntity> hit = new java.util.LinkedHashSet<>();
+		for (Vec3 point : points) {
+			var bolt = EntityType.LIGHTNING_BOLT.create(level);
+			if (bolt != null) {
+				bolt.moveTo(point.x, point.y, point.z);
+				bolt.setVisualOnly(true);
+				level.addFreshEntity(bolt);
+			}
+			hit.addAll(allTargetsAtExcept(owner, point, STORM_STRIKE_RADIUS));
 		}
-		for (LivingEntity target : allTargetsAtExcept(owner, point, STORM_STRIKE_RADIUS)) {
+		for (LivingEntity target : hit) {
+			if (!owner.isAlive() || !ScalingState.enabled() || STORM.get(owner.getUUID()) != state) {
+				break;
+			}
 			hurt(owner, target, owner.damageSources().indirectMagic(owner, owner),
-					skillDamage(owner, target, 50.0D), EximusArchetype.STORM.id());
+					skillDamage(owner, target, STORM_WAVE_DAMAGE), EximusArchetype.STORM.id());
 		}
 	}
 
@@ -1492,7 +1516,7 @@ public final class EximusArchetypeEffects {
 		private List<LockSlot> lockSlots = List.of();
 		private long nextCast;
 		private long castStart = -1L;
-		private boolean struck;
+		private int waves;
 		private List<Vec3> points = List.of();
 	}
 

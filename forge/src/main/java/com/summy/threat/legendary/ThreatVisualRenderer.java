@@ -1168,12 +1168,16 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				if (entity.role() == ThreatVisualEntity.PRIMARY) {
 					drawStormSprint(entity, pose, buffers, partialTick, color, fade);
 				} else if (warning) {
-					drawStormTracking(entity, pose, buffers, partialTick, time, color, fade);
+					drawStormTracking(entity, pose, buffers, partialTick, time, progress, color, fade);
 				} else {
 					drawAuraRim(pose, buffers, radius, 0.047F, time, 0, impact ? 0xFFF4BD : color,
 							fade * (impact ? 0.97F : 0.78F + progress * 0.20F));
 					if (impact) {
 						drawGround(pose, buffers, CRACK, radius * 0.79F, 0.071F, 0xFFF4BD, fade);
+					} else if (phase == ThreatVisualEntity.ACTIVE) {
+						// 外圈标示危险范围，浅金内圈每波重新收缩，标示下次落雷。
+						drawAuraRim(pose, buffers, radius * Mth.lerp(progress, 0.88F, 0.16F),
+								0.065F, time, 0, 0xFFF2AC, fade * 0.90F);
 					}
 				}
 			}
@@ -1275,7 +1279,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	}
 
 	private static void drawStormTracking(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
-			float partialTick, float time, int color, float fade) {
+			float partialTick, float time, float progress, int color, float fade) {
 		Entity target = entity.level().getEntity(entity.skillTargetId());
 		Minecraft client = Minecraft.getInstance();
 		if (target != null && target == client.getCameraEntity() && client.options.getCameraType().isFirstPerson()) {
@@ -1290,9 +1294,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			pose.mulPose(Axis.YP.rotationDegrees(-target.getViewYRot(partialTick)));
 		}
 		var buffer = buffers.getBuffer(RenderType.debugQuads());
-		int count = attached ? 2 : 1;
+		int count = !attached ? 1 : progress >= 0.70F ? 4 : progress >= 0.35F ? 3 : 2;
 		for (int side = 0; side < count; side++) {
-			float clock = time + 2.25F * side;
+			float clock = time + 2.5F * (side % 2) + 1.25F * (side / 2);
 			int pulse = Mth.floor(clock / 5.0F);
 			float age = clock - pulse * 5.0F;
 			if (age >= 2.5F) {
@@ -1300,9 +1304,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			// 每次熄灭后再换形状与起点，避免折线在目标身上持续滑动。
 			long seed = entity.getId() * 151L + pulse * 523L + side * 239L;
-			double sign = side == 0 ? -1.0D : 1.0D;
+			double sign = side % 2 == 0 ? -1.0D : 1.0D;
 			double edge = attached ? target.getBbWidth() * 0.52D : 0.21D;
-			double height = attached ? target.getBbHeight() * (0.30D + 0.47D * ThreatFieldMotes.unit(seed, 1))
+			// 后段新增的电弧从腰腿起闪，给肩胸的电弧留出空间。
+			double height = attached ? target.getBbHeight() * ((side < 2 ? 0.44D : 0.15D)
+					+ 0.31D * ThreatFieldMotes.unit(seed, 1))
 					: 0.13D;
 			Vec3 root = new Vec3(sign * edge, height, (ThreatFieldMotes.unit(seed, 2) - 0.5D) * 0.43D);
 			double rise = (ThreatFieldMotes.unit(seed, 3) - 0.38D) * 0.95D;
@@ -1330,7 +1336,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		Vec3 origin = entity.getPosition(partialTick);
 		Entity runner = entity.level().getEntity(entity.skillTargetId());
 		Vec3 head = runner == null ? null
-				: runner.getPosition(partialTick).add(0.0D, runner.getBbHeight() * 0.27D, 0.0D);
+				: runner.getPosition(partialTick).add(0.0D, runner.getBbHeight() * StormSprintTrail.BODY_HEIGHT, 0.0D);
+		double upperLift = entity.stormTrailUpperLift();
 		var buffer = buffers.getBuffer(RenderType.debugQuads());
 		for (StormSprintTrail.Fragment fragment : trail.fragments()) {
 			float remaining = (fragment.expires() - entity.tickCount - partialTick) / StormSprintTrail.LIFETIME;
@@ -1348,10 +1355,21 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			Vec3 localStart = start.subtract(origin);
 			Vec3 localEnd = end.subtract(origin);
-			double width = 0.009D + 0.018D * alpha;
+			double width = 0.013D + 0.024D * alpha;
 			Vec3 bend = localStart.lerp(localEnd, 0.45D).add(0.0D, width * 2.6D, 0.0D);
 			drawSolidBeam(buffer, pose.last(), localStart, bend, width, color, alpha);
 			drawSolidBeam(buffer, pose.last(), bend, localEnd, width * 0.7D, 0xBFEFFF, alpha);
+			if (fragment.born() >= entity.tickCount - 2) {
+				// 上层碎电取自同一段真实轨迹，随急转和停步一同淡出。
+				Vec3 direction = localEnd.subtract(localStart);
+				Vec3 shift = new Vec3(-direction.z, 0.0D, direction.x).normalize().scale(0.11D)
+						.add(0.0D, upperLift, 0.0D);
+				Vec3 sparkStart = localStart.lerp(localEnd, 0.12D).add(shift);
+				Vec3 sparkBend = localStart.lerp(localEnd, 0.47D).add(shift).add(0.0D, 0.08D, 0.0D);
+				Vec3 sparkEnd = localStart.lerp(localEnd, 0.88D).add(shift);
+				drawSolidBeam(buffer, pose.last(), sparkStart, sparkBend, width * 0.76D, 0xBFEFFF, alpha * 0.89F);
+				drawSolidBeam(buffer, pose.last(), sparkBend, sparkEnd, width * 0.63D, 0xECFAFF, alpha * 0.78F);
+			}
 		}
 	}
 

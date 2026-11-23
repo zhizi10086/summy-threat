@@ -206,7 +206,7 @@ public final class StormRuleDevCheck {
 		Method method = EximusArchetypeEffects.class.getDeclaredMethod(
 				"skillDamage", LivingEntity.class, LivingEntity.class, double.class);
 		method.setAccessible(true);
-		for (double d20 : new double[]{70.0D, 9.0D, 50.0D, 30.0D, 18.0D, 15.0D}) {
+		for (double d20 : new double[]{70.0D, 9.0D, 27.0D, 30.0D, 18.0D, 15.0D}) {
 			float playerDamage = (float) method.invoke(null, owner, player, d20);
 			float normalDamage = (float) method.invoke(null, owner, normal, d20);
 			float wolfDamage = (float) method.invoke(null, owner, wolf, d20);
@@ -228,15 +228,15 @@ public final class StormRuleDevCheck {
 		int originalTl = owner.getPersistentData().getInt(MonsterScaler.TAG_TL);
 		try {
 			owner.getPersistentData().putInt(MonsterScaler.TAG_TL, 12);
-			float tl12 = (float) method.invoke(null, owner, player, 50.0D);
-			double expectedTl12 = 50.0D * ScalingState.rawAttackMultiplier(
+			float tl12 = (float) method.invoke(null, owner, player, 27.0D);
+			double expectedTl12 = 27.0D * ScalingState.rawAttackMultiplier(
 					12) / ScalingState.rawAttackMultiplier(20) * ScalingState.rAtk();
 			check("卓越者 TL12 电涌继承 A(TL)/A(20)",
 					Math.abs(tl12 - expectedTl12) < 0.05D,
 					"amount=%.2f expected=%.2f".formatted(tl12, expectedTl12));
 			owner.getPersistentData().putInt(MonsterScaler.TAG_TL, 0);
-			float tl0 = (float) method.invoke(null, owner, player, 50.0D);
-			double expectedTl0 = 50.0D * ScalingState.rawAttackMultiplier(
+			float tl0 = (float) method.invoke(null, owner, player, 27.0D);
+			double expectedTl0 = 27.0D * ScalingState.rawAttackMultiplier(
 					0) / ScalingState.rawAttackMultiplier(20) * ScalingState.rAtk();
 			check("卓越者 TL0 电涌继承 A(TL)/A(20)",
 					Math.abs(tl0 - expectedTl0) < 0.05D,
@@ -248,14 +248,13 @@ public final class StormRuleDevCheck {
 
 	private static void checkStormResult() {
 		checkDodged("玩家", player);
-		// 电涌可能同时受到随机补位落点的环境余波，血量只做单次落雷区间断言；
-		// 精确 50/500 倍率由 checkFormula 覆盖。
+		// 两个站桩靶留在各自冻结圈内，应各吃三波；重叠圈不重复结算。
 		float normalLoss = 1000.0F - normal.getHealth();
-		check("电涌：普通僵尸受到约 500", normalLoss >= 450.0F && normalLoss <= 550.0F,
+		check("电涌：普通僵尸三波累计 810", Math.abs(normalLoss - 810.0F) < 0.05F,
 				"loss=%.1f".formatted(normalLoss));
 		checkDodged("玩家驯服狼", wolf);
 		float teamLoss = 1000.0F - teamZombie.getHealth();
-		check("电涌：同队僵尸受到约 50", teamLoss >= 45.0F && teamLoss <= 55.0F,
+		check("电涌：同队僵尸三波累计 81", Math.abs(teamLoss - 81.0F) < 0.05F,
 				"loss=%.1f".formatted(teamLoss));
 		checkHealth("施法者自身", owner, 2112.0F);
 		check("电涌：冻结落点独立命中普通僵尸", markerChecked,

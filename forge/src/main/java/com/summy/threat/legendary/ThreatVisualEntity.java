@@ -244,6 +244,11 @@ public final class ThreatVisualEntity extends Entity {
 		return stormTrail;
 	}
 
+	double stormTrailUpperLift() {
+		Entity runner = level().getEntity(skillTargetId());
+		return (runner == null ? 1.8D : runner.getBbHeight()) * StormSprintTrail.UPPER_LIFT;
+	}
+
 	ListTag echoes() {
 		return entityData.get(DETAILS).getList("echoes", Tag.TAG_COMPOUND);
 	}
@@ -303,7 +308,7 @@ public final class ThreatVisualEntity extends Entity {
 		}
 		Entity runner = level().getEntity(skillTargetId());
 		Vec3 sample = runner == null || !runner.isAlive() ? null
-				: runner.position().add(0.0D, runner.getBbHeight() * 0.27D, 0.0D);
+				: runner.position().add(0.0D, runner.getBbHeight() * StormSprintTrail.BODY_HEIGHT, 0.0D);
 		stormTrail.tick(tickCount, sample, phase() == ACTIVE);
 	}
 
@@ -394,8 +399,10 @@ public final class ThreatVisualEntity extends Entity {
 		AABB bounds = new AABB(position(), beam).inflate(horizontal, 1.0D, horizontal)
 				.expandTowards(0.0D, height, 0.0D);
 		if (stormTrail != null) {
+			double lift = stormTrailUpperLift();
 			for (StormSprintTrail.Fragment fragment : stormTrail.fragments()) {
-				bounds = bounds.minmax(new AABB(fragment.start(), fragment.end()).inflate(0.22D));
+				bounds = bounds.minmax(new AABB(fragment.start(), fragment.end()).inflate(0.22D)
+						.expandTowards(0.0D, lift, 0.0D));
 			}
 		}
 		if (LegendaryActionId.DRAGONFALL_EDICT.id().equals(visualId())
