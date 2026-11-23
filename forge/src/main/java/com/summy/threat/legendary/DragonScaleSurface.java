@@ -13,6 +13,8 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.summy.threat.SummyThreat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.model.SlimeModel;
+import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -20,6 +22,7 @@ import net.minecraft.client.renderer.entity.EnderDragonRenderer;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.client.renderer.entity.SlimeRenderer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
@@ -97,7 +100,12 @@ public final class DragonScaleSurface {
 		for (EntityType<?> type : ForgeRegistries.ENTITY_TYPES.getValues()) {
 			EntityRenderer<?> renderer = event.getEntityRenderer(type);
 			if (renderer instanceof LivingEntityRenderer<?, ?> living && LAYER_RENDERERS.add(renderer)) {
-				addLivingLayer(living);
+				if (renderer instanceof SlimeRenderer slime) {
+					// 半透明外壳写入深度，取内核轮廓会被外壳遮住。
+					addLivingLayer(slime, new SlimeModel<>(event.getEntityModels().bakeLayer(ModelLayers.SLIME_OUTER)));
+				} else {
+					addLivingLayer(living, null);
+				}
 			}
 		}
 	}
@@ -215,22 +223,33 @@ public final class DragonScaleSurface {
 	}
 
 	private static <T extends LivingEntity, M extends EntityModel<T>> void addLivingLayer(
-			LivingEntityRenderer<T, M> renderer) {
-		renderer.addLayer(new BodyRimLayer<>(renderer));
+			LivingEntityRenderer<T, M> renderer, EntityModel<T> outerModel) {
+		renderer.addLayer(new BodyRimLayer<>(renderer, outerModel));
 	}
 
 	private static final class BodyRimLayer<T extends LivingEntity, M extends EntityModel<T>>
 			extends RenderLayer<T, M> {
-		private BodyRimLayer(RenderLayerParent<T, M> parent) {
+		private final EntityModel<T> outerModel;
+
+		private BodyRimLayer(RenderLayerParent<T, M> parent, EntityModel<T> outerModel) {
 			super(parent);
+			this.outerModel = outerModel;
 		}
 
 		@Override
 		public void render(PoseStack pose, MultiBufferSource buffers, int light, T owner,
 				float limbSwing, float limbAmount, float partialTick, float age, float yaw, float pitch) {
-			if (PROXIES.containsKey(owner.getId())) {
-				DragonScaleSurface.render(owner, getParentModel(), getTextureLocation(owner), pose, partialTick);
+			if (!PROXIES.containsKey(owner.getId())) {
+				return;
 			}
+			EntityModel<T> model = getParentModel();
+			if (outerModel != null) {
+				model.copyPropertiesTo(outerModel);
+				outerModel.prepareMobModel(owner, limbSwing, limbAmount, partialTick);
+				outerModel.setupAnim(owner, limbSwing, limbAmount, age, yaw, pitch);
+				model = outerModel;
+			}
+			DragonScaleSurface.render(owner, model, getTextureLocation(owner), pose, partialTick);
 		}
 	}
 

@@ -155,7 +155,7 @@ public final class LegendaryResistance {
 		normalizeEffects(entity);
 		byte category = MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS
 				? ThreatVisualEntity.BOSS : ThreatVisualEntity.LEADER;
-		SkillVisuals.show(entity, category, ThreatVisualEntity.BASE_RESISTANCE, 0xF4E6B0,
+		SkillVisuals.show(entity, category, ThreatVisualEntity.BASE_RESISTANCE, 0xFFC247,
 				"base", ThreatVisualEntity.AURA, ThreatVisualEntity.ACTIVE, entity.position(),
 				entity.getBbWidth(), 0.0F, 1.0F, 0,
 				new Vec3(0.0D, entity.getBbHeight(), 0.0D), 12);

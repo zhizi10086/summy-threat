@@ -49,11 +49,11 @@ void main() {
     int goldWidth = (width + 1) / 2;
     bool roseBand = bands.g > 0.0 && (bands.r == 0.0 || nearest > goldWidth * (goldWidth + 1));
     if (roseBand) {
-        fragColor = vec4(vec3(255, 114, 196) / 255.0, bands.g * strength);
+        fragColor = vec4(vec3(255, 66, 179) / 255.0, bands.g * strength);
     } else if (bands.r > 0.0) {
-        fragColor = vec4(vec3(244, 230, 176) / 255.0, bands.r * strength);
+        fragColor = vec4(vec3(255, 194, 71) / 255.0, bands.r * strength);
     } else if (bands.b > 0.0) {
-        fragColor = vec4(vec3(143, 211, 255) / 255.0, bands.b * strength);
+        fragColor = vec4(vec3(33, 213, 243) / 255.0, bands.b * strength);
     } else {
         discard;
     }
