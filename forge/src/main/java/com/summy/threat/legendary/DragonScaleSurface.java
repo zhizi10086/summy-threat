@@ -60,6 +60,7 @@ public final class DragonScaleSurface {
 	private static ShaderInstance maskShader;
 	private static ShaderInstance outlineShader;
 	private static TextureTarget maskTarget;
+	private static boolean deferForVanillaGlow;
 
 	private DragonScaleSurface() {
 	}
@@ -78,6 +79,7 @@ public final class DragonScaleSurface {
 	/** 每帧索引一次已同步的代理，普通生物渲染时只需按 ID 查表。 */
 	public static void beginFrame() {
 		PROXIES.clear();
+		deferForVanillaGlow = false;
 		var level = Minecraft.getInstance().level;
 		if (level == null || maskShader == null || outlineShader == null) {
 			return;
@@ -160,6 +162,7 @@ public final class DragonScaleSurface {
 			}
 		};
 		model.renderToBuffer(pose, mask, 0, OverlayTexture.NO_OVERLAY, 1.0F, 1.0F, 1.0F, 1.0F);
+		deferForVanillaGlow |= Minecraft.getInstance().shouldEntityAppearGlowing(owner);
 	}
 
 	@SubscribeEvent
@@ -175,11 +178,22 @@ public final class DragonScaleSurface {
 				entry.getKey().end(entry.getValue(), RenderSystem.getVertexSorting());
 			}
 			scene.bindWrite(true);
-			composite();
+			if (!deferForVanillaGlow) {
+				composite(false);
+			}
 		} finally {
 			MASK_BUFFERS.clear();
 			scene.bindWrite(true);
 		}
+	}
+
+	public static void compositeAfterVanillaGlow(boolean handDepthReady) {
+		if (!deferForVanillaGlow) {
+			return;
+		}
+		deferForVanillaGlow = false;
+		Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
+		composite(handDepthReady);
 	}
 
 	private static void prepareMask(RenderTarget scene) {
@@ -199,8 +213,13 @@ public final class DragonScaleSurface {
 		maskTarget.bindWrite(true);
 	}
 
-	private static void composite() {
-		RenderSystem.disableDepthTest();
+	private static void composite(boolean handDepthReady) {
+		// 手部绘制前会清空主深度。延后合成时只通过仍处于最远深度的像素。
+		if (handDepthReady) {
+			RenderSystem.enableDepthTest();
+		} else {
+			RenderSystem.disableDepthTest();
+		}
 		RenderSystem.depthMask(false);
 		ShaderInstance previousShader = RenderSystem.getShader();
 		try {
@@ -209,10 +228,10 @@ public final class DragonScaleSurface {
 			outlineShader.setSampler("DepthSampler", maskTarget.getDepthTextureId());
 			BufferBuilder quad = Tesselator.getInstance().getBuilder();
 			quad.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
-			quad.vertex(-1.0D, -1.0D, 0.0D).endVertex();
-			quad.vertex(1.0D, -1.0D, 0.0D).endVertex();
-			quad.vertex(1.0D, 1.0D, 0.0D).endVertex();
-			quad.vertex(-1.0D, 1.0D, 0.0D).endVertex();
+			quad.vertex(-1.0D, -1.0D, 1.0D).endVertex();
+			quad.vertex(1.0D, -1.0D, 1.0D).endVertex();
+			quad.vertex(1.0D, 1.0D, 1.0D).endVertex();
+			quad.vertex(-1.0D, 1.0D, 1.0D).endVertex();
 			BufferUploader.drawWithShader(quad.end());
 		} finally {
 			RenderSystem.setShader(() -> previousShader);

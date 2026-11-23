@@ -17,6 +17,7 @@
   ],
   "client": [
     "EnderDragonRendererMixin",
+    "GameRendererMixin",
     "LevelRendererMixin"
   ],
   "injectors": {
