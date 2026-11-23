@@ -6,6 +6,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import com.summy.threat.SummyThreat;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -1165,9 +1166,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			case "storm" -> {
 				if (entity.role() == ThreatVisualEntity.PRIMARY) {
-					drawLink(pose, buffers, offset, Math.max(radius, 0.16F), color, fade * 0.82F, time);
+					drawStormSprint(entity, pose, buffers, partialTick, color, fade);
 				} else if (warning) {
-					drawStormTracking(pose, buffers, radius, time, color, fade);
+					drawStormTracking(entity, pose, buffers, partialTick, time, color, fade);
 				} else {
 					drawAuraRim(pose, buffers, radius, 0.047F, time, 0, impact ? 0xFFF4BD : color,
 							fade * (impact ? 0.97F : 0.78F + progress * 0.20F));
@@ -1273,21 +1274,85 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 	}
 
-	private static void drawStormTracking(PoseStack pose, MultiBufferSource buffers,
-			float radius, float time, int color, float fade) {
-		var buffer = buffers.getBuffer(RenderType.debugQuads());
-		// 追踪只画两道短折线，锁定后才出现完整的 3 格范围。
+	private static void drawStormTracking(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float time, int color, float fade) {
+		Entity target = entity.level().getEntity(entity.skillTargetId());
+		Minecraft client = Minecraft.getInstance();
+		if (target != null && target == client.getCameraEntity() && client.options.getCameraType().isFirstPerson()) {
+			// 第一人称由视野两侧的原版电火花提示。
+			return;
+		}
+		boolean attached = target != null && target.isAlive();
 		pose.pushPose();
-		pose.mulPose(Axis.YP.rotationDegrees(time * 4.0F));
-		double size = Math.min(0.65D, radius * 0.40D);
-		for (int side = -1; side <= 1; side += 2) {
-			Vec3 start = new Vec3(-size * side, 0.20D, -size * 0.40D * side);
-			Vec3 bend = new Vec3(-size * 0.56D * side, 0.12D, size * 0.05D * side);
-			Vec3 end = new Vec3(-size * 0.20D * side, 0.26D, size * 0.19D * side);
-			drawSolidBeam(buffer, pose.last(), start, bend, 0.026D, color, fade * 0.74F);
-			drawSolidBeam(buffer, pose.last(), bend, end, 0.026D, color, fade * 0.74F);
+		if (attached) {
+			Vec3 shift = target.getPosition(partialTick).subtract(entity.getPosition(partialTick));
+			pose.translate(shift.x, shift.y, shift.z);
+			pose.mulPose(Axis.YP.rotationDegrees(-target.getViewYRot(partialTick)));
+		}
+		var buffer = buffers.getBuffer(RenderType.debugQuads());
+		int count = attached ? 2 : 1;
+		for (int side = 0; side < count; side++) {
+			float clock = time + 2.25F * side;
+			int pulse = Mth.floor(clock / 5.0F);
+			float age = clock - pulse * 5.0F;
+			if (age >= 2.5F) {
+				continue;
+			}
+			// 每次熄灭后再换形状与起点，避免折线在目标身上持续滑动。
+			long seed = entity.getId() * 151L + pulse * 523L + side * 239L;
+			double sign = side == 0 ? -1.0D : 1.0D;
+			double edge = attached ? target.getBbWidth() * 0.52D : 0.21D;
+			double height = attached ? target.getBbHeight() * (0.30D + 0.47D * ThreatFieldMotes.unit(seed, 1))
+					: 0.13D;
+			Vec3 root = new Vec3(sign * edge, height, (ThreatFieldMotes.unit(seed, 2) - 0.5D) * 0.43D);
+			double rise = (ThreatFieldMotes.unit(seed, 3) - 0.38D) * 0.95D;
+			Vec3 bend = root.add(sign * 0.28D, rise * 0.28D + 0.11D, 0.15D);
+			Vec3 elbow = root.add(sign * 0.43D, rise * 0.66D - 0.07D, -0.12D);
+			Vec3 end = root.add(sign * (0.53D + 0.19D * ThreatFieldMotes.unit(seed, 4)), rise, 0.09D);
+			float alpha = fade * Mth.clamp(age * 3.0F, 0.0F, 1.0F) * (1.0F - age * 0.34F);
+			drawSolidBeam(buffer, pose.last(), root, bend, 0.025D, color, alpha);
+			drawSolidBeam(buffer, pose.last(), bend, elbow, 0.020D, 0xECFAFF, alpha);
+			drawSolidBeam(buffer, pose.last(), elbow, end, 0.014D, 0xECFAFF, alpha);
+			if (ThreatFieldMotes.unit(seed, 5) > 0.36D) {
+				Vec3 branch = bend.add(sign * 0.31D, 0.18D - rise, 0.15D);
+				drawSolidBeam(buffer, pose.last(), bend, branch, 0.012D, color, alpha * 0.68F);
+			}
 		}
 		pose.popPose();
+	}
+
+	private static void drawStormSprint(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, int color, float fade) {
+		StormSprintTrail trail = entity.stormTrail();
+		if (trail == null || trail.fragments().isEmpty()) {
+			return;
+		}
+		Vec3 origin = entity.getPosition(partialTick);
+		Entity runner = entity.level().getEntity(entity.skillTargetId());
+		Vec3 head = runner == null ? null
+				: runner.getPosition(partialTick).add(0.0D, runner.getBbHeight() * 0.27D, 0.0D);
+		var buffer = buffers.getBuffer(RenderType.debugQuads());
+		for (StormSprintTrail.Fragment fragment : trail.fragments()) {
+			float remaining = (fragment.expires() - entity.tickCount - partialTick) / StormSprintTrail.LIFETIME;
+			float alpha = fade * Mth.clamp(remaining, 0.0F, 1.0F);
+			Vec3 start = fragment.start();
+			Vec3 end = fragment.end();
+			if (head != null && fragment.born() == entity.tickCount) {
+				// 刚生成的一截只显露到这一帧模型所在的位置。
+				Vec3 step = end.subtract(start);
+				double visible = Mth.clamp(head.subtract(start).dot(step) / step.lengthSqr(), 0.0D, 1.0D);
+				if (visible <= 0.0D) {
+					continue;
+				}
+				end = start.lerp(end, visible);
+			}
+			Vec3 localStart = start.subtract(origin);
+			Vec3 localEnd = end.subtract(origin);
+			double width = 0.009D + 0.018D * alpha;
+			Vec3 bend = localStart.lerp(localEnd, 0.45D).add(0.0D, width * 2.6D, 0.0D);
+			drawSolidBeam(buffer, pose.last(), localStart, bend, width, color, alpha);
+			drawSolidBeam(buffer, pose.last(), bend, localEnd, width * 0.7D, 0xBFEFFF, alpha);
+		}
 	}
 
 	private static void drawSolidBeam(VertexConsumer buffer, PoseStack.Pose matrix, Vec3 start, Vec3 end,

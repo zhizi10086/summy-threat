@@ -780,9 +780,7 @@ public final class EximusArchetypeEffects {
 		}
 
 		boolean sprinting = state.sprint > 0 && !paused;
-		Vec3 sprintTrail = Vec3.ZERO;
 		if (sprinting) {
-			sprintTrail = new Vec3(state.lastX - owner.getX(), 0.0D, state.lastZ - owner.getZ());
 			// 4× 速度下原版节点容差太小：连续 10 tick 卡住/几乎不位移就中止本次冲刺，
 			// 让 AI 在 2 秒休息期重新寻路，避免原地绕圈。
 			boolean stuck = owner instanceof Mob mob && mob.getNavigation().isStuck()
@@ -802,10 +800,9 @@ public final class EximusArchetypeEffects {
 		}
 		applyStormSpeed(owner, sprinting);
 		applyStormWaypoint(owner, state, sprinting);
-		if (sprinting && sprintTrail.horizontalDistanceSqr() > 1.0E-4D) {
-			show(owner, EximusArchetype.STORM, "sprint", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
-					owner.position().add(0.0D, 0.5D, 0.0D), 0.45D, 0.0F, 1.0F,
-					sprintTrail.normalize().scale(2.4D), 2);
+		if (sprinting) {
+			showStorm(owner, "sprint", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
+					owner.position(), 0.0F, 0.0F, 2, owner.getId());
 		} else {
 			SkillVisuals.finish(owner, EximusArchetype.STORM.id(), "sprint");
 		}
@@ -834,10 +831,13 @@ public final class EximusArchetypeEffects {
 					updateStormTracking(owner, state, level);
 					for (int index = 0; index < state.lockSlots.size(); index++) {
 						LockSlot slot = state.lockSlots.get(index);
-						showStormPoint(owner, index, slot.point,
-								ThreatVisualEntity.WARNING, elapsed / 60.0F, 2);
+						LivingEntity target = !slot.fixed && slot.targetId != null
+								&& level.getEntity(slot.targetId) instanceof LivingEntity living ? living : null;
+						showStorm(owner, "strike_" + index, ThreatVisualEntity.MARKER, ThreatVisualEntity.WARNING,
+								slot.point, (float) STORM_STRIKE_RADIUS, elapsed / 60.0F, 2,
+								target == null ? -1 : target.getId());
 						if (elapsed % 4L == 0L) {
-							stormTrackingSparks(level, slot);
+							stormTrackingSparks(level, slot.point, target, elapsed / 4L);
 						}
 					}
 				}
@@ -869,18 +869,30 @@ public final class EximusArchetypeEffects {
 
 	private static void showStormPoint(LivingEntity owner, int index, Vec3 point, byte phase,
 			float progress, int lifetime) {
-		show(owner, EximusArchetype.STORM, "strike_" + index, ThreatVisualEntity.MARKER, phase,
-				point, STORM_STRIKE_RADIUS, progress, 1.0F, Vec3.ZERO, lifetime);
+		showStorm(owner, "strike_" + index, ThreatVisualEntity.MARKER, phase,
+				point, (float) STORM_STRIKE_RADIUS, progress, lifetime, -1);
 	}
 
-	private static void stormTrackingSparks(ServerLevel level, LockSlot slot) {
-		Vec3 point = slot.point.add(0.0D, 0.5D, 0.0D);
-		if (!slot.fixed && level.getEntity(slot.targetId) instanceof LivingEntity target) {
-			// 贴近目标身体，低头或转身也能看到追踪阶段的放电。
-			point = target.position().add(0.0D, target.getBbHeight() * 0.72D, 0.0D);
+	private static void showStorm(LivingEntity owner, String slot, byte role, byte phase,
+			Vec3 origin, float radius, float progress, int lifetime, int targetId) {
+		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.STORM.id(),
+				EximusArchetype.STORM.color(), slot, role, phase, origin, radius, progress, 1.0F,
+				0, Vec3.ZERO, lifetime, targetId);
+	}
+
+	private static void stormTrackingSparks(ServerLevel level, Vec3 ground, LivingEntity target, long pulse) {
+		Vec3 point = ground.add(0.0D, 0.35D, 0.0D);
+		if (target != null) {
+			// 左右交替从视线侧下方出火花，给第一人称留出中间视野。
+			Vec3 view = target.getViewVector(0.0F);
+			Vec3 side = new Vec3(-view.z, 0.0D, view.x).normalize();
+			Vec3 front = new Vec3(view.x, 0.0D, view.z).normalize();
+			double width = Math.max(0.41D, target.getBbWidth() * 0.62D);
+			point = target.position().add(0.0D, target.getEyeHeight() - 0.32D, 0.0D)
+					.add(side.scale((pulse % 2L == 0L ? -1.0D : 1.0D) * width)).add(front.scale(0.32D));
 		}
 		level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, point.y, point.z,
-				4, 0.36D, 0.31D, 0.36D, 0.08D);
+				4, 0.19D, 0.19D, 0.19D, 0.08D);
 	}
 
 	private static void stormStartFx(LivingEntity owner) {

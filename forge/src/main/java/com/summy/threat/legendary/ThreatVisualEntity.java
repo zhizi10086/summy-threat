@@ -227,6 +227,23 @@ public final class ThreatVisualEntity extends Entity {
 		return entityData.get(DETAILS).getIntArray("targets");
 	}
 
+	int skillTargetId() {
+		int[] ids = targetIds();
+		return ids.length == 0 ? -1 : ids[0];
+	}
+
+	void setSkillTarget(int id) {
+		if (skillTargetId() != id) {
+			updateDetails(id == -1 ? new int[0] : new int[]{id}, new ListTag());
+		}
+	}
+
+	private StormSprintTrail stormTrail;
+
+	StormSprintTrail stormTrail() {
+		return stormTrail;
+	}
+
 	ListTag echoes() {
 		return entityData.get(DETAILS).getList("echoes", Tag.TAG_COMPOUND);
 	}
@@ -257,6 +274,9 @@ public final class ThreatVisualEntity extends Entity {
 		super.tick();
 		if (level().isClientSide()) {
 			previousOffset = offset();
+			if (category() == EXIMUS && role() == PRIMARY && "storm".equals(visualId())) {
+				tickStormTrail();
+			}
 		} else if (skillOwner != null && (!skillOwner.isAlive() || skillOwner.level() != level()
 				|| !com.summy.threat.scaling.ScalingState.enabled())) {
 			discard();
@@ -275,6 +295,16 @@ public final class ThreatVisualEntity extends Entity {
 				setPos(auraOwner.getX(), auraOwner.getY(), auraOwner.getZ());
 			}
 		}
+	}
+
+	private void tickStormTrail() {
+		if (stormTrail == null) {
+			stormTrail = new StormSprintTrail();
+		}
+		Entity runner = level().getEntity(skillTargetId());
+		Vec3 sample = runner == null || !runner.isAlive() ? null
+				: runner.position().add(0.0D, runner.getBbHeight() * 0.27D, 0.0D);
+		stormTrail.tick(tickCount, sample, phase() == ACTIVE);
 	}
 
 	@Override
@@ -363,6 +393,11 @@ public final class ThreatVisualEntity extends Entity {
 		}
 		AABB bounds = new AABB(position(), beam).inflate(horizontal, 1.0D, horizontal)
 				.expandTowards(0.0D, height, 0.0D);
+		if (stormTrail != null) {
+			for (StormSprintTrail.Fragment fragment : stormTrail.fragments()) {
+				bounds = bounds.minmax(new AABB(fragment.start(), fragment.end()).inflate(0.22D));
+			}
+		}
 		if (LegendaryActionId.DRAGONFALL_EDICT.id().equals(visualId())
 				|| LegendaryActionId.ECHO_SENTENCE.id().equals(visualId())
 				|| LegendaryActionId.FRIGHTFUL_PRESENCE.id().equals(visualId())) {

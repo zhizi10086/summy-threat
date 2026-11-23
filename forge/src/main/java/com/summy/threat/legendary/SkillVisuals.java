@@ -41,6 +41,13 @@ public final class SkillVisuals {
 	public static void show(LivingEntity owner, byte category, String id, int color, String slot,
 			byte role, byte phase, Vec3 origin, float radius, float progress, float intensity,
 			int flags, Vec3 offset, int lifetime) {
+		show(owner, category, id, color, slot, role, phase, origin, radius, progress, intensity,
+				flags, offset, lifetime, -1);
+	}
+
+	public static void show(LivingEntity owner, byte category, String id, int color, String slot,
+			byte role, byte phase, Vec3 origin, float radius, float progress, float intensity,
+			int flags, Vec3 offset, int lifetime, int targetId) {
 		if (!(owner.level() instanceof ServerLevel level) || !owner.isAlive() || !ScalingState.enabled()) {
 			return;
 		}
@@ -51,12 +58,14 @@ public final class SkillVisuals {
 			visual = ThreatVisualEntity.createSkill(owner, level, category, id, role, color, origin);
 			if (visual != null) {
 				visual.refreshSkill(phase, origin, radius, progress, intensity, flags, offset, lifetime);
+				visual.setSkillTarget(targetId);
 				if (level.addFreshEntity(visual)) {
 					owned.put(key, visual);
 				}
 			}
 		} else {
 			visual.refreshSkill(phase, origin, radius, progress, intensity, flags, offset, lifetime);
+			visual.setSkillTarget(targetId);
 		}
 	}
 
