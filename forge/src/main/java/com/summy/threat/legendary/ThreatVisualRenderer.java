@@ -1355,11 +1355,15 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			Vec3 localStart = start.subtract(origin);
 			Vec3 localEnd = end.subtract(origin);
-			double width = 0.013D + 0.024D * alpha;
+			boolean recent = fragment.born() >= entity.tickCount - 2;
+			// 急转缩短寿命的旧段不再提亮，让当前冲刺方向更容易辨认。
+			boolean vivid = recent && fragment.expires() - fragment.born() == StormSprintTrail.LIFETIME;
+			float trailAlpha = vivid ? Math.min(fade, alpha * 1.28F) : alpha;
+			double width = 1.4D * (0.013D + 0.024D * alpha);
 			Vec3 bend = localStart.lerp(localEnd, 0.45D).add(0.0D, width * 2.6D, 0.0D);
-			drawSolidBeam(buffer, pose.last(), localStart, bend, width, color, alpha);
-			drawSolidBeam(buffer, pose.last(), bend, localEnd, width * 0.7D, 0xBFEFFF, alpha);
-			if (fragment.born() >= entity.tickCount - 2) {
+			drawSolidBeam(buffer, pose.last(), localStart, bend, width, vivid ? 0x268FFF : color, trailAlpha);
+			drawSolidBeam(buffer, pose.last(), bend, localEnd, width * 0.7D, vivid ? 0x86DFFF : 0xBFEFFF, trailAlpha);
+			if (recent) {
 				// 上层碎电取自同一段真实轨迹，随急转和停步一同淡出。
 				Vec3 direction = localEnd.subtract(localStart);
 				Vec3 shift = new Vec3(-direction.z, 0.0D, direction.x).normalize().scale(0.11D)
@@ -1367,8 +1371,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				Vec3 sparkStart = localStart.lerp(localEnd, 0.12D).add(shift);
 				Vec3 sparkBend = localStart.lerp(localEnd, 0.47D).add(shift).add(0.0D, 0.08D, 0.0D);
 				Vec3 sparkEnd = localStart.lerp(localEnd, 0.88D).add(shift);
-				drawSolidBeam(buffer, pose.last(), sparkStart, sparkBend, width * 0.76D, 0xBFEFFF, alpha * 0.89F);
-				drawSolidBeam(buffer, pose.last(), sparkBend, sparkEnd, width * 0.63D, 0xECFAFF, alpha * 0.78F);
+				drawSolidBeam(buffer, pose.last(), sparkStart, sparkBend, width * 0.76D, 0xBFEFFF, trailAlpha * 0.89F);
+				drawSolidBeam(buffer, pose.last(), sparkBend, sparkEnd, width * 0.63D, 0xECFAFF, trailAlpha * 0.78F);
 			}
 		}
 	}

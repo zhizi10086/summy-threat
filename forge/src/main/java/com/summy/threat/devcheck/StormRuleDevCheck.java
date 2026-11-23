@@ -174,10 +174,10 @@ public final class StormRuleDevCheck {
 		zombie.moveTo(x, y, z, 0.0F, 0.0F);
 		zombie.setNoAi(true);
 		zombie.setPersistenceRequired();
-		zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1000.0D);
+		zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(1500.0D);
 		zombie.getAttribute(Attributes.ARMOR).setBaseValue(0.0D);
 		zombie.getAttribute(Attributes.ARMOR_TOUGHNESS).setBaseValue(0.0D);
-		zombie.setHealth(1000.0F);
+		zombie.setHealth(1500.0F);
 		level.addFreshEntity(zombie);
 		return zombie;
 	}
@@ -206,7 +206,7 @@ public final class StormRuleDevCheck {
 		Method method = EximusArchetypeEffects.class.getDeclaredMethod(
 				"skillDamage", LivingEntity.class, LivingEntity.class, double.class);
 		method.setAccessible(true);
-		for (double d20 : new double[]{70.0D, 9.0D, 27.0D, 30.0D, 18.0D, 15.0D}) {
+		for (double d20 : new double[]{70.0D, 9.0D, 40.0D, 30.0D, 18.0D, 15.0D}) {
 			float playerDamage = (float) method.invoke(null, owner, player, d20);
 			float normalDamage = (float) method.invoke(null, owner, normal, d20);
 			float wolfDamage = (float) method.invoke(null, owner, wolf, d20);
@@ -228,15 +228,15 @@ public final class StormRuleDevCheck {
 		int originalTl = owner.getPersistentData().getInt(MonsterScaler.TAG_TL);
 		try {
 			owner.getPersistentData().putInt(MonsterScaler.TAG_TL, 12);
-			float tl12 = (float) method.invoke(null, owner, player, 27.0D);
-			double expectedTl12 = 27.0D * ScalingState.rawAttackMultiplier(
+			float tl12 = (float) method.invoke(null, owner, player, 40.0D);
+			double expectedTl12 = 40.0D * ScalingState.rawAttackMultiplier(
 					12) / ScalingState.rawAttackMultiplier(20) * ScalingState.rAtk();
 			check("卓越者 TL12 电涌继承 A(TL)/A(20)",
 					Math.abs(tl12 - expectedTl12) < 0.05D,
 					"amount=%.2f expected=%.2f".formatted(tl12, expectedTl12));
 			owner.getPersistentData().putInt(MonsterScaler.TAG_TL, 0);
-			float tl0 = (float) method.invoke(null, owner, player, 27.0D);
-			double expectedTl0 = 27.0D * ScalingState.rawAttackMultiplier(
+			float tl0 = (float) method.invoke(null, owner, player, 40.0D);
+			double expectedTl0 = 40.0D * ScalingState.rawAttackMultiplier(
 					0) / ScalingState.rawAttackMultiplier(20) * ScalingState.rAtk();
 			check("卓越者 TL0 电涌继承 A(TL)/A(20)",
 					Math.abs(tl0 - expectedTl0) < 0.05D,
@@ -249,12 +249,12 @@ public final class StormRuleDevCheck {
 	private static void checkStormResult() {
 		checkDodged("玩家", player);
 		// 两个站桩靶留在各自冻结圈内，应各吃三波；重叠圈不重复结算。
-		float normalLoss = 1000.0F - normal.getHealth();
-		check("电涌：普通僵尸三波累计 810", Math.abs(normalLoss - 810.0F) < 0.05F,
+		float normalLoss = normal.getMaxHealth() - normal.getHealth();
+		check("电涌：普通僵尸三波累计 1200", Math.abs(normalLoss - 1200.0F) < 0.05F,
 				"loss=%.1f".formatted(normalLoss));
 		checkDodged("玩家驯服狼", wolf);
-		float teamLoss = 1000.0F - teamZombie.getHealth();
-		check("电涌：同队僵尸三波累计 81", Math.abs(teamLoss - 81.0F) < 0.05F,
+		float teamLoss = teamZombie.getMaxHealth() - teamZombie.getHealth();
+		check("电涌：同队僵尸三波累计 120", Math.abs(teamLoss - 120.0F) < 0.05F,
 				"loss=%.1f".formatted(teamLoss));
 		checkHealth("施法者自身", owner, 2112.0F);
 		check("电涌：冻结落点独立命中普通僵尸", markerChecked,
@@ -346,7 +346,7 @@ public final class StormRuleDevCheck {
 			markerChecked = normal != null && normal.isAlive();
 		}
 		if (elapsed == 84L) {
-			markerChecked &= normal != null && normal.getHealth() < 1000.0F;
+			markerChecked &= normal != null && normal.getHealth() < normal.getMaxHealth();
 		}
 	}
 

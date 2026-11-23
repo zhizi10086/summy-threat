@@ -9,7 +9,7 @@ import java.util.List;
 final class StormSprintTrail {
 	static final int LIFETIME = 5;
 	static final double BODY_HEIGHT = 0.43D;
-	static final double UPPER_LIFT = 0.17D;
+	static final double UPPER_LIFT = 0.26D;
 	private static final int BUDGET = 10;
 	private static final double MIN_STEP_SQR = 0.035D * 0.035D;
 	private static final double MAX_STEP_SQR = 3.0D * 3.0D;

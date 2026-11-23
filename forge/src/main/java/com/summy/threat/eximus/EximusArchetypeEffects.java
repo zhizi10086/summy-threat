@@ -90,11 +90,11 @@ public final class EximusArchetypeEffects {
 	private static final int STORM_LOCK_SLOTS = 3;
 	private static final int STORM_TRACK_TICKS = 60;
 	private static final int STORM_FIRST_WAVE = 80;
-	private static final int STORM_WAVE_INTERVAL = 12;
+	private static final int STORM_WAVE_INTERVAL = 20;
 	private static final int STORM_WAVE_COUNT = 3;
 	private static final int STORM_FLASH_TICKS = 3;
 	private static final int STORM_FINAL_FLASH_TICKS = 6;
-	private static final double STORM_WAVE_DAMAGE = 27.0D;
+	private static final double STORM_WAVE_DAMAGE = 40.0D;
 	private static final double SHOCK_RANGE = 14.0D;
 	private static final double SHOCK_COLUMN_SPACING = SHOCK_RANGE / 8.0D;
 	private static final double SHOCK_COLUMN_RADIUS = 1.3D;
