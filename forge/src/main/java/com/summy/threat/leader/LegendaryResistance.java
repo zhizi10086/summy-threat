@@ -81,7 +81,7 @@ public final class LegendaryResistance {
 	public static void clear(LivingEntity entity) {
 		entity.getPersistentData().remove(TAG_RESISTANCE);
 		entity.getPersistentData().remove(TAG_BETRAYAL_IMMUNE);
-		SkillVisuals.clear(entity, "legendary_resistance");
+		SkillVisuals.clear(entity, ThreatVisualEntity.BASE_RESISTANCE);
 		AttributeInstance resistance = entity.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
 		if (resistance != null) {
 			resistance.removeModifier(KNOCKBACK_ID);
@@ -153,14 +153,12 @@ public final class LegendaryResistance {
 			return;
 		}
 		normalizeEffects(entity);
-		if (MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS) {
-			SkillVisuals.show(entity, ThreatVisualEntity.BOSS, "legendary_resistance", 0xF4E6B0,
-					"base", ThreatVisualEntity.AURA, ThreatVisualEntity.ACTIVE, entity.position(),
-					entity.getBbWidth(), 0.0F, 1.0F, 0,
-					new Vec3(0.0D, entity.getBbHeight(), 0.0D), 12);
-		} else {
-			LeaderVisuals.legendaryResistance(entity);
-		}
+		byte category = MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS
+				? ThreatVisualEntity.BOSS : ThreatVisualEntity.LEADER;
+		SkillVisuals.show(entity, category, ThreatVisualEntity.BASE_RESISTANCE, 0xF4E6B0,
+				"base", ThreatVisualEntity.AURA, ThreatVisualEntity.ACTIVE, entity.position(),
+				entity.getBbWidth(), 0.0F, 1.0F, 0,
+				new Vec3(0.0D, entity.getBbHeight(), 0.0D), 12);
 	}
 
 	@SubscribeEvent

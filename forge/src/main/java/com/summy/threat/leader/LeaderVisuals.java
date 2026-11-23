@@ -43,16 +43,6 @@ public final class LeaderVisuals {
 		};
 	}
 
-	public static void legendaryResistance(LivingEntity entity) {
-		if (!(entity.level() instanceof ServerLevel level)) {
-			return;
-		}
-		bodyOrbit(level, entity, 0xFFE895, 0.9D, 12, entity.tickCount / 10.0D, 1.15F);
-		level.sendParticles(ParticleTypes.END_ROD,
-				entity.getX(), entity.getY() + entity.getBbHeight() * 0.65D, entity.getZ(),
-				2, 0.35D, 0.35D, 0.35D, 0.01D);
-	}
-
 	static void tectonicWarning(LivingEntity owner, Vec3 point, long elapsed) {
 		warning(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, 4.5F, elapsed, 20, Vec3.ZERO);
 	}
@@ -209,20 +199,6 @@ public final class LeaderVisuals {
 	public static void play(ServerLevel level, Vec3 point, SoundEvent sound,
 			float volume, float pitch) {
 		level.playSound(null, point.x, point.y, point.z, sound, SoundSource.HOSTILE, volume, pitch);
-	}
-
-	private static void bodyOrbit(ServerLevel level, LivingEntity entity, int color,
-			double radius, int count, double phase, float scale) {
-		DustParticleOptions dust = dust(color, scale);
-		for (int i = 0; i < count; i++) {
-			double angle = phase + Math.PI * 2.0D * i / count;
-			level.sendParticles(dust,
-					entity.getX() + Math.cos(angle) * radius,
-					entity.getY() + entity.getBbHeight() * 0.5D
-							+ Math.sin(angle * 2.0D) * entity.getBbHeight() * 0.22D,
-					entity.getZ() + Math.sin(angle) * radius,
-					1, 0.02D, 0.02D, 0.02D, 0.0D);
-		}
 	}
 
 	private static DustParticleOptions dust(int color, float scale) {

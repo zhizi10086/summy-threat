@@ -1,35 +1,42 @@
 package com.summy.threat.legendary;
 
-/** 贴体轮廓只跟随明确提供持续防护层的同步代理。 */
+/** 每个轮廓通道单独记录亮度，保持金边和龙鳞受击反馈独立。 */
 final class DragonSurfaceRules {
-	static final int DRAGON_RIM_COLOR = 0xFF72C4;
-	static final int EXIMUS_RIM_COLOR = 0x8FD3FF;
+	enum Layer { RESISTANCE, SCALES, SHIELD }
 
 	private DragonSurfaceRules() {
 	}
 
-	static boolean needsOwnerVisualLookup(boolean supportedDragon, boolean eximus) {
-		return supportedDragon || eximus;
-	}
-
-	static float rimStrength(float facing) {
-		float edge = Math.max(0.0F, Math.min(1.0F, (0.58F - Math.abs(facing)) / 0.58F));
-		return edge * edge;
-	}
-
-	static boolean tracksSurfaceOwner(byte category, byte role, String visualId) {
-		return role == ThreatVisualEntity.AURA
-				&& (category == ThreatVisualEntity.BOSS && ThreatVisualEntity.DRAGON_SCALES.equals(visualId)
-						|| category == ThreatVisualEntity.EXIMUS && "eximus_shield".equals(visualId));
-	}
-
-	static int color(byte category, String visualId, int fallback) {
+	static Layer layer(byte category, byte role, String visualId) {
+		if (role != ThreatVisualEntity.AURA) {
+			return null;
+		}
+		if ((category == ThreatVisualEntity.LEADER || category == ThreatVisualEntity.BOSS)
+				&& ThreatVisualEntity.BASE_RESISTANCE.equals(visualId)) {
+			return Layer.RESISTANCE;
+		}
 		if (category == ThreatVisualEntity.BOSS && ThreatVisualEntity.DRAGON_SCALES.equals(visualId)) {
-			return DRAGON_RIM_COLOR;
+			return Layer.SCALES;
 		}
-		if (category == ThreatVisualEntity.EXIMUS && "eximus_shield".equals(visualId)) {
-			return EXIMUS_RIM_COLOR;
+		return category == ThreatVisualEntity.EXIMUS && "eximus_shield".equals(visualId) ? Layer.SHIELD : null;
+	}
+
+	static final class Layers {
+		private float gold;
+		private float rose;
+		private float cyan;
+
+		void add(Layer layer, byte phase, float opacity) {
+			boolean impact = phase == ThreatVisualEntity.IMPACT;
+			switch (layer) {
+				case RESISTANCE -> gold = Math.max(gold, 0.50F * opacity);
+				case SCALES -> rose = Math.max(rose, (impact ? 1.0F : 0.66F) * opacity);
+				case SHIELD -> cyan = Math.max(cyan, (impact ? 1.0F : 0.72F) * opacity);
+			}
 		}
-		return fallback;
+
+		float gold() { return gold; }
+		float rose() { return rose; }
+		float cyan() { return cyan; }
 	}
 }

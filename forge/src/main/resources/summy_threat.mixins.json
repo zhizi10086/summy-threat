@@ -16,7 +16,8 @@
     "SummonCommandMixin"
   ],
   "client": [
-    "EnderDragonRendererMixin"
+    "EnderDragonRendererMixin",
+    "LevelRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

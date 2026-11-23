@@ -2,49 +2,39 @@ package com.summy.threat.legendary;
 
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 class DragonSurfaceRulesTest {
 	@Test
-	void onlyDragonOrEximusOwnersNeedSurfaceProxyLookup() {
-		assertTrue(DragonSurfaceRules.needsOwnerVisualLookup(true, false));
-		assertTrue(DragonSurfaceRules.needsOwnerVisualLookup(false, true));
-		assertFalse(DragonSurfaceRules.needsOwnerVisualLookup(false, false));
+	void regionalAndBossBaseResistanceBindWithoutCapturingOtherAuras() {
+		assertEquals(DragonSurfaceRules.Layer.RESISTANCE,
+				DragonSurfaceRules.layer(ThreatVisualEntity.LEADER, ThreatVisualEntity.AURA, "legendary_resistance"));
+		assertEquals(DragonSurfaceRules.Layer.RESISTANCE,
+				DragonSurfaceRules.layer(ThreatVisualEntity.BOSS, ThreatVisualEntity.AURA, "legendary_resistance"));
+		assertNull(DragonSurfaceRules.layer(ThreatVisualEntity.BOSS, ThreatVisualEntity.AURA, "spell_eater"));
+		assertNull(DragonSurfaceRules.layer(ThreatVisualEntity.EXIMUS, ThreatVisualEntity.AURA, "magnet"));
 	}
 
 	@Test
-	void rimStrengthOnlyHighlightsGrazingAngles() {
-		assertEquals(1.0F, DragonSurfaceRules.rimStrength(0.0F), 1.0E-6F);
-		assertEquals(0.0F, DragonSurfaceRules.rimStrength(1.0F), 1.0E-6F);
-		assertEquals(0.0F, DragonSurfaceRules.rimStrength(-1.0F), 1.0E-6F);
-		assertTrue(DragonSurfaceRules.rimStrength(0.3F) > DragonSurfaceRules.rimStrength(0.8F));
+	void aScaleImpactRaisesOnlyRoseAndKeepsTheGoldBand() {
+		var layers = new DragonSurfaceRules.Layers();
+		layers.add(DragonSurfaceRules.Layer.RESISTANCE, ThreatVisualEntity.ACTIVE, 1.0F);
+		layers.add(DragonSurfaceRules.Layer.SCALES, ThreatVisualEntity.ACTIVE, 1.0F);
+		float gold = layers.gold();
+		float rose = layers.rose();
+
+		layers.add(DragonSurfaceRules.Layer.SCALES, ThreatVisualEntity.IMPACT, 1.0F);
+		assertEquals(gold, layers.gold());
+		assertTrue(gold > 0.0F && layers.rose() > rose && rose > 0.0F);
+		assertEquals(0.0F, layers.cyan());
 	}
 
 	@Test
-	void dragonScaleAuraUsesHighContrastPinkRim() {
-		assertTrue(DragonSurfaceRules.tracksSurfaceOwner(
-				ThreatVisualEntity.BOSS, ThreatVisualEntity.AURA, "ancient_dragon_scales"));
-		assertEquals(0xFF72C4,
-				DragonSurfaceRules.color(ThreatVisualEntity.BOSS, "ancient_dragon_scales", 0xFF72C4));
-	}
-
-	@Test
-	void eximusShieldAuraUsesLightBlueRim() {
-		assertTrue(DragonSurfaceRules.tracksSurfaceOwner(
-				ThreatVisualEntity.EXIMUS, ThreatVisualEntity.AURA, "eximus_shield"));
-		assertEquals(0x8FD3FF,
-				DragonSurfaceRules.color(ThreatVisualEntity.EXIMUS, "eximus_shield", 0x57BFFF));
-	}
-
-	@Test
-	void unrelatedShellsDoNotBecomeBodyRims() {
-		assertFalse(DragonSurfaceRules.tracksSurfaceOwner(
-				ThreatVisualEntity.BOSS, ThreatVisualEntity.AURA, "spell_eater"));
-		assertFalse(DragonSurfaceRules.tracksSurfaceOwner(
-				ThreatVisualEntity.EXIMUS, ThreatVisualEntity.AURA, "magnet"));
-		assertEquals(0xB76CFF,
-				DragonSurfaceRules.color(ThreatVisualEntity.BOSS, "spell_eater", 0xB76CFF));
+	void eximusCanFadeWithoutAcquiringOtherDefenseBands() {
+		var layers = new DragonSurfaceRules.Layers();
+		layers.add(DragonSurfaceRules.Layer.SHIELD, ThreatVisualEntity.ACTIVE, 0.25F);
+		assertEquals(0.18F, layers.cyan(), 0.00001F);
+		assertEquals(0.0F, layers.gold());
+		assertEquals(0.0F, layers.rose());
 	}
 }

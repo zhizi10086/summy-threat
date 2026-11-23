@@ -22,6 +22,6 @@ abstract class EnderDragonRendererMixin {
 					target = "Lnet/minecraft/client/renderer/entity/EnderDragonRenderer$DragonModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;IIFFFF)V"))
 	private void summyThreat$renderScales(EnderDragon dragon, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int light, CallbackInfo ci) {
-		DragonScaleSurface.renderEnderDragon(dragon, model, pose, buffers, partialTick);
+		DragonScaleSurface.renderEnderDragon(dragon, model, pose, partialTick);
 	}
 }

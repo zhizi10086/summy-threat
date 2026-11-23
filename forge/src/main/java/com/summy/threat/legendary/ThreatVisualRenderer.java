@@ -115,7 +115,13 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 		if (entity.role() == ThreatVisualEntity.AURA) {
 			if (entity.category() == ThreatVisualEntity.LEADER) {
-				drawLeaderAura(entity, pose, buffers, partialTick, color, fade);
+				if (ThreatVisualEntity.BASE_RESISTANCE.equals(entity.visualId())) {
+					if (!DragonScaleSurface.hasModelLayer(entity)) {
+						drawBossShell(entity, pose, buffers, partialTick, color, fade * 0.55F);
+					}
+				} else {
+					drawLeaderAura(entity, pose, buffers, partialTick, color, fade);
+				}
 			} else {
 				drawAura(pose, buffers, entity.radius(), color, fade * 0.65F);
 			}
@@ -270,7 +276,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					}
 				}
 			}
-			case "legendary_resistance" -> drawBossShell(entity, pose, buffers, partialTick, color, fade * 0.55F);
+			case ThreatVisualEntity.BASE_RESISTANCE -> {
+				if (!DragonScaleSurface.hasModelLayer(entity)) {
+					drawBossShell(entity, pose, buffers, partialTick, color, fade * 0.55F);
+				}
+			}
 			default -> { }
 		}
 	}
@@ -330,7 +340,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		drawBossShell(entity, pose, buffers, partialTick, color, fade * strength);
 		float height = entity.interpolatedOffset(partialTick).y();
 		if (id.equals("prismatic_scale") && impact) {
-			drawShellFlash(entity, pose, buffers, SHARD, height, color, fade);
+			drawShellFlash(entity, pose, buffers, SHARD, partialTick, height, color, fade);
 		} else if (id.equals("withering_shroud") && phase != ThreatVisualEntity.WARNING) {
 			drawShellMist(pose, buffers, entity.radius(), height, 3, time, color, fade * 0.29F);
 		}
@@ -378,19 +388,19 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			case "ancient_dragon_scales" -> {
 				if (impact) {
-					drawShellFlash(entity, pose, buffers, SHARD, height, color, fade);
+					drawShellFlash(entity, pose, buffers, SHARD, partialTick, height, color, fade);
 				}
 			}
 			case "phoenix_ember" -> {
 				if (impact) {
-					drawShellFlash(entity, pose, buffers, SHARD, height, color, fade);
+					drawShellFlash(entity, pose, buffers, SHARD, partialTick, height, color, fade);
 				} else if ((entity.flags() & THRESHOLD_CONSUMED) != 0) {
 					strength = 0.13F;
 				}
 			}
 			case "bladebreak_carapace" -> {
 				if (impact) {
-					drawShellFlash(entity, pose, buffers, CRACK, height, color, fade);
+					drawShellFlash(entity, pose, buffers, CRACK, partialTick, height, color, fade);
 					strength = 0.38F;
 				}
 			}
@@ -419,16 +429,20 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	}
 
 	private void drawShellFlash(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
-			ResourceLocation texture, float height, int color, float alpha) {
-		float shellRadius = entity.bossShellRadius(entity.bossShellLayer());
+			ResourceLocation texture, float partialTick, float height, int color, float alpha) {
+		int layer = entity.bossShellLayer();
+		DragonBodyShell body = entity.dragonBodyShell(layer, partialTick);
+		Vec3 origin = entity.getPosition(partialTick);
+		Vec3 center = body == null ? origin.add(0.0D, height * 0.5F, 0.0D) : body.center();
+		float shellRadius = body == null ? entity.bossShellRadius(layer) : body.radius();
 		var offset = entity.offset();
 		Vec3 direction = new Vec3(offset.x(), 0.0D, offset.z());
 		// 断刃甲壳同步受击方向。只同步壳体高度时，碎片贴近镜头可见的一侧。
 		if (direction.lengthSqr() < 1.0E-6D) {
-			direction = entityRenderDispatcher.camera.getPosition().subtract(entity.position().add(0.0D, height * 0.5F, 0.0D));
+			direction = entityRenderDispatcher.camera.getPosition().subtract(center);
 		}
-		Vec3 point = direction.normalize().scale(shellRadius * 0.90F);
-		drawBillboard(pose, buffers, texture, (float) point.x, height * 0.5F + (float) point.y, (float) point.z,
+		Vec3 point = center.subtract(origin).add(direction.normalize().scale(shellRadius * 0.90F));
+		drawBillboard(pose, buffers, texture, (float) point.x, (float) point.y, (float) point.z,
 				Math.min(0.85F, shellRadius * 0.28F), 23.0F, color, alpha);
 	}
 
@@ -452,19 +466,24 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			return;
 		}
 		int layer = entity.bossShellLayer();
-		float radius = entity.bossShellRadius(layer);
-		float centerY = entity.interpolatedOffset(partialTick).y() * 0.5F;
-		Vec3 view = entityRenderDispatcher.camera.getPosition().subtract(entity.position().add(0, centerY, 0)).normalize();
+		DragonBodyShell body = entity.dragonBodyShell(layer, partialTick);
+		Vec3 renderOrigin = entity.getPosition(partialTick);
+		float radius = body == null ? entity.bossShellRadius(layer) : body.radius();
+		float halfHeight = body == null ? radius : body.halfHeight();
+		Vec3 center = body == null ? renderOrigin.add(0, entity.interpolatedOffset(partialTick).y() * 0.5F, 0)
+				: body.center();
+		Vec3 translation = center.subtract(renderOrigin);
+		Vec3 view = entityRenderDispatcher.camera.getPosition().subtract(center).normalize();
 		float time = entity.moteTime(partialTick);
 		pose.pushPose();
-		pose.translate(0, centerY, 0);
+		pose.translate(translation.x, translation.y, translation.z);
 		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHELL));
 		var matrix = pose.last();
 		// 从壳贴图的一个不透明像素取色。正面保持通透，侧廓略亮。
 		for (float[] point : SHELL_VERTICES) {
 			float face = (float) Math.abs(point[0] * view.x + point[1] * view.y + point[2] * view.z);
 			float rim = 1.0F - face;
-			vertex(buffer, matrix, point[0] * radius, point[1] * radius, point[2] * radius,
+			vertex(buffer, matrix, point[0] * radius, point[1] * halfHeight, point[2] * radius,
 					115.5F / 128, 81.5F / 128, color, alpha * (0.010F + 0.052F * rim * rim));
 		}
 		pose.mulPose(Axis.YP.rotationDegrees(ORBIT_HEADING[layer]));
@@ -1078,7 +1097,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 
 	private void drawEximusSkill(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
 			float partialTick, int color, float fade) {
-		if (DragonSurfaceRules.tracksSurfaceOwner(entity.category(), entity.role(), entity.visualId())
+		if (DragonSurfaceRules.layer(entity.category(), entity.role(), entity.visualId()) != null
 				&& DragonScaleSurface.hasModelLayer(entity)) {
 			return;
 		}

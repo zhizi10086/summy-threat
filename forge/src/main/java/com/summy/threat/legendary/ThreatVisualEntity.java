@@ -13,6 +13,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -25,6 +26,7 @@ public final class ThreatVisualEntity extends Entity {
 	public static final byte WARNING = 0, ACTIVE = 1, IMPACT = 2, FADING = 3;
 	public static final int LOCKED = 1;
 	public static final String DRAGON_SCALES = "ancient_dragon_scales";
+	public static final String BASE_RESISTANCE = "legendary_resistance";
 	static final float JADE_BEAM_HEIGHT = 12.0F;
 	private static final int FADE_IN_TICKS = 6;
 	private static final int FADE_OUT_TICKS = 10;
@@ -44,7 +46,7 @@ public final class ThreatVisualEntity extends Entity {
 	// 多目标提示共用主代理。仅同步渲染所需的目标 ID 和冻结落点。
 	private static final EntityDataAccessor<CompoundTag> DETAILS = SynchedEntityData.defineId(
 			ThreatVisualEntity.class, EntityDataSerializers.COMPOUND_TAG);
-	// 只有贴体层按宿主 ID 取状态；其余代理仍使用自己的坐标。
+	// 贴体层与末影龙护壳按宿主 ID 取状态和插值位置。
 	private static final EntityDataAccessor<Integer> SURFACE_OWNER = SynchedEntityData.defineId(
 			ThreatVisualEntity.class, EntityDataSerializers.INT);
 	@javax.annotation.Nullable
@@ -104,7 +106,8 @@ public final class ThreatVisualEntity extends Entity {
 		if (visual != null) {
 			visual.skillOwner = owner;
 			visual.initialize(category, id, role, color, Long.MAX_VALUE);
-			if (DragonSurfaceRules.tracksSurfaceOwner(category, role, id)) {
+			if (DragonSurfaceRules.layer(category, role, id) != null
+					|| owner instanceof EnderDragon && category == BOSS && role == AURA) {
 				visual.entityData.set(SURFACE_OWNER, owner.getId());
 			}
 			visual.setPos(origin.x, origin.y, origin.z);
@@ -263,7 +266,7 @@ public final class ThreatVisualEntity extends Entity {
 			} else {
 				discard();
 			}
-		} else if (skillOwner != null && surfaceOwnerId() == skillOwner.getId()) {
+		} else if (skillOwner != null && DragonSurfaceRules.layer(category(), role(), visualId()) != null) {
 			setPos(skillOwner.getX(), skillOwner.getY(), skillOwner.getZ());
 		} else if (auraOwner != null) {
 			if (!auraOwner.isAlive() || auraOwner.level() != level()) {
@@ -294,11 +297,16 @@ public final class ThreatVisualEntity extends Entity {
 	}
 
 	int bossShellLayer() {
-		if (category() != BOSS || role() != AURA) {
+		if (role() != AURA) {
+			return -1;
+		}
+		if (BASE_RESISTANCE.equals(visualId())) {
+			return 0;
+		}
+		if (category() != BOSS) {
 			return -1;
 		}
 		return switch (visualId()) {
-			case "legendary_resistance" -> 0;
 			case "unyielding_pressure" -> 1;
 			case "reactive_carapace" -> 2;
 			case "spell_eater" -> 3;
@@ -316,6 +324,11 @@ public final class ThreatVisualEntity extends Entity {
 		return (float) Math.hypot(radius() * 0.85F, offset().y() * 0.5F) + 0.30F + 0.22F * layer;
 	}
 
+	DragonBodyShell dragonBodyShell(int layer, float partialTick) {
+		return surfaceOwnerId() >= 0 && level().getEntity(surfaceOwnerId()) instanceof EnderDragon dragon
+				? DragonBodyShell.of(dragon, layer, partialTick) : null;
+	}
+
 	@Override
 	public AABB getBoundingBoxForCulling() {
 		Vector3f offset = offset();
@@ -323,8 +336,9 @@ public final class ThreatVisualEntity extends Entity {
 		float horizontal = Math.max(1.0F, radius());
 		int shellLayer = bossShellLayer();
 		if (shellLayer >= 0) {
-			double extent = bossShellRadius(shellLayer) + 0.25D;
-			Vec3 center = position().add(0.0D, offset.y() * 0.5D, 0.0D);
+			DragonBodyShell body = dragonBodyShell(shellLayer, 1.0F);
+			double extent = body == null ? bossShellRadius(shellLayer) + 0.25D : body.radius() * 1.07D + 0.9D;
+			Vec3 center = body == null ? position().add(0.0D, offset.y() * 0.5D, 0.0D) : body.center();
 			return new AABB(center, center).inflate(extent);
 		}
 		if (role() == PRIMARY && LegendaryActionId.COLLAPSING_HORIZON.id().equals(visualId())) {
