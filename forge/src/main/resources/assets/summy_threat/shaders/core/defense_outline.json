@@ -4,5 +4,5 @@
   "fragment": "summy_threat:defense_outline",
   "attributes": ["Position"],
   "samplers": [{"name":"MaskSampler"}, {"name":"DepthSampler"}],
-  "uniforms": []
+  "uniforms": [{"name":"BandWidth", "type":"int", "count":1, "values":[3]}]
 }
