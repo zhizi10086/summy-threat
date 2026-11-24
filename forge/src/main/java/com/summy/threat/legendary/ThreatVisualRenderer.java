@@ -37,6 +37,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation MAGNET_CLOUD = texture("magnet_cloud_v2");
 	private static final ResourceLocation DIRECTION = texture("direction_strip");
 	private static final ResourceLocation CRACK = texture("crack");
+	private static final ResourceLocation COLLAPSE_MARK_CRACK = texture("ground_crack_a");
+	private static final ResourceLocation TECTONIC_RUPTURE_CRACK = texture("ground_crack_b_v2");
+	private static final ResourceLocation BRANCHED_GROUND_CRACK = texture("ground_crack_c");
 	private static final ResourceLocation SECTOR = texture("sector");
 	private static final ResourceLocation RUNE = texture("rune");
 	private static final ResourceLocation RING = texture("ring");
@@ -185,7 +188,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				float radius = entity.radius();
 				drawAuraRim(pose, buffers, radius, 0.035F, time, 0, color, fade * 0.90F);
 				float markRadius = radius * (warning ? Mth.lerp(entity.progress(), 0.80F, 0.34F) : 0.68F);
-				drawGround(pose, buffers, warning ? RUNE : CRACK, markRadius, 0.050F,
+				drawGround(pose, buffers, warning ? RUNE : COLLAPSE_MARK_CRACK, markRadius, 0.050F,
 						warning ? color : 0xFFDBA2, fade * (warning ? 0.56F : 0.94F));
 			}
 			case "gravity_tether" -> {
@@ -1032,7 +1035,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				if (warning) {
 					drawRing(pose, buffers, radius * Mth.lerp(progress, 0.93F, 0.60F), color, fade * 0.56F);
 				} else {
-					drawGround(pose, buffers, CRACK, radius, 0.051F, color, fade);
+					drawGround(pose, buffers, TECTONIC_RUPTURE_CRACK, radius, 0.051F, color, fade);
 					drawColumn(pose, buffers, 1.20F, 4.3F, color, fade * 0.89F);
 				}
 			}
@@ -1078,7 +1081,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			case "collapse_field" -> {
 				float flash = warning ? progress * 0.25F : Mth.clamp(entity.intensity(), 0.0F, 1.0F);
 				drawAuraRim(pose, buffers, radius, 0.042F, time, 8, color, fade * (0.66F + flash * 0.30F));
-				drawGround(pose, buffers, CRACK, radius * 0.85F, 0.033F, color, fade * (0.23F + flash * 0.49F));
+				drawGround(pose, buffers, BRANCHED_GROUND_CRACK, radius * 0.85F, 0.033F, color,
+						fade * (0.23F + flash * 0.49F));
 				if (!warning) {
 					for (int i = 0; i < 4; i++) {
 						float angle = Mth.TWO_PI * i / 4.0F;
@@ -1173,7 +1177,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					drawAuraRim(pose, buffers, radius, 0.047F, time, 0, impact ? 0xFFF4BD : color,
 							fade * (impact ? 0.97F : 0.78F + progress * 0.20F));
 					if (impact) {
-						drawGround(pose, buffers, CRACK, radius * 0.79F, 0.071F, 0xFFF4BD, fade);
+						drawGround(pose, buffers, BRANCHED_GROUND_CRACK, radius * 0.79F, 0.071F, 0xFFF4BD, fade);
 					} else if (phase == ThreatVisualEntity.ACTIVE) {
 						// 外圈标示危险范围，浅金内圈每波重新收缩，标示下次落雷。
 						drawAuraRim(pose, buffers, radius * Mth.lerp(progress, 0.88F, 0.16F),
