@@ -1211,9 +1211,12 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		var matrix = pose.last();
 		for (float[] point : FLAME_SHELL_VERTICES) {
 			float rim = 1.0F - (float) Math.abs(point[0] * view.x + point[1] * view.y + point[2] * view.z);
+			// 让火舌之间也有连续的火墙。增亮只覆盖赤道附近，两极沿用原来的渐隐。
+			float height = point[1];
+			float wall = flameLatitudeFade(Math.min(Math.abs(height) / 0.58F, 1.0F));
+			float alpha = 0.62F * wall + flameLatitudeFade(height) * (0.035F + 0.17F * rim * rim);
 			vertex(buffer, matrix, point[0] * radius, point[1] * radius, point[2] * radius,
-					115.5F / 128, 81.5F / 128, color,
-					fade * flameLatitudeFade(point[1]) * (0.035F + 0.17F * rim * rim));
+					115.5F / 128, 81.5F / 128, color, fade * alpha);
 		}
 		// 每簇沿赤道错相生灭：主火舌上卷，背面的暗流只覆盖较低的纬度。
 		for (int group = 0; group < 8; group++) {
