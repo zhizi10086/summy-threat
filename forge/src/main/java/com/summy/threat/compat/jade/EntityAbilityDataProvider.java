@@ -1,7 +1,10 @@
 package com.summy.threat.compat.jade;
 
+import com.summy.threat.boss.BossCombat;
 import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.leader.LeaderAbilityState;
+import com.summy.threat.leader.LegendaryResistance;
+import com.summy.threat.legendary.LegendaryActionRuntime;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
@@ -9,7 +12,7 @@ import net.minecraft.world.entity.Mob;
 import snownee.jade.api.EntityAccessor;
 import snownee.jade.api.IServerDataProvider;
 
-/** 服务端数据：只对"被本模组数值化过"的怪写 TL / 类别 /（未来的）能力名。 */
+/** 服务端只同步当前实体的提示字段，不改变已抽取的能力或冷却。 */
 public enum EntityAbilityDataProvider implements IServerDataProvider<EntityAccessor> {
 	INSTANCE;
 
@@ -17,6 +20,9 @@ public enum EntityAbilityDataProvider implements IServerDataProvider<EntityAcces
 	public static final String KEY_KIND = "kind";
 	public static final String KEY_ABILITIES = "abilities";
 	public static final String KEY_LEADER_ABILITIES = "leader_abilities";
+	public static final String KEY_BOSS_ABILITIES = "boss_abilities";
+	public static final String KEY_LEGENDARY_ACTION = "legendary_action";
+	public static final String KEY_LEGENDARY_RESISTANCE = "legendary_resistance";
 	public static final String KEY_ARCHETYPE = "archetype";
 	public static final String KEY_SHIELD = "eximus_shield";
 	public static final String KEY_SHIELD_MAX = "eximus_shield_max";
@@ -40,7 +46,6 @@ public enum EntityAbilityDataProvider implements IServerDataProvider<EntityAcces
 			data.putDouble(KEY_SHIELD, EximusShield.current(mob));
 			data.putDouble(KEY_SHIELD_MAX, EximusShield.max(mob));
 		}
-		// 能力系统落地后会把能力名写进该标签；现在没有时就不显示能力行
 		String abilities = persistent.getString(MonsterScaler.TAG_ABILITIES);
 		if (!abilities.isEmpty()) {
 			data.putString(KEY_ABILITIES, abilities);
@@ -48,6 +53,18 @@ public enum EntityAbilityDataProvider implements IServerDataProvider<EntityAcces
 		String leaderAbilities = LeaderAbilityState.csv(mob);
 		if (!leaderAbilities.isEmpty()) {
 			data.putString(KEY_LEADER_ABILITIES, leaderAbilities);
+		}
+		var bossAbilities = BossCombat.selectedAbilityIds(mob);
+		if (!bossAbilities.isEmpty()) {
+			data.putString(KEY_BOSS_ABILITIES, String.join(",", bossAbilities));
+		}
+		var action = LegendaryActionRuntime.selectedActionForDisplay(mob);
+		if (action != null) {
+			data.putString(KEY_LEGENDARY_ACTION, action.id());
+		}
+		// 区域首领也可能有基础层；是否显示以实际抗性规则为准。
+		if (LegendaryResistance.isProtected(mob)) {
+			data.putString(KEY_LEGENDARY_RESISTANCE, BossCombat.selectedResistanceUpgradeId(mob));
 		}
 	}
 

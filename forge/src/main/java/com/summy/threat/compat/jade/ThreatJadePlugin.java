@@ -14,7 +14,7 @@ import snownee.jade.api.WailaPlugin;
 public class ThreatJadePlugin implements IWailaPlugin {
 	@Override
 	public void register(IWailaCommonRegistration registration) {
-		// 服务端：把 TL / 类别 /（未来的）能力名写进 Jade 的 serverData
+		// 服务端：把 TL、类别、能力和传奇抗性写入 Jade 的提示数据。
 		registration.registerEntityDataProvider(EntityAbilityDataProvider.INSTANCE, Mob.class);
 	}
 

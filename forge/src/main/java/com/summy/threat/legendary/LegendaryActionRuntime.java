@@ -158,6 +158,16 @@ public final class LegendaryActionRuntime {
 				&& MonsterScaler.kindOf(owner) == MonsterScaler.Kind.BOSS;
 	}
 
+	/** 只读当前可用的传奇动作，不抽取、不检查或更改冷却。 */
+	public static LegendaryActionId selectedActionForDisplay(LivingEntity owner) {
+		if (!eligibleBoss(owner)) {
+			return null;
+		}
+		LegendaryActionId selected = LegendaryActionState.selection(owner);
+		return selected != null && LegendaryActionPool.eligible(LegendaryBossProfileResolver.resolve(owner))
+				.contains(selected) ? selected : null;
+	}
+
 	static boolean validPlayer(LivingEntity owner, LivingEntity target) {
 		return owner != null && target instanceof ServerPlayer player && player.isAlive()
 				&& player.level() == owner.level() && !player.isCreative() && !player.isSpectator();

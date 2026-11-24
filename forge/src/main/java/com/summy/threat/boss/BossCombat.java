@@ -95,6 +95,25 @@ public final class BossCombat {
 		return entity.getPersistentData().contains(ABILITIES) || entity.getPersistentData().contains(RESISTANCE);
 	}
 
+	/** 只读当前有效选择，供面向玩家的信息展示使用。 */
+	public static List<String> selectedAbilityIds(LivingEntity owner) {
+		if (!Config.SPEC.isLoaded() || !boss(owner) || !abilitiesEnabled()) {
+			return List.of();
+		}
+		var selected = BossAbilityId.decode(owner.getPersistentData().getString(ABILITIES));
+		return selected != null && !selected.isEmpty() && supportsAbilities(owner, selected)
+				? selected.stream().map(ability -> ability.id).toList() : List.of();
+	}
+
+	/** 返回当前的额外抗性；空串表示没有升级，基础层另行检查。 */
+	public static String selectedResistanceUpgradeId(LivingEntity owner) {
+		if (!Config.SPEC.isLoaded() || !boss(owner) || !upgradesEnabled(owner)) {
+			return "";
+		}
+		String id = owner.getPersistentData().getString(RESISTANCE);
+		return !BASE.equals(id) && supportsResistance(owner, id) ? id : "";
+	}
+
 	static boolean boss(LivingEntity entity) {
 		return entity.level() instanceof ServerLevel && entity.isAlive()
 				&& !(entity instanceof EnderDragon dragon && dragon.getPhaseManager().getCurrentPhase().getPhase() == EnderDragonPhase.DYING)
