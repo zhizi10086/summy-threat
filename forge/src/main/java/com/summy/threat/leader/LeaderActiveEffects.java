@@ -63,7 +63,7 @@ public final class LeaderActiveEffects {
 	private record TectonicCast(long triggerTick, LivingEntity target, Vec3 point) {
 	}
 
-	private record ArmorCast(long triggerTick, LivingEntity target, Vec3 point) {
+	private record ArmorCast(long triggerTick, LivingEntity target) {
 	}
 
 	private record RayCast(long triggerTick, LivingEntity target, Vec3 origin, Vec3 direction) {
@@ -350,7 +350,7 @@ public final class LeaderActiveEffects {
 			long elapsed = now - (cast.triggerTick() - 16L);
 			if (now < cast.triggerTick() && cast.target().isAlive()
 					&& cast.target().level() == owner.level()) {
-				LeaderVisuals.armorWarning(owner, cast.point(), elapsed);
+				LeaderVisuals.armorWarning(owner, cast.target(), elapsed);
 			}
 			if (now >= cast.triggerTick()) {
 				LivingEntity target = cast.target();
@@ -385,9 +385,9 @@ public final class LeaderActiveEffects {
 				|| owner.distanceTo(target) > 5.0D) {
 			return;
 		}
-		ARMOR.put(owner.getUUID(), new ArmorCast(now + 16L, target, target.position()));
+		ARMOR.put(owner.getUUID(), new ArmorCast(now + 16L, target));
 		READY.put(cooldownKey(owner, LeaderAbilityId.ARMOR_BREAKER), now + 140L);
-		LeaderVisuals.armorWarning(owner, target.position(), 0L);
+		LeaderVisuals.armorWarning(owner, target, 0L);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, target.position(), SoundEvents.ANVIL_HIT, 0.75F, 0.65F);
 		}

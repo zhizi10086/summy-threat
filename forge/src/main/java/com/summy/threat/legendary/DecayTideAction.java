@@ -15,6 +15,7 @@ import java.util.UUID;
 
 /** 凋亡潮汐：四道低矮扩散波，可以跳跃规避。 */
 final class DecayTideAction implements LegendaryActionHandler {
+	static final double ABOVE = 0.8D;
 	private static final LegendaryWavePattern PATTERN = LegendaryWavePattern.DECAY;
 
 	@Override
@@ -69,7 +70,7 @@ final class DecayTideAction implements LegendaryActionHandler {
 				double radius = PATTERN.radiusAt(PATTERN.waveAge(age, wave.index));
 				double inner = Math.max(0.0D, radius - PATTERN.width);
 				for (LivingEntity target : LegendaryActionCombat.cylinderTargets(
-					context, center, LegendaryWavePattern.MAX_RADIUS, 18.0D, 0.8D)) {
+					context, center, LegendaryWavePattern.MAX_RADIUS, 18.0D, ABOVE)) {
 					if (wave.hit.contains(target.getUUID())
 							|| !LegendaryActionCombat.hasWavePath(level, center, target)) {
 						continue;

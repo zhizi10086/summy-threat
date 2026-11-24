@@ -41,6 +41,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation COLLAPSE_MARK_CRACK = texture("ground_crack_a");
 	private static final ResourceLocation TECTONIC_RUPTURE_CRACK = texture("ground_crack_b_v2");
 	private static final ResourceLocation BRANCHED_GROUND_CRACK = texture("ground_crack_c");
+	private static final ResourceLocation ARMOR_BREAKER_CHIP = texture("armor_breaker_chip");
 	private static final ResourceLocation SECTOR = texture("sector");
 	private static final ResourceLocation WING_GALE_STREAK = texture("wing_gale_streak");
 	private static final ResourceLocation WARD_PLATE = texture("ward_plate");
@@ -807,6 +808,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			int edgeColor = dragon || index != newest ? color
 					: FastColor.ARGB32.lerp(0.56F * blend, color, 0xC8ED94);
 			drawWaveBand(buffer, matrix, start, span, inner, radius, dragon, color, edgeColor, alpha * fade);
+			if (!dragon) {
+				float front = index == newest ? 0.56F + 0.34F * blend : Math.max(0.40F, 0.8F * alpha);
+				int tint = FastColor.ARGB32.lerp(index == newest ? 0.68F : 0.43F, color, 0xC8ED94);
+				drawDecayFront(buffer, matrix, start, span, radius, tint, front * fade);
+			}
 		}
 		// 先提交所有波带顶点，再切换贴图绘制光点。
 		for (int index = 0; index <= newest; index++) {
@@ -848,6 +854,33 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			vertex(buffer, pose, bx * inner, 0.04F, bz * inner, u1, insideV, color, alpha);
 			vertex(buffer, pose, bx * outer, frontHeight, bz * outer, u1, 0.95F, edgeColor, alpha);
 			vertex(buffer, pose, ax * outer, frontHeight, az * outer, u0, 0.95F, edgeColor, alpha);
+		}
+	}
+
+	private static void drawDecayFront(VertexConsumer buffer, PoseStack.Pose pose,
+			double start, double span, float radius, int color, float alpha) {
+		// 从地面波带的外缘起弧；半径越大，保留的纬度越低。
+		float root = 0.08F;
+		double limit = Math.asin(Math.min(Math.sin(Math.toRadians(30.0D)), (DecayTideAction.ABOVE - root) / radius));
+		int segments = Math.max(1, (int) Math.ceil(span * radius / 9.0D)) * 8;
+		int bands = 3;
+		for (int row = 0; row < bands; row++) {
+			float t0 = row / (float) bands, t1 = (row + 1) / (float) bands;
+			float r0 = (float) Math.cos(t0 * limit) * radius, r1 = (float) Math.cos(t1 * limit) * radius;
+			float y0 = root + (float) Math.sin(t0 * limit) * radius;
+			float y1 = root + (float) Math.sin(t1 * limit) * radius;
+			float v0 = Mth.lerp(t0, 0.95F, 0.40F), v1 = Mth.lerp(t1, 0.95F, 0.40F);
+			float a0 = alpha * flameLatitudeFade(t0), a1 = alpha * flameLatitudeFade(t1);
+			for (int segment = 0; segment < segments; segment++) {
+				double a = start + span * segment / segments, b = start + span * (segment + 1) / segments;
+				float ax = (float) Math.cos(a), az = (float) Math.sin(a);
+				float bx = (float) Math.cos(b), bz = (float) Math.sin(b);
+				float u0 = (segment % 8) / 8.0F, u1 = u0 + 0.125F;
+				vertex(buffer, pose, ax * r0, y0, az * r0, u0, v0, color, a0);
+				vertex(buffer, pose, bx * r0, y0, bz * r0, u1, v0, color, a0);
+				vertex(buffer, pose, bx * r1, y1, bz * r1, u1, v1, color, a1);
+				vertex(buffer, pose, ax * r1, y1, az * r1, u0, v1, color, a1);
+			}
 		}
 	}
 
@@ -1199,13 +1232,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					drawColumn(pose, buffers, 1.20F, 4.3F, color, fade * 0.89F);
 				}
 			}
-			case "armor_breaker" -> {
-				drawGround(pose, buffers, CRACK, radius, 0.035F, color, fade * 0.88F);
-				drawAuraRim(pose, buffers, radius, 0.046F, time, 4, color, fade * 0.90F);
-				if (!warning) {
-					drawBodyCrack(pose, buffers, 1.9F, 1.05F, 0xFFF3DA, fade * 0.90F);
-				}
-			}
+			case "armor_breaker" -> drawArmorBreaker(entity, pose, buffers, partialTick, progress, fade, warning);
 			case "hunt_ray" -> drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time);
 			case "gravity_pulse" -> {
 				if (entity.role() == ThreatVisualEntity.BEAM) {
@@ -1256,6 +1283,35 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				}
 			}
 			default -> { }
+		}
+	}
+
+	private void drawArmorBreaker(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float progress, float fade, boolean warning) {
+		if (warning) {
+			Entity target = entity.level().getEntity(entity.skillTargetId());
+			var client = Minecraft.getInstance();
+			if (target == null || !target.isAlive()
+					|| target == client.getCameraEntity() && client.options.getCameraType().isFirstPerson()) {
+				return;
+			}
+			// 使用目标的客户端插值位置，避免代理位置更新比生物模型慢一拍。
+			Vec3 shift = target.getPosition(partialTick).subtract(entity.getPosition(partialTick));
+			drawBillboard(pose, buffers, ArmorBreakerOverlay.LOCK,
+					(float) shift.x, (float) shift.y + target.getBbHeight() + 0.38F, (float) shift.z,
+					Mth.lerp(progress, 0.58F, 0.43F), 0.0F, ArmorBreakerOverlay.COPPER, fade);
+			return;
+		}
+		float age = entity.phaseTime(partialTick) + entity.fadeElapsed(partialTick);
+		float travel = Mth.clamp(age / 12.0F, 0.0F, 1.0F);
+		float spread = Mth.lerp(travel * (2.0F - travel), 0.29F, 1.28F) * entity.radius();
+		for (int index = 0; index < 5; index++) {
+			float angle = index * 2.39996F + entity.getId() * 0.19F;
+			float y = (index - 2) * 0.12F + 1.45F * travel * (1.0F - travel) - 0.39F * travel * travel;
+			drawBillboard(pose, buffers, ARMOR_BREAKER_CHIP, Mth.cos(angle) * spread, y,
+					Mth.sin(angle) * spread, 0.25F + 0.032F * (index % 3),
+					index * 73.0F + age * (index % 2 == 0 ? 7.0F : -7.0F),
+					index % 2 == 0 ? 0xD6E4F1 : 0xA7B8CF, fade * (1.0F - travel * travel));
 		}
 	}
 
@@ -1326,6 +1382,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					drawPoisonPlume(entity, pose, buffers, partialTick, radius, offset.y(), time, color, fade);
 				} else {
 					drawEximusCloud(entity.visualId(), pose, buffers, radius, time, color, fade, impact);
+					if ("magnet".equals(entity.visualId())) {
+						drawMagnetMotes(entity, pose, buffers, partialTick, radius, time, color, fade);
+					}
 				}
 			}
 			case "storm" -> {
@@ -1541,6 +1600,30 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				pose.popPose();
 			}
 			default -> { }
+		}
+	}
+
+	private void drawMagnetMotes(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float radius, float time, int color, float fade) {
+		// 三团平分现有光点预算。淡出时只让已经出现的碎屑跑完轨迹。
+		int count = ThreatFieldMotes.BUDGET / 3;
+		float fadeElapsed = entity.fadeElapsed(partialTick);
+		long seed = entity.getId();
+		int tint = FastColor.ARGB32.lerp(0.58F, color, 0xF1DEFF);
+		for (int index = 0; index < count; index++) {
+			float cycle = (time + (float) ThreatFieldMotes.unit(seed, index) * 20.0F) / 20.0F;
+			int turn = Mth.floor(cycle);
+			float life = cycle - turn + fadeElapsed / 20.0F;
+			if (life >= 1.0F) {
+				continue;
+			}
+			int slot = index + turn * count;
+			float angle = (float) ThreatFieldMotes.unit(seed, slot) * Mth.TWO_PI - life * 0.62F;
+			float distance = radius * Mth.lerp(life, 0.88F, 0.14F);
+			float height = 0.13F + 0.28F * Mth.sin(Mth.PI * life);
+			float alpha = fade * 0.83F * Math.min(1.0F, Math.min(life * 7.0F, (1.0F - life) * 4.0F));
+			drawBillboard(pose, buffers, SHARD, Mth.cos(angle) * distance, height, Mth.sin(angle) * distance,
+					0.105F + 0.035F * (index % 3), 45.0F + index * 53.0F, tint, alpha);
 		}
 	}
 

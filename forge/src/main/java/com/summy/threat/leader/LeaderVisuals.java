@@ -57,20 +57,18 @@ public final class LeaderVisuals {
 		}
 	}
 
-	static void armorWarning(LivingEntity owner, Vec3 point, long elapsed) {
-		warning(owner, LeaderAbilityId.ARMOR_BREAKER, point, 1.2F, elapsed, 16, Vec3.ZERO);
+	static void armorWarning(LivingEntity owner, LivingEntity target, long elapsed) {
+		var id = LeaderAbilityId.ARMOR_BREAKER;
+		SkillVisuals.show(owner, ThreatVisualEntity.LEADER, id.id(), id.color(), "main",
+				ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING, target.position(), 1.2F,
+				progress(elapsed, 16), target.getBbHeight(), 0, Vec3.ZERO, 3, target.getId());
 	}
 
 	static void armorImpact(LivingEntity owner, LivingEntity target) {
-		Vec3 point = target.position();
-		impact(owner, LeaderAbilityId.ARMOR_BREAKER, point, 1.2F, 0, Vec3.ZERO);
-		if (owner.level() instanceof ServerLevel level) {
-			level.sendParticles(ParticleTypes.CRIT,
-					point.x, point.y + target.getBbHeight() * 0.55D, point.z,
-					16, 0.9D, 0.55D, 0.9D, 0.08D);
-			level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.DEEPSLATE.defaultBlockState()),
-					point.x, point.y + 0.15D, point.z, 12, 0.9D, 0.25D, 0.9D, 0.04D);
-		}
+		// 碎甲从命中瞬间的躯干位置飞出，之后不跟着目标移动。
+		Vec3 point = target.position().add(0.0D, target.getBbHeight() * 0.55D, 0.0D);
+		impact(owner, LeaderAbilityId.ARMOR_BREAKER, point,
+				Math.max(0.60F, Math.min(1.4F, target.getBbWidth())), 0, Vec3.ZERO);
 	}
 
 	static void rayCharge(LivingEntity owner, Vec3 origin, Vec3 end, long elapsed) {

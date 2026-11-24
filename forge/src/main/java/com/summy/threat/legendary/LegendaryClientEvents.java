@@ -22,6 +22,9 @@ public final class LegendaryClientEvents {
 	public static void registerOverlays(RegisterGuiOverlaysEvent event) {
 		event.registerAbove(VanillaGuiOverlay.VIGNETTE.id(), "frightful_presence",
 				FrightfulPresenceOverlay.OVERLAY);
+		// 高生命值玩家的多排红心可能延伸到屏幕中央。
+		event.registerAbove(VanillaGuiOverlay.PLAYER_HEALTH.id(), "armor_breaker_lock",
+				ArmorBreakerOverlay.OVERLAY);
 	}
 
 	@SubscribeEvent
