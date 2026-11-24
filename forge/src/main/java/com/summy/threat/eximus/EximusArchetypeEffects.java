@@ -96,7 +96,8 @@ public final class EximusArchetypeEffects {
 	private static final int STORM_FINAL_FLASH_TICKS = 6;
 	private static final double STORM_WAVE_DAMAGE = 40.0D;
 	private static final double SHOCK_RANGE = 14.0D;
-	private static final double SHOCK_COLUMN_SPACING = SHOCK_RANGE / 8.0D;
+	private static final int SHOCK_COLUMN_COUNT = 8;
+	private static final double SHOCK_COLUMN_SPACING = SHOCK_RANGE / SHOCK_COLUMN_COUNT;
 	private static final double SHOCK_COLUMN_RADIUS = 1.3D;
 	private static final double CLOUD_RELEASE_RADIUS = 12.0D;
 	private static final double CLOUD_EFFECT_RADIUS = 3.0D;
@@ -213,6 +214,10 @@ public final class EximusArchetypeEffects {
 			// 冰盾已经授予受益者，原型变化只收掉施法者的霜环。
 			SkillVisuals.finish(owner, EximusArchetype.FROST.id(), "field");
 		} else {
+			if (EximusArchetype.SHOCK.id().equals(event.getOldArchetype()) && SHOCK.remove(owner.getUUID()) != null
+					|| EximusArchetype.FLAME.id().equals(event.getOldArchetype()) && FLAME.remove(owner.getUUID()) != null) {
+				root(owner, false);
+			}
 			SkillVisuals.clear(owner, event.getOldArchetype());
 		}
 	}
@@ -1047,7 +1052,8 @@ public final class EximusArchetypeEffects {
 		if (state == null) {
 			if (currentTargetInRange(owner, SHOCK_RANGE)
 					&& now >= SHOCK_READY.getOrDefault(owner.getUUID(), 0L)) {
-				state = new ShockState(now, aimDirection(owner));
+				// 起手锁定世界位置。预警、竖向爆发和命中都沿同一条路径。
+				state = new ShockState(now, owner.position(), aimDirection(owner));
 				SHOCK.put(owner.getUUID(), state);
 				SHOCK_READY.put(owner.getUUID(), now + 160L);
 				showShockPath(owner, state, 0.0F);
@@ -1067,15 +1073,14 @@ public final class EximusArchetypeEffects {
 		if (elapsed == 20L) {
 			SkillVisuals.finish(owner, EximusArchetype.SHOCK.id(), "path");
 		}
-		for (int i = 0; i < 8; i++) {
+		for (int i = 0; i < SHOCK_COLUMN_COUNT; i++) {
 			long columnStart = 20L + i * 4L;
-			if (elapsed < columnStart || elapsed > columnStart + 20L) {
+			if (elapsed > columnStart + 20L) {
 				continue;
 			}
-			double distance = SHOCK_COLUMN_SPACING * (i + 1);
-			Vec3 point = owner.position().add(state.direction.scale(distance));
+			Vec3 point = state.origin.add(state.direction.scale(SHOCK_COLUMN_SPACING * (i + 1)));
 			if (elapsed < columnStart + 8L) {
-				showShockColumn(owner, i, point, ThreatVisualEntity.WARNING, (elapsed - columnStart) / 8.0F);
+				showShockColumn(owner, i, point, ThreatVisualEntity.WARNING, Math.max(0L, elapsed - columnStart) / 8.0F);
 				continue;
 			}
 			if (owner.level() instanceof ServerLevel level && state.burst.add(i)) {
@@ -1089,7 +1094,7 @@ public final class EximusArchetypeEffects {
 				}
 				hurt(owner, target, owner.damageSources().mobAttack(owner),
 						skillDamage(owner, target, 30.0D), EximusArchetype.SHOCK.id());
-				Vec3 away = target.position().subtract(owner.position());
+				Vec3 away = target.position().subtract(state.origin);
 				if (away.lengthSqr() > 1.0E-4D) {
 					Vec3 dir = away.normalize();
 					ThreatMovementContext.run(target,
@@ -1099,15 +1104,16 @@ public final class EximusArchetypeEffects {
 				}
 			}
 		}
-		if (elapsed > 20L + 8L * 4L + 20L) {
+		if (elapsed > 20L + SHOCK_COLUMN_COUNT * 4L + 20L) {
 			SHOCK.remove(owner.getUUID());
 			root(owner, false);
 		}
 	}
 
 	private static void showShockPath(LivingEntity owner, ShockState state, float progress) {
-		show(owner, EximusArchetype.SHOCK, "path", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING,
-				owner.position(), SHOCK_COLUMN_RADIUS, progress, 1.0F, state.direction.scale(SHOCK_RANGE), 2);
+		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.SHOCK.id(), EximusArchetype.SHOCK.color(),
+				"path", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING, state.origin, (float) SHOCK_COLUMN_RADIUS,
+				progress, 1.0F, SHOCK_COLUMN_COUNT, state.direction.scale(SHOCK_RANGE), 2);
 	}
 
 	private static void showShockColumn(LivingEntity owner, int index, Vec3 point, byte phase, float progress) {
@@ -1340,7 +1346,8 @@ public final class EximusArchetypeEffects {
 		guardian.invulnerableTime = 0;
 		guardian.hurt(guardian.damageSources().generic(), original * 0.9F);
 		if (original > 0.0F) {
-			showLink(guardian, EximusArchetype.GUARDIAN, "transfer", chest(victim), chest(guardian), 7);
+			// 同一目标再次分伤时刷新自己的连线，同刻分伤的几个目标互不覆盖。
+			showLink(guardian, EximusArchetype.GUARDIAN, "transfer_" + victim.getUUID(), chest(victim), chest(guardian), 7);
 		}
 	}
 
@@ -1534,12 +1541,14 @@ public final class EximusArchetypeEffects {
 
 	private static final class ShockState {
 		private final long start;
+		private final Vec3 origin;
 		private final Vec3 direction;
 		private final Set<String> hit = new HashSet<>();
 		private final Set<Integer> burst = new HashSet<>();
 
-		private ShockState(long start, Vec3 direction) {
+		private ShockState(long start, Vec3 origin, Vec3 direction) {
 			this.start = start;
+			this.origin = origin;
 			this.direction = direction;
 		}
 	}

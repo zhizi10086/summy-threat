@@ -376,6 +376,10 @@ public final class ThreatVisualEntity extends Entity {
 			Vec3 center = body == null ? position().add(0.0D, offset.y() * 0.5D, 0.0D) : body.center();
 			return new AABB(center, center).inflate(extent);
 		}
+		if (category() == EXIMUS && role() == PRIMARY && "flame".equals(visualId())) {
+			// 球壳与地圈同心，上下半球都必须参与裁剪。
+			return new AABB(position(), position()).inflate(radius() + 0.25D);
+		}
 		if (role() == PRIMARY && LegendaryActionId.COLLAPSING_HORIZON.id().equals(visualId())) {
 			// 同步半径是安全圈，裁剪仍须覆盖固定外圈。
 			horizontal = (float) CollapsingHorizonAction.OUTER_RADIUS;

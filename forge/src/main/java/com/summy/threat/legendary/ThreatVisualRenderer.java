@@ -1135,6 +1135,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				if (warning) {
 					drawGround(pose, buffers, RUNE, radius * 1.40F, 0.045F, color, fade * (0.45F + progress * 0.50F));
 				} else if (radius > 0.05F) {
+					drawFlameShell(entity, pose, buffers, partialTick, radius, time, color, fade);
 					drawAuraRim(pose, buffers, radius, 0.06F, time, 6, color, fade);
 					drawAuraRim(pose, buffers, Math.max(0.06F, radius - 0.38F), 0.04F, time, 0,
 							0xFFA747, fade * 0.50F);
@@ -1183,19 +1184,117 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			case "shock" -> {
 				if (entity.role() == ThreatVisualEntity.PRIMARY) {
-					drawDirection(pose, buffers, offset, radius, color, fade * 0.86F);
-				} else {
-					drawAuraRim(pose, buffers, radius, 0.041F, time, 0, color, fade * 0.82F);
-					if (warning) {
-						drawRing(pose, buffers, radius * Mth.lerp(progress, 0.88F, 0.38F), color, fade * 0.62F);
-					} else {
-						drawColumn(pose, buffers, radius * 0.73F, Math.max(1.0F, offset.y()), color, fade * 0.87F);
+					int count = entity.flags();
+					for (int index = 1; index <= count; index++) {
+						float distance = index / (float) count;
+						float signal = Mth.clamp((progress - distance * 0.69F) * 3.3F, 0.0F, 1.0F);
+						pose.pushPose();
+						pose.translate(offset.x() * distance, offset.y() * distance, offset.z() * distance);
+						drawShockWarning(pose, buffers, radius, signal * 0.60F, time, color, fade, 0.023F);
+						pose.popPose();
 					}
+				} else if (warning) {
+					drawShockWarning(pose, buffers, radius, progress, time, color, fade, 0.033F);
+				} else {
+					float age = progress * 12.0F + partialTick;
+					drawShockBurst(pose, buffers, radius, offset.y(), age, time, color, fade);
 				}
 			}
 			case "guardian" -> drawAuraRim(pose, buffers, radius, 0.036F, time, 8, color, fade * 0.67F);
 			default -> { }
 		}
+	}
+
+	private void drawFlameShell(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float radius, float time, int color, float fade) {
+		Vec3 view = entityRenderDispatcher.camera.getPosition().subtract(entity.getPosition(partialTick)).normalize();
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHELL));
+		var matrix = pose.last();
+		for (float[] point : SHELL_VERTICES) {
+			float rim = 1.0F - (float) Math.abs(point[0] * view.x + point[1] * view.y + point[2] * view.z);
+			float height = 1.0F - 0.46F * Math.max(0.0F, point[1]);
+			vertex(buffer, matrix, point[0] * radius, point[1] * radius, point[2] * radius,
+					115.5F / 128, 81.5F / 128, color, fade * height * (0.027F + 0.14F * rim * rim));
+		}
+		// 稀疏火舌沿球面伸长，尖端快速变淡，留出可透视的上半球。
+		for (int tongue = 0; tongue < 20; tongue++) {
+			float cycle = time * 0.075F + tongue * 0.38197F;
+			float life = cycle - Mth.floor(cycle);
+			float angle = Mth.TWO_PI * tongue / 20.0F + 0.10F * Mth.sin(tongue * 1.93F);
+			float base = -0.23F + 0.59F * Mth.sin(tongue * 2.21F);
+			float lift = (0.32F + 0.22F * Mth.cos(tongue * 3.41F)) * (0.55F + 0.45F * life);
+			float brightness = fade * Math.min(life * 4.0F, (1.0F - life) * 2.4F)
+					* (base > 0.0F ? 0.52F : 0.75F);
+			for (int part = 0; part < 3; part++) {
+				float a = part / 3.0F;
+				float b = (part + 1) / 3.0F;
+				float az0 = angle + 0.16F * a * Mth.sin(tongue + life * 3.0F + a * 4.0F);
+				float az1 = angle + 0.16F * b * Mth.sin(tongue + life * 3.0F + b * 4.0F);
+				float w0 = 0.062F * (1.0F - a);
+				float w1 = 0.062F * (1.0F - b);
+				float lat0 = base + lift * a;
+				float lat1 = base + lift * b;
+				flameVertex(buffer, matrix, radius, lat0, az0 - w0, 0xFF6531, brightness * (1.0F - a));
+				flameVertex(buffer, matrix, radius, lat1, az1 - w1, 0xFF984A, brightness * (1.0F - b));
+				flameVertex(buffer, matrix, radius, lat1, az1 + w1, 0xFFD893, brightness * (1.0F - b));
+				flameVertex(buffer, matrix, radius, lat0, az0 + w0, 0xFFD893, brightness * (1.0F - a));
+			}
+		}
+	}
+
+	private static void flameVertex(VertexConsumer buffer, PoseStack.Pose matrix, float radius, float latitude,
+			float azimuth, int color, float alpha) {
+		float width = radius * Mth.cos(latitude);
+		vertex(buffer, matrix, width * Mth.cos(azimuth), radius * Mth.sin(latitude), width * Mth.sin(azimuth),
+				115.5F / 128, 81.5F / 128, color, alpha);
+	}
+
+	private static void drawShockWarning(PoseStack pose, MultiBufferSource buffers, float radius, float progress,
+			float time, int color, float fade, float y) {
+		// 路径中的裂纹保持分段，当前即将爆发的落点才出现亮边和浅色裂芯。
+		int bright = progress > 0.58F ? 0xFFE5AA : color;
+		drawGround(pose, buffers, CRACK, radius * 0.95F, y, bright, fade * (0.37F + 0.58F * progress));
+		if (progress > 0.45F) {
+			drawAuraRim(pose, buffers, radius, y + 0.013F, time, 0, bright, fade * (progress - 0.45F) * 1.65F);
+		}
+	}
+
+	private static void drawShockBurst(PoseStack pose, MultiBufferSource buffers, float radius, float height,
+			float age, float time, int color, float fade) {
+		float flash = Mth.clamp(1.0F - age / 6.0F, 0.0F, 1.0F);
+		drawAuraRim(pose, buffers, radius, 0.055F, time, 0, color, fade * (0.66F + flash * 0.29F));
+		drawGround(pose, buffers, CRACK, radius * 0.97F, 0.043F, flash > 0.20F ? 0xFFF1C5 : color,
+				fade * (0.32F + flash * 0.66F));
+		if (flash <= 0.0F) {
+			return;
+		}
+		float expansion = 1.0F - flash;
+		drawAuraRim(pose, buffers, radius * Mth.lerp(expansion, 0.42F, 1.0F), 0.095F,
+				time, 0, 0xFFF3CB, fade * flash);
+		// 不同高度的扇面从裂口向外掀起；尖端透明，地面爆闪为主。
+		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHELL));
+		var matrix = pose.last();
+		for (int ray = 0; ray < 9; ray++) {
+			float angle = ray * Mth.TWO_PI / 9.0F + 0.15F * (ray % 3);
+			float x = Mth.cos(angle);
+			float z = Mth.sin(angle);
+			float base = radius * (0.20F + 0.18F * expansion);
+			float edge = radius * (0.40F + 0.51F * expansion);
+			float top = height * (0.42F + 0.25F * (ray % 4) / 3.0F + 0.25F * expansion);
+			float width = radius * (0.16F + 0.045F * (ray % 3));
+			float alpha = fade * flash;
+			shockVertex(buffer, matrix, x * base + z * width, 0.07F, z * base - x * width, 0xFFE3AB, 0.80F * alpha);
+			shockVertex(buffer, matrix, x * base - z * width, 0.07F, z * base + x * width, color, 0.66F * alpha);
+			shockVertex(buffer, matrix, x * edge - z * width * 0.24F, top * 0.54F,
+					z * edge + x * width * 0.24F, 0xFFC27C, 0.50F * alpha);
+			shockVertex(buffer, matrix, x * edge + z * width * 0.10F, top,
+					z * edge - x * width * 0.10F, 0xFFE0B2, 0.008F * alpha);
+		}
+	}
+
+	private static void shockVertex(VertexConsumer buffer, PoseStack.Pose matrix, float x, float y, float z,
+			int color, float alpha) {
+		vertex(buffer, matrix, x, y, z, 115.5F / 128, 81.5F / 128, color, alpha);
 	}
 
 	private void drawPoisonPlume(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
