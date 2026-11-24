@@ -4,6 +4,7 @@ import com.summy.threat.Config;
 import com.summy.threat.combat.MagicResistance;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.leader.LeaderTargeting;
+import com.summy.threat.legendary.BossDefenseVisualState;
 import com.summy.threat.legendary.DragonBossPolicy;
 import com.summy.threat.legendary.LegendaryActionCombat;
 import com.summy.threat.legendary.LegendaryBossProfileResolver;
@@ -306,7 +307,7 @@ public final class BossResistanceUpgrades {
 					BossResistanceSlows.apply(owner, attacker, bladebreak.slow().get(), deadline);
 					Vec3 direction = attacker.position().subtract(owner.position()).multiply(1, 0, 1).normalize();
 					visual(owner, id, "hit", ThreatVisualEntity.AURA, ThreatVisualEntity.IMPACT, owner.position(),
-							owner.getBbWidth(), 1, 1, REDUCING,
+							owner.getBbWidth(), (now % 1024L) / 1024.0F, 1, REDUCING,
 							new Vec3(direction.x, owner.getBbHeight() + 0.32D, direction.z), 8);
 					showBladeMarker(owner, attacker);
 				}
@@ -681,7 +682,7 @@ public final class BossResistanceUpgrades {
 			saveCharges(owner, id, state, charges);
 		}
 		shell(owner, id, "charges", ThreatVisualEntity.ACTIVE, intensity(charges.count(), config.maximum().get()),
-				levels(charges.count()) | (active ? ACTIVE | REDUCING : 0), 2);
+				BossDefenseVisualState.encodeCharges(charges.count(), active), 2);
 	}
 
 	private static void spendWard(LivingEntity owner, DamageSource source, CompoundTag state, long now) {
@@ -694,7 +695,8 @@ public final class BossResistanceUpgrades {
 			state.putLong("last_periodic", now);
 		}
 		saveCharges(owner, WARD, state, next);
-		shell(owner, WARD, "hit", ThreatVisualEntity.IMPACT, 1, levels(next.count()), 8);
+		shell(owner, WARD, "hit", ThreatVisualEntity.IMPACT, 1,
+				BossDefenseVisualState.encodeCharges(next.count(), false), 8);
 	}
 
 	private static void saveCharges(LivingEntity owner, String id, CompoundTag state, BossCombatRules.Charges charges) {
@@ -718,8 +720,8 @@ public final class BossResistanceUpgrades {
 		state.putLong(READY_AT, now + renewal.lock().get());
 		saveCharges(owner, RENEWAL, state, next);
 		owner.heal(healthPercent(owner, renewal.heal().get()));
-		ring(owner, RENEWAL, "pulse", ThreatVisualEntity.IMPACT, Math.max(2.4F, owner.getBbWidth()), 1, 14);
-		shell(owner, RENEWAL, "hit", ThreatVisualEntity.IMPACT, 1, levels(next.count()) | ACTIVE | REDUCING, 8);
+		shell(owner, RENEWAL, "hit", ThreatVisualEntity.IMPACT, 1,
+				BossDefenseVisualState.encodeCharges(next.count(), true), 12);
 	}
 
 	private static void putSlow(CompoundTag state, LivingEntity target, long deadline) {

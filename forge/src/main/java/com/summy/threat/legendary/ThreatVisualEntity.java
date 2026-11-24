@@ -55,6 +55,7 @@ public final class ThreatVisualEntity extends Entity {
 	private LivingEntity skillOwner;
 	private long expiresAt;
 	private int clientFadeStart;
+	private int clientPhaseStart;
 	private byte clientLastPhase = WARNING;
 	private Vector3f previousOffset = new Vector3f();
 
@@ -175,11 +176,21 @@ public final class ThreatVisualEntity extends Entity {
 				clientFadeStart = tickCount;
 			} else {
 				clientLastPhase = phase();
+				clientPhaseStart = tickCount;
 			}
+		} else if (level().isClientSide() && phase() == IMPACT
+				&& (key == PROGRESS && "bladebreak_carapace".equals(visualId())
+				|| key == FLAGS && "warding_charges".equals(visualId()))) {
+			// 重复触发可复用同一个短闪代理；其相位不一定改变。
+			clientPhaseStart = tickCount;
 		}
 	}
 
 	byte drawnPhase() { return phase() == FADING ? clientLastPhase : phase(); }
+
+	float phaseTime(float partialTick) {
+		return Math.max(0.0F, moteTime(partialTick) - clientPhaseStart);
+	}
 
 	float opacity(float partialTick) {
 		float age = tickCount + partialTick;

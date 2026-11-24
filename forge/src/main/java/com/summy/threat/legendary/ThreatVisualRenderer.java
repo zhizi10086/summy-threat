@@ -7,6 +7,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.math.Axis;
 import com.summy.threat.SummyThreat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
@@ -41,6 +42,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation TECTONIC_RUPTURE_CRACK = texture("ground_crack_b_v2");
 	private static final ResourceLocation BRANCHED_GROUND_CRACK = texture("ground_crack_c");
 	private static final ResourceLocation SECTOR = texture("sector");
+	private static final ResourceLocation WING_GALE_STREAK = texture("wing_gale_streak");
+	private static final ResourceLocation WARD_PLATE = texture("ward_plate");
 	private static final ResourceLocation RUNE = texture("rune");
 	private static final ResourceLocation RING = texture("ring");
 	private static final ResourceLocation SHELL = texture("shell");
@@ -209,8 +212,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 							warning ? color : 0xFFF0AD, fade * (warning ? 0.65F : 0.9F));
 				}
 			}
-			case "wing_gale" -> drawWingGale(pose, buffers, entity.radius(), offset, color,
-					fade * (warning ? Mth.lerp(entity.progress(), 0.32F, 0.61F) : 0.94F));
+			case "wing_gale" -> drawWingGale(pose, buffers, entity.radius(), offset, color, fade, warning,
+					entity.progress(), entity.phaseTime(partialTick));
 			case "skull_barrage" -> {
 				float radius = entity.radius();
 				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.82F);
@@ -291,39 +294,56 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	}
 
 	private static void drawWingGale(PoseStack pose, MultiBufferSource buffers, float radius,
-			org.joml.Vector3f direction, int color, float alpha) {
+			org.joml.Vector3f direction, int color, float fade, boolean warning, float progress, float age) {
 		if (direction.x() == 0.0F && direction.z() == 0.0F) {
 			return;
 		}
 		float heading = (float) Math.atan2(direction.z(), direction.x());
 		float halfAngle = Mth.PI / 3.0F;
-		float textureRadius = SECTOR_OUTER_DIAMETER_UV * 0.5F;
-		var fill = buffers.getBuffer(RenderType.entityTranslucentEmissive(SECTOR));
 		var matrix = pose.last();
-		int segments = 24;
-		// 九十度的原扇形纹样映射到服务端冻结的一百二十度扇区。
+		int segments = 30;
+		var outline = buffers.getBuffer(RenderType.debugQuads());
+		float stroke = fade * (warning ? Mth.lerp(progress, 0.42F, 0.92F) : 0.90F - 0.32F * Math.min(age / 8.0F, 1.0F));
+		int edgeColor = FastColor.ARGB32.lerp(warning ? 0.40F : 0.67F, color, WHITE);
+		float flash = warning ? 0.0F : fade * 0.30F * Math.max(0.0F, 1.0F - age / 3.0F);
+		// 同一刻闪完整扇区，向外扫的是余波。外弧和侧边固定不动。
 		for (int index = 0; index < segments; index++) {
-			float t0 = 2.0F * index / segments - 1.0F;
-			float t1 = 2.0F * (index + 1) / segments - 1.0F;
-			float angle0 = heading + t0 * halfAngle;
-			float angle1 = heading + t1 * halfAngle;
-			float texture0 = t0 * Mth.PI / 4.0F;
-			float texture1 = t1 * Mth.PI / 4.0F;
-			vertex(fill, matrix, 0.0F, 0.047F, 0.0F, 0.5F, 0.5F, color, alpha);
-			vertex(fill, matrix, Mth.cos(angle1) * radius, 0.047F, Mth.sin(angle1) * radius,
-					0.5F + Mth.cos(texture1) * textureRadius, 0.5F + Mth.sin(texture1) * textureRadius, color, alpha);
-			vertex(fill, matrix, Mth.cos(angle0) * radius, 0.047F, Mth.sin(angle0) * radius,
-					0.5F + Mth.cos(texture0) * textureRadius, 0.5F + Mth.sin(texture0) * textureRadius, color, alpha);
-			vertex(fill, matrix, 0.0F, 0.047F, 0.0F, 0.5F, 0.5F, color, alpha);
+			float angle0 = heading + (2.0F * index / segments - 1.0F) * halfAngle;
+			float angle1 = heading + (2.0F * (index + 1) / segments - 1.0F) * halfAngle;
+			Vec3 outer0 = wingPoint(angle0, radius, 0.059D);
+			Vec3 outer1 = wingPoint(angle1, radius, 0.059D);
+			float inner = Math.max(0.0F, radius - 0.095F);
+			solidFace(outline, matrix, wingPoint(angle0, inner, 0.059D),
+					wingPoint(angle1, inner, 0.059D), outer1, outer0, edgeColor, stroke);
+			if (flash > 0.0F) {
+				Vec3 origin = new Vec3(0.0D, 0.044D, 0.0D);
+				solidFace(outline, matrix, origin, wingPoint(angle1, radius, origin.y),
+						wingPoint(angle0, radius, origin.y), origin, edgeColor, flash);
+			}
 		}
-		int edgeColor = FastColor.ARGB32.lerp(0.48F, color, WHITE);
-		var edge = buffers.getBuffer(RenderType.debugQuads());
 		for (int side = -1; side <= 1; side += 2) {
 			float angle = heading + side * halfAngle;
 			Vec3 start = new Vec3(0.0D, 0.056D, 0.0D);
-			Vec3 end = new Vec3(Mth.cos(angle) * radius, start.y, Mth.sin(angle) * radius);
-			drawSolidBeam(edge, matrix, start, end, 0.028D, edgeColor, alpha);
+			drawSolidBeam(outline, matrix, start, wingPoint(angle, radius, start.y), 0.045D, edgeColor, stroke);
 		}
+		if (!warning) {
+			var streak = buffers.getBuffer(RenderType.entityTranslucentEmissive(WING_GALE_STREAK));
+			float sweep = Mth.clamp(age / 8.0F, 0.0F, 1.0F);
+			for (int index = -2; index <= 2; index++) {
+				float angle = heading + index * 0.41F;
+				float stagger = Math.abs(index) * 0.075F + (index > 0 ? 0.04F : 0.0F);
+				float start = radius * (0.10F + stagger + sweep * 0.48F);
+				float end = radius * Math.min(0.985F, 0.48F + stagger + sweep * 0.62F);
+				float width = Math.min(0.66F, start * 0.18F);
+				Vec3 across = wingPoint(angle + Mth.HALF_PI, width, 0.0D);
+				drawStrip(streak, matrix, wingPoint(angle, start, 0.075D), wingPoint(angle, end, 0.075D),
+						across, 1.0F, 0.0F, edgeColor, fade * (0.91F - 0.42F * sweep));
+			}
+		}
+	}
+
+	private static Vec3 wingPoint(float angle, float distance, double height) {
+		return new Vec3(Mth.cos(angle) * distance, height, Mth.sin(angle) * distance);
 	}
 
 	private void drawBossNativeShell(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
@@ -375,11 +395,25 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 		if (entity.role() == ThreatVisualEntity.MARKER) {
 			float radius = entity.radius();
-			drawGround(pose, buffers, RUNE, radius, 0.045F, color, fade * 0.85F);
 			if (id.equals("bladebreak_carapace")) {
-				drawAuraRim(pose, buffers, radius, 0.052F, time, 0, color, fade * 0.89F);
+				drawBladeSlowMarker(pose, buffers, radius, fade);
+			} else {
+				drawGround(pose, buffers, RUNE, radius, 0.045F, color, fade * 0.85F);
 			}
 			return;
+		}
+		switch (id) {
+			case "warding_charges", "renewal_charges" -> {
+				drawDefenseStock(entity, pose, buffers, partialTick, fade, id.equals("warding_charges"), impact);
+				return;
+			}
+			case "bladebreak_carapace" -> {
+				if (impact) {
+					drawBladeFragments(entity, pose, buffers, partialTick, height, fade);
+				}
+				return;
+			}
+			default -> { }
 		}
 		// 充能、适应和云纹都由服务端同步，客户端只把层数绘成几何或亮度。
 		int charge = (entity.flags() >> RESISTANCE_CHARGE_SHIFT) & RESISTANCE_CHARGE_MASK;
@@ -403,17 +437,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					strength = 0.13F;
 				}
 			}
-			case "bladebreak_carapace" -> {
-				if (impact) {
-					drawShellFlash(entity, pose, buffers, CRACK, partialTick, height, color, fade);
-					strength = 0.38F;
-				}
-			}
 			default -> { }
 		}
 		int sockets = switch (id) {
-			case "warding_charges" -> Math.max(3, charge);
-			case "renewal_charges" -> Math.max(2, charge);
 			case "adaptive_hide" -> 2;
 			default -> 0;
 		};
@@ -431,6 +457,140 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			drawAuraRim(pose, buffers, radius, 0.056F, time, 0, color,
 					fade * Mth.lerp(Mth.clamp(entity.intensity(), 0.0F, 1.0F), 0.30F, 0.72F));
 		}
+	}
+
+	private void drawDefenseStock(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float fade, boolean ward, boolean impact) {
+		int count = BossDefenseVisualState.charges(entity.flags());
+		int limit = ward ? 3 : 2;
+		int layer = entity.bossShellLayer();
+		DragonBodyShell body = entity.dragonBodyShell(layer, partialTick);
+		float height = entity.interpolatedOffset(partialTick).y();
+		Vec3 center = body == null ? new Vec3(0, height * 0.5F, 0)
+				: body.center().subtract(entity.getPosition(partialTick));
+		float scale = body == null ? Mth.clamp(height * 0.115F, 0.21F, 0.42F)
+				: Mth.clamp(body.radius() * 0.125F, 0.30F, 0.56F);
+		float top = (float) center.y + (body == null ? height * 0.61F : body.halfHeight() + 0.35F);
+		float age = entity.phaseTime(partialTick);
+		if (!impact) {
+			int tokens = BossDefenseVisualState.tokens(count, limit);
+			if (tokens > 0) {
+				pose.pushPose();
+				pose.translate(center.x, top, center.z);
+				pose.mulPose(entityRenderDispatcher.cameraOrientation());
+				boolean numbered = BossDefenseVisualState.numbered(count, limit);
+				var marks = buffers.getBuffer(RenderType.entityTranslucentEmissive(ward ? WARD_PLATE : SHARD));
+				for (int index = 0; index < tokens; index++) {
+					float x = numbered ? scale * 0.86F : stockTokenX(index, scale);
+					drawLocalToken(marks, pose.last(), x, 0.0F, ward ? scale : scale * 0.57F,
+							ward ? 0xFFE6A7 : 0xA2F5AD, fade * 0.96F);
+				}
+				if (numbered) {
+					pose.translate(scale * 0.19F, scale * 0.32F, 0.0D);
+					float fontScale = scale * 0.082F;
+					// 与原版头顶名牌使用同一坐标方向，保留正常深度裁剪。
+					pose.scale(-fontScale, -fontScale, fontScale);
+					int tint = ward ? 0xFFE6A7 : 0xA2F5AD;
+					int labelColor = (Math.max(4, Math.round(fade * 255.0F)) << 24) | tint;
+					getFont().drawInBatch(Integer.toString(count), 0, 0, labelColor,
+							true, pose.last().pose(), buffers, Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
+				}
+				pose.popPose();
+			}
+			if (!ward && BossDefenseVisualState.reducing(entity.flags())) {
+				drawRenewalMotes(entity, pose, buffers, body, center, height, scale, 1.0F, fade * 0.63F);
+			}
+			return;
+		}
+		if (ward) {
+			float travel = Mth.clamp(age / 8.0F, 0.0F, 1.0F);
+			float alpha = Math.max(fade, 0.18F) * (1.0F - travel * 0.84F);
+			if (entity.phase() == ThreatVisualEntity.FADING) {
+				alpha *= fade;
+			}
+			float slot = count < limit ? stockTokenX(count, scale) : scale * 0.86F;
+			pose.pushPose();
+			pose.translate(center.x, top, center.z);
+			pose.mulPose(entityRenderDispatcher.cameraOrientation());
+			var shards = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHARD));
+			for (int index = -1; index <= 1; index++) {
+				drawLocalToken(shards, pose.last(), slot + index * scale * (0.29F + travel * 0.52F),
+						scale * (0.10F + travel * (0.42F - 0.2F * Math.abs(index))),
+						scale * (0.29F - travel * 0.08F), 0xFFF3D5, alpha);
+			}
+			pose.popPose();
+		} else {
+			float travel = Mth.clamp(age / 10.0F, 0.0F, 1.0F);
+			drawRenewalMotes(entity, pose, buffers, body, center, height, scale, travel,
+					fade * (0.96F - travel * 0.52F));
+		}
+	}
+
+	private static float stockTokenX(int index, float scale) {
+		return switch (index) {
+			case 1 -> -1.72F * scale;
+			case 2 -> 1.72F * scale;
+			default -> 0.0F;
+		};
+	}
+
+	private static void drawLocalToken(VertexConsumer buffer, PoseStack.Pose matrix, float x, float y,
+			float size, int color, float alpha) {
+		vertex(buffer, matrix, x - size, y - size, 0, 0, 1, color, alpha);
+		vertex(buffer, matrix, x + size, y - size, 0, 1, 1, color, alpha);
+		vertex(buffer, matrix, x + size, y + size, 0, 1, 0, color, alpha);
+		vertex(buffer, matrix, x - size, y + size, 0, 0, 0, color, alpha);
+	}
+
+	private void drawRenewalMotes(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			DragonBodyShell body, Vec3 center, float height, float scale, float travel, float alpha) {
+		float coreWidth = body == null ? entity.radius() * 0.69F : body.radius() * 0.89F;
+		float halfHeight = body == null ? height * 0.5F : body.halfHeight();
+		boolean pulse = entity.drawnPhase() == ThreatVisualEntity.IMPACT;
+		float spread = coreWidth + (pulse ? (1.0F - travel) * Math.min(0.98F, coreWidth * 0.75F + 0.22F) : 0.06F);
+		int count = pulse ? 9 : 5;
+		for (int i = 0; i < count; i++) {
+			float angle = i * 2.40F + (pulse ? travel * 0.42F : 0.75F);
+			float band = -0.30F + (i % 3) * 0.38F;
+			float y = (float) center.y + Mth.lerp(travel, band - 0.46F, band) * halfHeight;
+			drawBillboard(pose, buffers, SHARD, (float) center.x + Mth.cos(angle) * spread, y,
+					(float) center.z + Mth.sin(angle) * spread, scale * (pulse ? 0.64F : 0.35F),
+					i * 49.0F, pulse ? 0xC5FFAE : 0x9DE6AE, alpha);
+		}
+	}
+
+	private void drawBladeFragments(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float height, float fade) {
+		DragonBodyShell body = entity.dragonBodyShell(entity.bossShellLayer(), partialTick);
+		Vec3 center = body == null ? new Vec3(0, height * 0.52F, 0)
+				: body.center().subtract(entity.getPosition(partialTick));
+		Vec3 direction = new Vec3(entity.offset().x(), 0, entity.offset().z()).normalize();
+		Vec3 tangent = direction.lengthSqr() > 0.0D ? new Vec3(-direction.z, 0, direction.x) : new Vec3(1, 0, 0);
+		double skin = body == null ? entity.radius() * 0.58F : body.radius() * 0.88F;
+		float travel = Mth.clamp(entity.phaseTime(partialTick) / 8.0F, 0.0F, 1.0F);
+		Vec3 root = center.add(direction.scale(skin + 0.09D));
+		for (int i = -2; i <= 2; i++) {
+			Vec3 point = root.add(tangent.scale(i * (0.12D + travel * 0.20D)))
+					.add(0, (1.0D - travel * travel) * (0.18D - 0.08D * Math.abs(i)), 0);
+			drawBillboard(pose, buffers, SHARD, (float) point.x, (float) point.y, (float) point.z,
+					0.25F - Math.abs(i) * 0.038F, i * 35.0F + travel * 29.0F,
+					i == 0 ? 0xFFDC9F : 0xAAB8C8, fade * (0.96F - travel * 0.63F));
+		}
+	}
+
+	private void drawBladeSlowMarker(PoseStack pose, MultiBufferSource buffers, float radius, float fade) {
+		pose.pushPose();
+		pose.mulPose(Axis.YP.rotationDegrees(-entityRenderDispatcher.camera.getYRot()));
+		var marker = buffers.getBuffer(RenderType.debugQuads());
+		for (int row = 0; row < 2; row++) {
+			double z = -0.22D + row * 0.38D;
+			Vec3 point = new Vec3(0, 0.057D, z + 0.19D);
+			for (int side : new int[]{-1, 1}) {
+				drawSolidBeam(marker, pose.last(), new Vec3(side * radius * 0.67D, point.y, z), point,
+						0.037D, 0xDFC499, fade * 0.80F);
+			}
+		}
+		pose.popPose();
 	}
 
 	private void drawShellFlash(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
