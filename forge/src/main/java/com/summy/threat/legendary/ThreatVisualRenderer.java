@@ -49,7 +49,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final int RESISTANCE_CHARGE_SHIFT = 2;
 	private static final int RESISTANCE_CHARGE_MASK = 0xF;
 	private static final int THRESHOLD_CONSUMED = 1 << 6;
-	private static final float[][] SHELL_VERTICES = sphereVertices();
+	private static final float[][] SHELL_VERTICES = sphereVertices(8, 16);
+	private static final float[][] FLAME_SHELL_VERTICES = sphereVertices(12, 24);
 	private static final float[] ORBIT_TILT = {18, -38, 36, 58, -46, 24, -27};
 	private static final float[] ORBIT_HEADING = {24, 48, 95, 4, 136, 124, 172};
 
@@ -516,9 +517,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		pose.popPose();
 	}
 
-	private static float[][] sphereVertices() {
-		int latitudes = 8;
-		int longitudes = 16;
+	private static float[][] sphereVertices(int latitudes, int longitudes) {
 		float[][] mesh = new float[latitudes * longitudes * 4][];
 		float[][][] points = new float[latitudes + 1][longitudes][];
 		for (int row = 0; row <= latitudes; row++) {
@@ -1210,36 +1209,78 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		Vec3 view = entityRenderDispatcher.camera.getPosition().subtract(entity.getPosition(partialTick)).normalize();
 		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHELL));
 		var matrix = pose.last();
-		for (float[] point : SHELL_VERTICES) {
+		for (float[] point : FLAME_SHELL_VERTICES) {
 			float rim = 1.0F - (float) Math.abs(point[0] * view.x + point[1] * view.y + point[2] * view.z);
-			float height = 1.0F - 0.46F * Math.max(0.0F, point[1]);
 			vertex(buffer, matrix, point[0] * radius, point[1] * radius, point[2] * radius,
-					115.5F / 128, 81.5F / 128, color, fade * height * (0.027F + 0.14F * rim * rim));
+					115.5F / 128, 81.5F / 128, color,
+					fade * flameLatitudeFade(point[1]) * (0.035F + 0.17F * rim * rim));
 		}
-		// 稀疏火舌沿球面伸长，尖端快速变淡，留出可透视的上半球。
-		for (int tongue = 0; tongue < 20; tongue++) {
-			float cycle = time * 0.075F + tongue * 0.38197F;
-			float life = cycle - Mth.floor(cycle);
-			float angle = Mth.TWO_PI * tongue / 20.0F + 0.10F * Mth.sin(tongue * 1.93F);
-			float base = -0.23F + 0.59F * Mth.sin(tongue * 2.21F);
-			float lift = (0.32F + 0.22F * Mth.cos(tongue * 3.41F)) * (0.55F + 0.45F * life);
-			float brightness = fade * Math.min(life * 4.0F, (1.0F - life) * 2.4F)
-					* (base > 0.0F ? 0.52F : 0.75F);
-			for (int part = 0; part < 3; part++) {
-				float a = part / 3.0F;
-				float b = (part + 1) / 3.0F;
-				float az0 = angle + 0.16F * a * Mth.sin(tongue + life * 3.0F + a * 4.0F);
-				float az1 = angle + 0.16F * b * Mth.sin(tongue + life * 3.0F + b * 4.0F);
-				float w0 = 0.062F * (1.0F - a);
-				float w1 = 0.062F * (1.0F - b);
-				float lat0 = base + lift * a;
-				float lat1 = base + lift * b;
-				flameVertex(buffer, matrix, radius, lat0, az0 - w0, 0xFF6531, brightness * (1.0F - a));
-				flameVertex(buffer, matrix, radius, lat1, az1 - w1, 0xFF984A, brightness * (1.0F - b));
-				flameVertex(buffer, matrix, radius, lat1, az1 + w1, 0xFFD893, brightness * (1.0F - b));
-				flameVertex(buffer, matrix, radius, lat0, az0 + w0, 0xFFD893, brightness * (1.0F - a));
+		// 每簇沿赤道错相生灭：主火舌上卷，背面的暗流只覆盖较低的纬度。
+		for (int group = 0; group < 8; group++) {
+			float seed = group * 2.39996F;
+			float angle = Mth.TWO_PI * group / 8.0F + 0.17F * Mth.sin(seed);
+			float size = 0.87F + 0.19F * Mth.cos(seed * 2.1F);
+			float cycle = time * (0.071F + 0.010F * Mth.sin(seed)) + group * 0.379F;
+			drawFlameTongue(buffer, matrix, radius + 0.035F, angle, -0.018F, 0.56F * size, 0.093F * size,
+					seed, cycle, fade, true);
+			drawFlameTongue(buffer, matrix, radius + 0.035F, angle + 0.095F, 0.022F, 0.37F / size, 0.056F,
+					seed + 1.8F, cycle + 0.21F, fade * 0.78F, true);
+			drawFlameTongue(buffer, matrix, radius + 0.035F, angle - 0.11F, 0.014F, -0.34F * size, 0.075F,
+					seed + 3.4F, cycle + 0.43F, fade * 0.48F, false);
+		}
+	}
+
+	private static float flameLatitudeFade(float height) {
+		float distance = Math.abs(height);
+		return 1.0F - distance * distance * (3.0F - 2.0F * distance);
+	}
+
+	private static void drawFlameTongue(VertexConsumer buffer, PoseStack.Pose matrix, float radius, float azimuth,
+			float root, float height, float width, float seed, float cycle, float fade, boolean rising) {
+		float life = cycle - Mth.floor(cycle);
+		float strength = fade * Math.min(1.0F, Math.min(life * 5.5F, (1.0F - life) * 3.2F));
+		float reach = height * Mth.lerp(life, 0.45F, 1.18F);
+		float lean = 0.19F * Mth.sin(seed + life * 2.0F);
+		int edge = rising ? 0xFF5727 : 0xC43F15;
+		int core = rising ? 0xFFCA65 : 0xEF761C;
+		for (int section = 0; section < 5; section++) {
+			float a = section / 5.0F;
+			float b = (section + 1) / 5.0F;
+			float y0 = root + reach * a;
+			float y1 = root + reach * b;
+			float angle0 = flameCurl(azimuth, seed, lean, life, a);
+			float angle1 = flameCurl(azimuth, seed, lean, life, b);
+			float w0 = flameWidth(width, seed, a);
+			float w1 = flameWidth(width, seed, b);
+			float alpha0 = strength * (1.0F - a) * flameLatitudeFade(Mth.sin(y0));
+			float alpha1 = strength * (1.0F - b) * flameLatitudeFade(Mth.sin(y1));
+			// 亮芯靠内，外缘淡开；收窄和翻卷共同形成火舌，而不是一片同色的亮条。
+			for (int side = -1; side <= 1; side += 2) {
+				flameVertex(buffer, matrix, radius, y0, angle0 + side * w0, edge, alpha0 * 0.30F);
+				flameVertex(buffer, matrix, radius, y1, angle1 + side * w1, edge, alpha1 * 0.30F);
+				flameVertex(buffer, matrix, radius, y1, angle1, core, alpha1 * 0.83F);
+				flameVertex(buffer, matrix, radius, y0, angle0, core, alpha0 * 0.83F);
 			}
 		}
+		if (rising && life > 0.56F) {
+			float age = (life - 0.56F) / 0.44F;
+			float angle = flameCurl(azimuth, seed, lean, life, 0.85F) + lean * (0.32F + age * 0.36F);
+			float y = root + reach * 0.88F + 0.11F * age;
+			float alpha = fade * Mth.sin(age * Mth.PI) * flameLatitudeFade(Mth.sin(y)) * 0.72F;
+			float spark = width * (0.13F + 0.08F * age);
+			flameVertex(buffer, matrix, radius, y - spark * 1.8F, angle, edge, alpha * 0.42F);
+			flameVertex(buffer, matrix, radius, y, angle - spark, core, alpha);
+			flameVertex(buffer, matrix, radius, y + spark * 1.8F, angle + lean * 0.10F, core, alpha * 0.35F);
+			flameVertex(buffer, matrix, radius, y, angle + spark, edge, alpha * 0.70F);
+		}
+	}
+
+	private static float flameCurl(float azimuth, float seed, float lean, float life, float part) {
+		return azimuth + part * (lean * part + 0.10F * Mth.sin(seed + life * 3.0F + 4.8F * part));
+	}
+
+	private static float flameWidth(float width, float seed, float part) {
+		return width * (1.0F - part) * (0.82F + 0.18F * Mth.cos(seed + 8.0F * part));
 	}
 
 	private static void flameVertex(VertexConsumer buffer, PoseStack.Pose matrix, float radius, float latitude,
