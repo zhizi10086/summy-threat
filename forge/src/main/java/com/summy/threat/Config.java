@@ -548,7 +548,8 @@ public final class Config {
 				.defineInRange("natural_spawn_chance", 0.05D, 0.0D, 1.0D);
 		builder.pop();
 
-		builder.comment("区域首领（领袖）：生命 = 基础生命 × 固定倍率 × (基数 + PCF / 除数)",
+		builder.comment("区域首领默认按基础生命、TL 与生态缩放；TL20 满生态锚点为 9000～12000。",
+				"旧生命倍率只在对应键非默认时覆盖；修改任一 PCF 键会为所有首领保留旧公式。",
 				"攻击口径（v2.8）：困难难度对玩家 ×1.5；满配一口血 168.5，目标 6 次致死；",
 				"猪灵蛮兵正常环境持金斧，攻击属性为 13.0。")
 				.push("regional_boss_health");
@@ -573,7 +574,8 @@ public final class Config {
 				.defineInRange("pcf_scale_divisor", 28.0D, 1.0D, 1000.0D);
 		builder.pop();
 
-		builder.comment("原版 Boss：生命 = 基础生命 × 固定倍率（不随 PCF 缩放）",
+		builder.comment("Boss 默认按基础生命、TL 与生态缩放；TL20 满生态锚点为 25000～45000。",
+				"原版 Boss 的旧生命倍率只在对应键非默认时覆盖；Mod Boss 的旧 TTK/DPS 两键同理。",
 				"攻击口径（v2.8）：监守者目标 4 次致死（属性 30 × 3.29 × 1.5 ≈ 一击 148.1）；",
 				"末影龙啃咬 10f/5f、凋灵爆炸与头颅投射物由 A15 接管，",
 				"继承 Boss 生成时已写入的攻击倍率。")

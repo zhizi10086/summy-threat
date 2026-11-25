@@ -102,7 +102,7 @@ final class ClosureRuleDevCheck {
 		auto.getPersistentData().putString(MonsterScaler.TAG_ABILITIES, "");
 		check(failures, "Mod Boss 自动缩放成功", MonsterScaler.scaleNow(auto, 20),
 				"scaled=" + auto.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED));
-		check(failures, "Mod Boss TL20 生命 35,000", close(auto.getMaxHealth(), 35_000.0D),
+		check(failures, "Mod Boss TL20 生命 25,000", close(auto.getMaxHealth(), 25_000.0D),
 				"maxHealth=" + auto.getMaxHealth());
 		check(failures, "Mod Boss TL20 攻击 9.0", close(attack(auto), 9.0D),
 				"attack=" + attack(auto));
@@ -151,7 +151,7 @@ final class ClosureRuleDevCheck {
 			return;
 		}
 		MonsterScaler.scaleNow(dragon, 20);
-		check(failures, "A23 末影龙每秒恢复 87.5", close(AbilityEffects.regenerationAmount(dragon), 87.5D),
+		check(failures, "A23 末影龙每秒恢复 72.5", close(AbilityEffects.regenerationAmount(dragon), 72.5D),
 				"amount=" + AbilityEffects.regenerationAmount(dragon));
 
 		Husk husk = EntityType.HUSK.create(level);

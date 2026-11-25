@@ -254,7 +254,7 @@ public final class MonsterScaler {
 		stripVanillaLeaderHealthBonus(entity);
 		boolean alreadyScaled = forcedData.getBoolean(TAG_SCALED);
 		float previousHealth = entity.getHealth();
-		ScalingValues values = applyBaseAttributes(entity, kind, tl);
+		ScalingValues values = applyBaseAttributes(entity, kind, tl, false);
 		entity.setHealth(alreadyScaled ? previousHealth : entity.getMaxHealth());
 
 		CompoundTag data = entity.getPersistentData();
@@ -331,7 +331,9 @@ public final class MonsterScaler {
 		if (!data.getBoolean(TAG_SCALED) || data.getBoolean(TAG_PERSISTENT_ATTRIBUTES)) {
 			return;
 		}
-		ScalingValues values = applyBaseAttributes(entity, kindOf(entity), ScalingState.clampTl(data.getInt(TAG_TL)));
+		// 旧存档没有永久属性修饰时，按旧口径重建上限，再恢复存档里的当前生命。
+		ScalingValues values = applyBaseAttributes(entity, kindOf(entity),
+				ScalingState.clampTl(data.getInt(TAG_TL)), true);
 		if (!data.contains(TAG_HARDCODED_ATTACK_MULTIPLIER)) {
 			data.putDouble(TAG_HARDCODED_ATTACK_MULTIPLIER, values.attackMultiplier());
 		}
@@ -360,7 +362,7 @@ public final class MonsterScaler {
 	private record ScalingValues(double armor, double toughness, double healthMultiplier, double attackMultiplier) {
 	}
 
-	private static ScalingValues applyBaseAttributes(LivingEntity entity, Kind kind, int tl) {
+	private static ScalingValues applyBaseAttributes(LivingEntity entity, Kind kind, int tl, boolean legacyHealth) {
 		double rHp = ScalingState.rHp();
 
 		double armorTarget;
@@ -370,18 +372,14 @@ public final class MonsterScaler {
 
 		switch (kind) {
 			case LEADER -> {
-				// 区域首领：护甲固定 60 / 40；生命 = 基础 × 固定倍率 × (0.3 + PCF/28)；不叠加卓越者
 				armorTarget = 60.0D;
 				toughnessTarget = 40.0D;
-				healthMultiplier = ScalingState.scale(leaderMultiplier(entity), rHp)
-						* (Config.LEADER_PCF_BASE_FACTOR.get() + pcfOf(entity) / Config.LEADER_PCF_SCALE_DIVISOR.get());
+				healthMultiplier = leaderHealthMultiplier(entity, tl, rHp, legacyHealth);
 			}
 			case BOSS -> {
-				// Boss：护甲固定 100 / 50；生命与攻击走 TL 曲线（锚点 TL0 = 原版、TL20 = 配置倍率）
 				armorTarget = 100.0D;
 				toughnessTarget = 50.0D;
-				healthMultiplier = ScalingState.scale(
-						bossTlCurve(tl, bossMultiplier(entity), Config.HEALTH_MULTIPLIER_PER_TL), rHp);
+				healthMultiplier = bossHealthMultiplier(entity, tl, rHp, legacyHealth);
 			}
 			default -> {
 				boolean eximus = kind == Kind.EXIMUS;
@@ -524,14 +522,28 @@ public final class MonsterScaler {
 		return data.contains(TAG_PCF) ? data.getDouble(TAG_PCF) : DEFAULT_PCF;
 	}
 
-	private static double leaderMultiplier(LivingEntity entity) {
+	private static double leaderHealthMultiplier(LivingEntity entity, int tl, double rHp, boolean legacyHealth) {
+		ForgeConfigSpec.DoubleValue oldMultiplier = leaderMultiplierSetting(entity);
+		if (legacyHealth || changed(oldMultiplier) || changed(Config.LEADER_PCF_BASE_FACTOR)
+				|| changed(Config.LEADER_PCF_SCALE_DIVISOR)) {
+			return ScalingState.scale(oldMultiplier.get(), rHp)
+					* (Config.LEADER_PCF_BASE_FACTOR.get() + pcfOf(entity) / Config.LEADER_PCF_SCALE_DIVISOR.get());
+		}
+		double base = baseHealth(entity);
+		// TL10 取得 35% 的增量，以后每级增加 6.5 个百分点；PCF 不再二次放大。
+		double progress = 0.35D + 0.065D * (tl - 10);
+		return anchoredHealthMultiplier(base, Math.max(9_000.0D, Math.min(12_000.0D, 8_000.0D + 50.0D * base)),
+				progress, rHp);
+	}
+
+	private static ForgeConfigSpec.DoubleValue leaderMultiplierSetting(LivingEntity entity) {
 		if (entity.getType() == net.minecraft.world.entity.EntityType.PIGLIN_BRUTE) {
-			return Config.LEADER_PIGLIN_BRUTE_MULTIPLIER.get();
+			return Config.LEADER_PIGLIN_BRUTE_MULTIPLIER;
 		}
 		if (entity.getType() == net.minecraft.world.entity.EntityType.ELDER_GUARDIAN) {
-			return Config.LEADER_ELDER_GUARDIAN_MULTIPLIER.get();
+			return Config.LEADER_ELDER_GUARDIAN_MULTIPLIER;
 		}
-		return Config.LEADER_ZOMBIE_MULTIPLIER.get();
+		return Config.LEADER_ZOMBIE_MULTIPLIER;
 	}
 
 	private static double leaderAttack(LivingEntity entity) {
@@ -544,24 +556,71 @@ public final class MonsterScaler {
 		return Config.LEADER_ZOMBIE_ATTACK.get();
 	}
 
-	private static double bossMultiplier(LivingEntity entity) {
-		if (entity instanceof Warden) {
-			return Config.BOSS_WARDEN_MULTIPLIER.get();
+	private static double bossHealthMultiplier(LivingEntity entity, int tl, double rHp, boolean legacyHealth) {
+		double base = baseHealth(entity);
+		ForgeConfigSpec.DoubleValue oldMultiplier = vanillaBossMultiplierSetting(entity);
+		boolean oldOverride = oldMultiplier != null ? changed(oldMultiplier)
+				: changed(Config.DEFAULT_TARGET_TTK) || changed(Config.DEFAULT_EFFECTIVE_DPS);
+		if (legacyHealth || oldOverride) {
+			double anchor = oldMultiplier != null ? oldMultiplier.get() : base > 0.0D
+					? Math.max(1.0E-6D, Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get() / base)
+					: 1.0D;
+			return ScalingState.scale(bossTlCurve(tl, anchor, Config.HEALTH_MULTIPLIER_PER_TL), rHp);
 		}
-		if (entity instanceof EnderDragon) {
-			return Config.BOSS_ENDER_DRAGON_MULTIPLIER.get();
+		double anchor = Math.max(25_000.0D, Math.min(45_000.0D, 21_000.0D + 40.0D * base));
+		return anchoredHealthMultiplier(base, anchor, bossHealthProgress(tl), rHp);
+	}
+
+	/** 自定义生命表须全表有限且不下降；失效时仅 Boss 生命曲线回退至默认表。 */
+	private static double bossHealthProgress(int tl) {
+		ForgeConfigSpec.DoubleValue[] table = Config.HEALTH_MULTIPLIER_PER_TL;
+		double start = table[0].get();
+		double previous = start;
+		double selected = start;
+		boolean valid = Double.isFinite(start);
+		for (int i = 1; i < table.length && valid; i++) {
+			double value = table[i].get();
+			valid = Double.isFinite(value) && value >= previous;
+			if (i == tl) {
+				selected = value;
+			}
+			previous = value;
 		}
-		if (entity instanceof WitherBoss) {
-			return Config.BOSS_WITHER_MULTIPLIER.get();
+		if (!valid || previous <= start) {
+			start = table[0].getDefault();
+			previous = table[20].getDefault();
+			selected = table[tl].getDefault();
 		}
-		// Mod Boss：按默认 TTK × 有效 DPS 反推 TL20 总生命倍率。
-		AttributeInstance maxHealth = entity.getAttribute(Attributes.MAX_HEALTH);
-		double baseHealth = maxHealth == null ? 0.0D : maxHealth.getBaseValue();
-		if (baseHealth <= 0.0D) {
+		return (selected - start) / (previous - start);
+	}
+
+	private static double baseHealth(LivingEntity entity) {
+		AttributeInstance health = entity.getAttribute(Attributes.MAX_HEALTH);
+		return health == null ? 0.0D : health.getBaseValue();
+	}
+
+	private static double anchoredHealthMultiplier(double base, double anchor, double progress, double rHp) {
+		if (!Double.isFinite(base) || base <= 0.0D) {
 			return 1.0D;
 		}
-		double targetHealth = Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get();
-		return Math.max(1.0E-6D, targetHealth / baseHealth);
+		return 1.0D + (anchor / base - 1.0D) * Math.max(0.0D, Math.min(1.0D, progress)) * rHp;
+	}
+
+	private static boolean changed(ForgeConfigSpec.DoubleValue value) {
+		return Double.compare(value.get(), value.getDefault()) != 0;
+	}
+
+	private static ForgeConfigSpec.DoubleValue vanillaBossMultiplierSetting(LivingEntity entity) {
+		if (entity instanceof Warden) {
+			return Config.BOSS_WARDEN_MULTIPLIER;
+		}
+		if (entity instanceof EnderDragon) {
+			return Config.BOSS_ENDER_DRAGON_MULTIPLIER;
+		}
+		if (entity instanceof WitherBoss) {
+			return Config.BOSS_WITHER_MULTIPLIER;
+		}
+		return null;
 	}
 
 	private static double bossAttack(LivingEntity entity) {
