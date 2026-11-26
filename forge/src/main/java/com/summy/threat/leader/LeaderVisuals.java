@@ -144,13 +144,14 @@ public final class LeaderVisuals {
 	}
 
 	static void collapseWarning(LivingEntity owner, Vec3 point, long elapsed) {
-		warning(owner, LeaderAbilityId.COLLAPSE_FIELD, point, 5.0F, elapsed, 20, Vec3.ZERO);
+		warning(owner, LeaderAbilityId.COLLAPSE_FIELD, point, 5.0F, elapsed,
+				LeaderActiveEffects.COLLAPSE_WARNING_TICKS, Vec3.ZERO);
 	}
 
 	static void collapseField(LivingEntity owner, Vec3 point, long elapsed, long sincePulse) {
 		float pulse = 1.0F - progress(sincePulse, 6);
 		show(owner, LeaderAbilityId.COLLAPSE_FIELD, ThreatVisualEntity.ACTIVE,
-				point, 5.0F, progress(elapsed, 160), pulse, 0, Vec3.ZERO, 3);
+				point, 5.0F, progress(elapsed, LeaderActiveEffects.COLLAPSE_ACTIVE_TICKS), pulse, 0, Vec3.ZERO, 3);
 	}
 
 	static void collapsePulse(ServerLevel level, Vec3 point) {

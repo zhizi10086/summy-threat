@@ -59,6 +59,8 @@ public final class LeaderActiveEffects {
 			UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000522");
 	private static final String SLOW_NAME = "summy_threat:leader_ability/tectonic_slow";
 	private static final String COLLAPSE_SLOW_NAME = "summy_threat:leader_ability/collapse_slow";
+	static final int COLLAPSE_WARNING_TICKS = 30;
+	static final int COLLAPSE_ACTIVE_TICKS = 160;
 
 	private record TectonicCast(long triggerTick, LivingEntity target, Vec3 point) {
 	}
@@ -528,8 +530,9 @@ public final class LeaderActiveEffects {
 				return;
 			}
 			Vec3 point = target.position();
+			long warningEnd = now + COLLAPSE_WARNING_TICKS;
 			COLLAPSE.put(owner.getUUID(),
-					new CollapseState(now + 20L, now + 20L, now + 180L, point));
+					new CollapseState(warningEnd, warningEnd, warningEnd + COLLAPSE_ACTIVE_TICKS, point));
 			READY.put(cooldownKey(owner, LeaderAbilityId.COLLAPSE_FIELD), now + 240L);
 			LeaderVisuals.collapseWarning(owner, point, 0L);
 			if (owner.level() instanceof ServerLevel level) {
@@ -543,7 +546,7 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		if (now < state.warningEnd()) {
-			long elapsed = now - (state.warningEnd() - 20L);
+			long elapsed = now - (state.warningEnd() - COLLAPSE_WARNING_TICKS);
 			LeaderVisuals.collapseWarning(owner, state.point(), elapsed);
 			return;
 		}
