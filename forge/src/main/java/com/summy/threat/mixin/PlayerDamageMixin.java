@@ -3,7 +3,7 @@ package com.summy.threat.mixin;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.summy.threat.combat.CataclysmLeaderDamage;
+import com.summy.threat.combat.BossHardcodedDamageScaling;
 import com.summy.threat.legendary.LegendaryDamageSettlement;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.player.Player;
@@ -15,8 +15,8 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(Player.class)
 public abstract class PlayerDamageMixin {
 	@ModifyVariable(method = "hurt", at = @At("HEAD"), argsOnly = true)
-	private float summyThreat$scaleCataclysmHit(float amount, DamageSource source) {
-		return CataclysmLeaderDamage.scaleNativeHit((Player) (Object) this, source, amount);
+	private float summyThreat$scaleFixedAttack(float amount, DamageSource source) {
+		return BossHardcodedDamageScaling.scaleNativeHit((Player) (Object) this, source, amount);
 	}
 
 	@WrapMethod(method = "actuallyHurt")

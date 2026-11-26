@@ -1,86 +1,135 @@
 package com.summy.threat.combat;
 
-import com.summy.threat.equipment.ThreatCategory;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.scaling.MonsterScaler;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
+import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
-import net.minecraft.world.entity.monster.ElderGuardian;
+import net.minecraft.world.entity.monster.AbstractSkeleton;
+import net.minecraft.world.entity.monster.Blaze;
+import net.minecraft.world.entity.monster.Creeper;
+import net.minecraft.world.entity.monster.Drowned;
+import net.minecraft.world.entity.monster.Evoker;
+import net.minecraft.world.entity.monster.Ghast;
+import net.minecraft.world.entity.monster.Guardian;
+import net.minecraft.world.entity.monster.Pillager;
+import net.minecraft.world.entity.monster.Shulker;
+import net.minecraft.world.entity.monster.warden.Warden;
+import net.minecraft.world.entity.monster.Witch;
+import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.EvokerFangs;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
+import net.minecraft.world.entity.projectile.LargeFireball;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.ShulkerBullet;
+import net.minecraft.world.entity.projectile.SmallFireball;
+import net.minecraft.world.entity.projectile.ThrownPotion;
+import net.minecraft.world.entity.projectile.ThrownTrident;
 import net.minecraft.world.entity.projectile.WitherSkull;
-import net.minecraftforge.event.entity.living.LivingHurtEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
 
-/**
- * 把 Boss 生成时已确定的攻击倍率接到原版硬编码伤害。
- *
- * <p>末影龙、凋灵没有可用的 ATTACK_DAMAGE 属性；远古守卫者的激光又固定分为魔法段和属性段。
- * 本层只接收硬编码段，无法通过属性倍率覆盖的部分才在此乘一次，避免古守属性段被重复放大。
- */
+/** 在难度、盾牌和受伤冷却之前处理已查明的原生固定攻击，保留原 DamageSource。 */
 public final class BossHardcodedDamageScaling {
 	private BossHardcodedDamageScaling() {
 	}
 
-	@SubscribeEvent(priority = EventPriority.HIGH)
-	public static void onLivingHurt(LivingHurtEvent event) {
-		if (event.isCanceled() || event.getAmount() <= 0.0F) {
-			return;
-		}
-		DamageSource source = event.getSource();
-		if (alreadyScaled(ThreatHitContext.current(event.getEntity(), source))) {
-			return;
+	public static float scaleNativeHit(LivingEntity victim, DamageSource source, float amount) {
+		if (victim.level().isClientSide() || amount <= 0.0F
+				|| ThreatHitContext.current(victim, source) != null) {
+			return amount;
 		}
 		LivingEntity owner = causingOwner(source);
-		if (owner == null || event.getEntity() == owner || MonsterScaler.isSpawnerSource(owner)
-				|| !isHardcodedAttack(owner, source)) {
-			return;
+		if (owner == null || victim == owner) {
+			return amount;
 		}
-		double multiplier = MonsterScaler.hardcodedAttackMultiplier(owner);
-		if (multiplier != 1.0D) {
-			event.setAmount((float) (event.getAmount() * multiplier));
+		if (isHardcodedAttack(owner, source)) {
+			return scaleFixed(owner, amount);
 		}
+		return CataclysmLeaderDamage.scaleNativeHit(owner, source, amount);
 	}
 
-	static boolean alreadyScaled(ThreatHitContext.Hit hit) {
-		return hit != null && (hit.category() == ThreatCategory.LEGENDARY_ACTION
-				|| hit.category() == ThreatCategory.BOSS_ABILITY);
+	/** 与普通攻击属性读取同一个生成倍率。供必须在原生调用点拆分的攻击使用。 */
+	public static float scaleFixed(LivingEntity owner, float amount) {
+		return (float) (amount * MonsterScaler.hardcodedAttackMultiplier(owner));
 	}
 
-	/**
-	 * 回溯伤害的间接施法者。凋灵头颅和头颅爆炸的 causing entity 都是凋灵，
-	 * 但无主的投射物或普通爆炸不会命中本层。
-	 */
 	static LivingEntity causingOwner(DamageSource source) {
-		Entity causing = source.getEntity();
-		if (causing instanceof LivingEntity living) {
+		if (source.getEntity() instanceof LivingEntity living) {
 			return living;
 		}
-		Entity direct = source.getDirectEntity();
-		if (direct instanceof Projectile projectile && projectile.getOwner() instanceof LivingEntity living) {
+		if (source.getDirectEntity() instanceof Projectile projectile
+				&& projectile.getOwner() instanceof LivingEntity living) {
 			return living;
 		}
 		return null;
 	}
 
-	/** 只列出 A15 明确接管的固定伤害来源。 */
-	static boolean isHardcodedAttack(LivingEntity owner, DamageSource source) {
+	private static boolean isHardcodedAttack(LivingEntity owner, DamageSource source) {
 		Entity direct = source.getDirectEntity();
+		boolean explosion = source.is(DamageTypes.EXPLOSION) || source.is(DamageTypes.PLAYER_EXPLOSION);
 		if (owner instanceof EnderDragon) {
-			return source.is(DamageTypes.MOB_ATTACK);
+			return source.is(DamageTypes.MOB_ATTACK)
+					|| direct instanceof AreaEffectCloud cloud && cloud.getOwner() == owner
+					&& source.is(DamageTypes.INDIRECT_MAGIC);
 		}
 		if (owner instanceof WitherBoss) {
 			return source.is(DamageTypes.WITHER_SKULL)
-					|| ((source.is(DamageTypes.EXPLOSION) || source.is(DamageTypes.PLAYER_EXPLOSION))
-							&& (direct instanceof WitherBoss || direct instanceof WitherSkull));
+					|| explosion && (direct instanceof WitherBoss || direct instanceof WitherSkull);
 		}
-		if (owner instanceof ElderGuardian) {
-			return source.is(DamageTypes.INDIRECT_MAGIC) || source.is(DamageTypes.THORNS);
+		if (owner instanceof Guardian) {
+			return direct == owner && (source.is(DamageTypes.INDIRECT_MAGIC) || source.is(DamageTypes.THORNS));
 		}
-		return false;
+		if (owner instanceof Warden) {
+			return direct == owner && source.is(DamageTypes.SONIC_BOOM);
+		}
+		if (owner instanceof Creeper) {
+			return direct == owner && explosion;
+		}
+		if (owner instanceof AbstractSkeleton || owner instanceof Pillager || owner instanceof Piglin) {
+			return source.is(DamageTypes.ARROW) && direct instanceof AbstractArrow
+					|| source.is(DamageTypes.FIREWORKS) && direct instanceof FireworkRocketEntity;
+		}
+		if (owner instanceof Drowned) {
+			return source.is(DamageTypes.TRIDENT) && direct instanceof ThrownTrident;
+		}
+		if (owner instanceof Blaze) {
+			return source.is(DamageTypes.FIREBALL) && direct instanceof SmallFireball;
+		}
+		if (owner instanceof Ghast) {
+			return direct instanceof LargeFireball && (source.is(DamageTypes.FIREBALL) || explosion);
+		}
+		if (owner instanceof Shulker) {
+			return source.is(DamageTypes.MOB_PROJECTILE) && direct instanceof ShulkerBullet;
+		}
+		if (owner instanceof Evoker) {
+			return source.is(DamageTypes.INDIRECT_MAGIC) && direct instanceof EvokerFangs;
+		}
+		if (owner instanceof Witch) {
+			// 瞬间伤害有药瓶/云作直接来源；持续中毒的跳伤既无药瓶也无施法者。
+			return source.is(DamageTypes.INDIRECT_MAGIC)
+					&& (direct instanceof ThrownPotion || direct instanceof AreaEffectCloud);
+		}
+		return isIceAndFireBreath(owner, source);
+	}
+
+	private static boolean isIceAndFireBreath(LivingEntity owner, DamageSource source) {
+		ResourceLocation id = EntityType.getKey(owner.getType());
+		if (!id.getNamespace().equals("iceandfire")) {
+			return false;
+		}
+		String damageId = switch (id.getPath()) {
+			case "fire_dragon" -> "dragon_fire";
+			case "ice_dragon" -> "dragon_ice";
+			case "lightning_dragon" -> "dragon_lightning";
+			default -> "";
+		};
+		return !damageId.isEmpty() && source.typeHolder().unwrapKey()
+				.map(key -> key.location().equals(ResourceLocation.fromNamespaceAndPath("iceandfire", damageId))).orElse(false);
 	}
 }

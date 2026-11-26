@@ -1,6 +1,7 @@
 package com.summy.threat.scaling;
 
 import com.summy.threat.combat.CataclysmLeaderRules;
+import com.summy.threat.combat.ThreatGrowth;
 
 import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
@@ -345,9 +346,7 @@ public final class MonsterScaler {
 		// 旧存档没有永久属性修饰时，按旧口径重建上限，再恢复存档里的当前生命。
 		ScalingValues values = applyBaseAttributes(entity, kindOf(entity),
 				ScalingState.clampTl(data.getInt(TAG_TL)), true);
-		if (!data.contains(TAG_HARDCODED_ATTACK_MULTIPLIER)) {
-			data.putDouble(TAG_HARDCODED_ATTACK_MULTIPLIER, values.attackMultiplier());
-		}
+		data.putDouble(TAG_HARDCODED_ATTACK_MULTIPLIER, values.attackMultiplier());
 		data.putBoolean(TAG_PERSISTENT_ATTRIBUTES, true);
 		if (Float.isFinite(savedHealth)) {
 			entity.setHealth(savedHealth);
@@ -461,12 +460,24 @@ public final class MonsterScaler {
 					cataclysmAttackProgressFor(tl));
 		}
 		return switch (kind) {
-			case LEADER -> ScalingState.scale(leaderAttack(entity), rAtk);
+			case LEADER -> ScalingState.scale(regionalAttack(tl, leaderAttack(entity)), rAtk);
 			case BOSS -> ScalingState.scale(
 					bossTlCurve(tl, bossAttack(entity), Config.ATTACK_MULTIPLIER_PER_TL), rAtk);
 			default -> ScalingState.attackMultiplier(tl)
 					* (kind == Kind.EXIMUS ? Config.EXIMUS_DAMAGE_MULTIPLIER.get() : 1.0D);
 		};
+	}
+
+	private static double regionalAttack(int tl, double anchor) {
+		var table = Config.ATTACK_MULTIPLIER_PER_TL;
+		double start = table[9].get();
+		double end = table[20].get();
+		double current = table[ScalingState.clampTl(tl)].get();
+		if (end <= start) {
+			// 自定义表无有效区间时，仍保证 TL20 达到单体锚点。
+			return ThreatGrowth.interpolate(start, anchor, tl, 9, 20);
+		}
+		return ThreatGrowth.interpolate(start, anchor, current, start, end);
 	}
 
 	public static boolean isCataclysmLeaderType(LivingEntity entity) {
@@ -567,14 +578,19 @@ public final class MonsterScaler {
 
 	private static double leaderHealthMultiplier(LivingEntity entity, int tl, double rHp, boolean legacyHealth) {
 		ForgeConfigSpec.DoubleValue oldMultiplier = leaderMultiplierSetting(entity);
-		if (legacyHealth || !isCataclysmLeaderType(entity) && (changed(oldMultiplier)
+		double progress = ThreatGrowth.regionalHealthProgress(tl);
+		double legacyPcf = Config.LEADER_PCF_BASE_FACTOR.get() + pcfOf(entity) / Config.LEADER_PCF_SCALE_DIVISOR.get();
+		if (legacyHealth) {
+			return ScalingState.scale(oldMultiplier.get(), rHp) * legacyPcf;
+		}
+		if (!isCataclysmLeaderType(entity) && (changed(oldMultiplier)
 				|| changed(Config.LEADER_PCF_BASE_FACTOR) || changed(Config.LEADER_PCF_SCALE_DIVISOR))) {
-			return ScalingState.scale(oldMultiplier.get(), rHp)
-					* (Config.LEADER_PCF_BASE_FACTOR.get() + pcfOf(entity) / Config.LEADER_PCF_SCALE_DIVISOR.get());
+			// 兼容已有自定义值，将原 TL20 结果作为同一生态档的生命锚点。
+			double anchor = ScalingState.scale(oldMultiplier.get(), rHp) * legacyPcf;
+			return ThreatGrowth.interpolate(1.0D, anchor, progress, 0.0D, 1.0D);
 		}
 		double base = baseHealth(entity);
-		// TL10 取得 35% 的增量，以后每级增加 6.5 个百分点；PCF 不再二次放大。
-		double progress = 0.35D + 0.065D * (tl - 10);
+		// TL10 取得 35% 的增量，以后每级增加 6.5 个百分点；默认公式不再乘 PCF。
 		return anchoredHealthMultiplier(base, Math.max(9_000.0D, Math.min(12_000.0D, 8_000.0D + 50.0D * base)),
 				progress, rHp);
 	}

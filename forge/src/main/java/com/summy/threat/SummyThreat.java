@@ -5,7 +5,6 @@ import com.summy.threat.attribute.AttributeCaps;
 import com.summy.threat.command.SummyThreatCommand;
 import com.summy.threat.ability.AbilityEffects;
 import com.summy.threat.api.ThreatConfigApi;
-import com.summy.threat.combat.BossHardcodedDamageScaling;
 import com.summy.threat.combat.MagicResistance;
 import com.summy.threat.equipment.StarPrismService;
 import com.summy.threat.equipment.ModRecipes;
@@ -135,7 +134,6 @@ public class SummyThreat {
 		MinecraftForge.EVENT_BUS.register(SpawnRegion.class);
 		MinecraftForge.EVENT_BUS.register(SummyThreatCommand.class);
 		MinecraftForge.EVENT_BUS.register(PlayerArmorRefill.class);
-		MinecraftForge.EVENT_BUS.register(BossHardcodedDamageScaling.class);
 		// 放在最后注册：与 EximusShield 同为 LOWEST 时后执行，能读到本次护盾吸收量。
 		MinecraftForge.EVENT_BUS.register(CombatMeter.class);
 		MinecraftForge.EVENT_BUS.register(WeaponFinalRuntime.class);

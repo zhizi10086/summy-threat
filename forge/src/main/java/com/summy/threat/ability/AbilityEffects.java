@@ -314,7 +314,7 @@ public final class AbilityEffects {
 			}
 		}
 
-		// —— 荆棘：反弹本次承伤 10%（追加段不连锁）——
+		// —— 荆棘：TL20 反弹名义承伤的 10%，较低 TL 沿攻击表成长（追加段不连锁）——
 		if (extraDepth == 0 && nominal > 0.0F && sourceEntity instanceof LivingEntity attacker
 				&& attacker != victim && has(victim, AbilityId.THORNS)) {
 			// 按攻击者全局冷却 0.25 秒（5 tick），防止 SRA 高频攻击瞬间反死玩家
@@ -322,7 +322,9 @@ public final class AbilityEffects {
 			if (now >= THORNS_COOLDOWN.getOrDefault(attacker.getUUID(), 0L)) {
 				THORNS_COOLDOWN.put(attacker.getUUID(), now + 5L);
 				// 荆棘：无击退（结算前后保存 / 还原目标速度）
-				damageExtra(attacker, victim.damageSources().thorns(victim), nominal * 0.10F, true,
+				int ownerTl = victim.getPersistentData().getInt(MonsterScaler.TAG_TL);
+				float reflected = (float) (nominal * 0.10D * ScalingState.relativeAttackMultiplier(ownerTl));
+				damageExtra(attacker, victim.damageSources().thorns(victim), reflected, true,
 						ThreatCategory.TL_ABILITY, AbilityId.THORNS.id());
 			}
 		}

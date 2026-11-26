@@ -512,7 +512,7 @@ public final class Config {
 		}
 		builder.pop();
 
-		builder.comment("普通单位攻击倍率 A(TL)（v2.8：整表按满配口径重标定 k = 0.772；只缩放基础攻击力）")
+		builder.comment("普通单位攻击倍率 A(TL)（v2.8：整表按满配口径重标定 k = 0.772；用于基础攻击属性和已核实的固定攻击）")
 				.push("attack_multiplier_per_tl");
 		for (int i = 0; i < 21; i++) {
 			ATTACK_MULTIPLIER_PER_TL[i] = builder.defineInRange("tl" + i, aTable[i], 0.0D, 10_000.0D);
@@ -552,8 +552,8 @@ public final class Config {
 		builder.pop();
 
 		builder.comment("区域首领默认按基础生命、TL 与生态缩放；TL20 满生态锚点为 9000～12000。",
-				"旧生命倍率只在对应键非默认时覆盖；修改任一 PCF 键会为所有首领保留旧公式。",
-				"攻击口径（v2.8）：困难难度对玩家 ×1.5；满配一口血 168.5，目标 6 次致死；",
+				"对应生命倍率或 PCF 非默认时，旧公式作为自定义 TL20 锚点。",
+				"攻击配置为 TL20 锚点，TL10～20 沿 A 表从 TL9 普通攻击倍率成长。",
 				"猪灵蛮兵正常环境持金斧，攻击属性为 13.0。")
 				.push("regional_boss_health");
 		LEADER_ZOMBIE_MULTIPLIER = builder.defineInRange("leader_zombie", 1050.0D, 1.0D, 100_000.0D);
@@ -587,10 +587,10 @@ public final class Config {
 		BOSS_ENDER_DRAGON_MULTIPLIER = builder.defineInRange("ender_dragon", 175.0D, 1.0D, 100_000.0D);
 		BOSS_WITHER_MULTIPLIER = builder.defineInRange("wither", 117.0D, 1.0D, 100_000.0D);
 		BOSS_WARDEN_ATTACK = builder
-				.comment("监守者近战攻击倍率（v2.8：属性 30 × 3.29 × 1.5 ≈ 一击 148.1，满配 4 次致死）")
+				.comment("监守者攻击倍率锚点，适用于近战属性与原版音爆")
 				.defineInRange("warden_melee_attack", 3.29D, 0.0D, 1000.0D);
 		BOSS_ENDER_DRAGON_ATTACK = builder
-				.comment("末影龙攻击倍率：接管啃咬 10f/5f 的硬编码伤害（无 ATTACK_DAMAGE 属性）")
+				.comment("末影龙攻击倍率锚点，适用于碰撞与有归属的龙息云")
 				.defineInRange("ender_dragon_attack", 4.0D, 0.0D, 1000.0D);
 		BOSS_WITHER_ATTACK = builder
 				.comment("凋灵攻击倍率：接管生成爆炸、头颅直击 8f 与头颅爆炸")

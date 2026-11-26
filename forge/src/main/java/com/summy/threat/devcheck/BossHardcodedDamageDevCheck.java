@@ -2,22 +2,29 @@ package com.summy.threat.devcheck;
 
 import com.summy.threat.SummyThreat;
 import com.summy.threat.combat.BossHardcodedDamageScaling;
+import com.summy.threat.equipment.ThreatCategory;
+import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.scaling.MonsterScaler;
+import com.summy.threat.scaling.ScalingState;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageSources;
+import net.minecraft.world.entity.AreaEffectCloud;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Wolf;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.boss.wither.WitherBoss;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.ElderGuardian;
 import net.minecraft.world.entity.monster.Guardian;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.projectile.Arrow;
 import net.minecraft.world.entity.projectile.WitherSkull;
-import net.minecraftforge.event.entity.living.LivingHurtEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,7 +46,11 @@ final class BossHardcodedDamageDevCheck {
 		WitherBoss wither = EntityType.WITHER.create(level);
 		ElderGuardian elder = EntityType.ELDER_GUARDIAN.create(level);
 		Guardian guardian = EntityType.GUARDIAN.create(level);
-		if (dragon == null || wither == null || elder == null || guardian == null) {
+		Warden warden = EntityType.WARDEN.create(level);
+		Creeper creeper = EntityType.CREEPER.create(level);
+		var skeleton = EntityType.SKELETON.create(level);
+		if (dragon == null || wither == null || elder == null || guardian == null
+				|| warden == null || creeper == null || skeleton == null) {
 			failures.add("A15 无法创建测试 Boss");
 			return failures;
 		}
@@ -83,8 +94,47 @@ final class BossHardcodedDamageDevCheck {
 
 		checkAmount(failures, count, "末影龙非 mob_attack 来源不缩放",
 				player, sources.indirectMagic(dragon, dragon), 10.0F, 10.0F);
-		checkAmount(failures, count, "普通 Guardian 激光不缩放",
-				player, sources.indirectMagic(guardian, guardian), 5.0F, 5.0F);
+		AreaEffectCloud breath = new AreaEffectCloud(level, 0, 0, 0);
+		breath.setOwner(dragon);
+		checkAmount(failures, count, "原版龙息云 6 → 24",
+				player, sources.indirectMagic(breath, dragon), 6.0F, 24.0F);
+
+		MonsterScaler.scaleNow(warden, 20, MonsterScaler.Kind.BOSS);
+		DamageSource sonic = sources.sonicBoom(warden);
+		checkAmount(failures, count, "原版音爆 TL20 10 → 32.9",
+				player, sonic, 10.0F, 32.9F);
+		float legendary = ThreatHitContext.call(player, sonic, ThreatCategory.LEGENDARY_ACTION, "sculk_sonic",
+				() -> BossHardcodedDamageScaling.scaleNativeHit(player, sonic, 52.0F));
+		check(failures, count, "ST 音爆不重复缩放", close(legendary, 52.0F), "actual=" + legendary);
+
+		var arrow = new Arrow(level, skeleton);
+		for (int tl : new int[]{0, 9, 10, 15, 20}) {
+			MonsterScaler.scaleNow(skeleton, tl, MonsterScaler.Kind.NORMAL);
+			MonsterScaler.scaleNow(creeper, tl, MonsterScaler.Kind.NORMAL);
+			MonsterScaler.scaleNow(guardian, tl, MonsterScaler.Kind.NORMAL);
+			float expected = (float) (5 * ScalingState.attackMultiplier(tl));
+			checkAmount(failures, count, "骷髅箭 TL" + tl, player, sources.arrow(arrow, skeleton), 5F, expected);
+			checkAmount(failures, count, "苦力怕爆炸 TL" + tl, player,
+					sources.explosion(creeper, creeper), 5F, expected);
+			checkAmount(failures, count, "普通守卫者固定激光 TL" + tl, player,
+					sources.indirectMagic(guardian, guardian), 5F, expected);
+			checkAmount(failures, count, "状态跳伤保持原值 TL" + tl, player, sources.wither(), 1F, 1F);
+			checkAmount(failures, count, "点燃跳伤保持原值 TL" + tl, player, sources.onFire(), 1F, 1F);
+			checkAmount(failures, count, "普通近战固定入口不重复 TL" + tl,
+					player, sources.mobAttack(skeleton), 5F, 5F);
+		}
+
+		double previous = 2.39D;
+		for (int tl = 10; tl <= 20; tl++) {
+			MonsterScaler.scaleNow(elder, tl, MonsterScaler.Kind.LEADER);
+			double current = MonsterScaler.hardcodedAttackMultiplier(elder);
+			double attribute = elder.getAttributeValue(Attributes.ATTACK_DAMAGE)
+					/ elder.getAttributeBaseValue(Attributes.ATTACK_DAMAGE);
+			check(failures, count, "古守属性与固定段 TL" + tl, current > previous && close(attribute, current),
+					"previous=" + previous + " actual=" + current + " attribute=" + attribute);
+			previous = current;
+		}
+
 		checkAmount(failures, count, "无关 explosion 不缩放",
 				player, sources.explosion(player, player), 10.0F, 10.0F);
 		checkAmount(failures, count, "普通 mob_attack 不缩放",
@@ -94,12 +144,6 @@ final class BossHardcodedDamageDevCheck {
 				dragon, sources.mobAttack(dragon), 10.0F, 10.0F);
 		checkAmount(failures, count, "零伤害不缩放",
 				player, sources.mobAttack(dragon), 0.0F, 0.0F);
-		LivingHurtEvent canceled = event(player, sources.mobAttack(dragon), 10.0F);
-		canceled.setCanceled(true);
-		BossHardcodedDamageScaling.onLivingHurt(canceled);
-		check(failures, count, "取消事件不缩放",
-				close(canceled.getAmount(), 10.0F), "actual=" + canceled.getAmount());
-
 		Zombie zombie = EntityType.ZOMBIE.create(level);
 		Villager villager = EntityType.VILLAGER.create(level);
 		Wolf wolf = EntityType.WOLF.create(level);
@@ -134,17 +178,12 @@ final class BossHardcodedDamageDevCheck {
 
 	private static void checkAmount(List<String> failures, int[] count, String label,
 			LivingEntity target, DamageSource source, float input, float expected) {
-		LivingHurtEvent event = event(target, source, input);
-		BossHardcodedDamageScaling.onLivingHurt(event);
-		check(failures, count, label, close(event.getAmount(), expected),
-				"actual=" + event.getAmount() + " expected=" + expected
+		float actual = BossHardcodedDamageScaling.scaleNativeHit(target, source, input);
+		check(failures, count, label, close(actual, expected),
+				"actual=" + actual + " expected=" + expected
 						+ " id=" + source.getMsgId()
 						+ " owner=" + source.getEntity()
 						+ " direct=" + source.getDirectEntity());
-	}
-
-	private static LivingHurtEvent event(LivingEntity target, DamageSource source, float amount) {
-		return new LivingHurtEvent(target, source, amount);
 	}
 
 	private static void check(List<String> failures, int[] count, String label,

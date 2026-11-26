@@ -9,9 +9,11 @@
     "EnderDragonMixin",
     "ItemStackMixin",
     "LivingEntityMixin",
+    "MagmaCubeMixin",
     "PlayerDamageMixin",
     "PathNavigationAccessor",
     "RangedAttributeAccessor",
+    "RavagerMixin",
     "SmithingMenuMixin",
     "SummonCommandMixin"
   ],

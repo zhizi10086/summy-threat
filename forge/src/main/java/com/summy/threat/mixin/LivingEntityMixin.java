@@ -3,7 +3,7 @@ package com.summy.threat.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.summy.threat.combat.ArmorDamageFormula;
-import com.summy.threat.combat.CataclysmLeaderDamage;
+import com.summy.threat.combat.BossHardcodedDamageScaling;
 import com.summy.threat.equipment.ArmorAffixEffects;
 import com.summy.threat.equipment.ArmorReductionContext;
 import com.summy.threat.legendary.FrightfulPresenceService;
@@ -38,10 +38,10 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin {
 	@ModifyVariable(method = "hurt", at = @At("HEAD"), argsOnly = true)
-	private float summyThreat$scaleCataclysmHit(float amount, DamageSource source) {
+	private float summyThreat$scaleFixedAttack(float amount, DamageSource source) {
 		LivingEntity self = (LivingEntity) (Object) this;
 		// 玩家在 Player.hurt 里先算难度，因此在那个入口调整一次。
-		return self instanceof Player ? amount : CataclysmLeaderDamage.scaleNativeHit(self, source, amount);
+		return self instanceof Player ? amount : BossHardcodedDamageScaling.scaleNativeHit(self, source, amount);
 	}
 
 	@ModifyExpressionValue(
