@@ -1233,7 +1233,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				}
 			}
 			case "armor_breaker" -> drawArmorBreaker(entity, pose, buffers, partialTick, progress, fade, warning);
-			case "hunt_ray" -> drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time);
+			case "hunt_ray", "prowler_laser_lock" -> drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time);
 			case "gravity_pulse" -> {
 				if (entity.role() == ThreatVisualEntity.BEAM) {
 					drawLink(pose, buffers, offset, radius, color, fade * 0.80F, time);

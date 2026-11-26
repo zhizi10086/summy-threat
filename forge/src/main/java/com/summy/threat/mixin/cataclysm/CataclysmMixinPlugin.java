@@ -10,10 +10,24 @@ import java.util.Set;
 
 /** 未安装灾变时不查找任何第三方实体类。 */
 public final class CataclysmMixinPlugin implements IMixinConfigPlugin {
+	public static String supportedVersion() {
+		var mods = LoadingModList.get();
+		var file = mods == null ? null : mods.getModFileById("cataclysm");
+		if (file == null) {
+			return "";
+		}
+		for (var mod : file.getMods()) {
+			if ("cataclysm".equals(mod.getModId())) {
+				String version = mod.getVersion().toString();
+				return "3.16".equals(version) || "3.31".equals(version) ? version : "";
+			}
+		}
+		return "";
+	}
+
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		var mods = LoadingModList.get();
-		return mods != null && mods.getModFileById("cataclysm") != null;
+		return !supportedVersion().isEmpty();
 	}
 
 	@Override

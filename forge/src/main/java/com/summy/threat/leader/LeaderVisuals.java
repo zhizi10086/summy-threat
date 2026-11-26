@@ -9,6 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
@@ -69,6 +70,22 @@ public final class LeaderVisuals {
 		Vec3 point = target.position().add(0.0D, target.getBbHeight() * 0.55D, 0.0D);
 		impact(owner, LeaderAbilityId.ARMOR_BREAKER, point,
 				Math.max(0.60F, Math.min(1.4F, target.getBbWidth())), 0, Vec3.ZERO);
+	}
+
+	/** 徘徊者原生射线的锁向提示，终点按相同的方块碰撞裁切。 */
+	public static void prowlerLaserLock(LivingEntity owner, Vec3 origin, Vec3 axis, int age) {
+		if (!(owner.level() instanceof ServerLevel level)) {
+			return;
+		}
+		Vec3 end = level.clip(new ClipContext(origin, origin.add(axis.scale(30.0D)),
+				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner)).getLocation();
+		SkillVisuals.show(owner, ThreatVisualEntity.LEADER, "prowler_laser_lock", 0xFF694B, "main",
+				ThreatVisualEntity.BEAM, ThreatVisualEntity.WARNING, origin, 1.0F,
+				progress(age, 20), 1.0F, ThreatVisualEntity.LOCKED, end.subtract(origin), 2);
+	}
+
+	public static void finishProwlerLaserLock(LivingEntity owner) {
+		SkillVisuals.clear(owner, "prowler_laser_lock");
 	}
 
 	static void rayCharge(LivingEntity owner, Vec3 origin, Vec3 end, long elapsed) {
