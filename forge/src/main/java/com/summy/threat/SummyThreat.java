@@ -175,6 +175,23 @@ public class SummyThreat {
 		ScalingState.refresh();
 		if (server != null && previouslyEnabled != ScalingState.enabled()) {
 			refreshMonsterMechanisms(server);
+		} else if (server != null) {
+			refreshCataclysmBossHealth(server);
+		}
+	}
+
+	@SubscribeEvent
+	public static void onDatapackSync(net.minecraftforge.event.OnDatapackSyncEvent event) {
+		if (event.getPlayer() == null) refreshCataclysmBossHealth(event.getPlayerList().getServer());
+	}
+
+	private static void refreshCataclysmBossHealth(net.minecraft.server.MinecraftServer server) {
+		for (var level : server.getAllLevels()) {
+			for (var entity : level.getAllEntities()) {
+				if (entity instanceof net.minecraft.world.entity.LivingEntity living) {
+					MonsterScaler.refreshCataclysmBossHealth(living);
+				}
+			}
 		}
 	}
 

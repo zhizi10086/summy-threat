@@ -91,6 +91,7 @@ public final class MonsterScaler {
 	private static final UUID ID_ARMOR = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000001");
 	private static final UUID ID_TOUGHNESS = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000002");
 	private static final UUID ID_HEALTH = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000003");
+	private static final UUID ID_CATACLYSM_HEALTH = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000022");
 	private static final UUID ID_ATTACK = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000004");
 	private static final UUID ID_SPEED = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000005");
 
@@ -259,7 +260,6 @@ public final class MonsterScaler {
 		boolean alreadyScaled = forcedData.getBoolean(TAG_SCALED);
 		float previousHealth = entity.getHealth();
 		ScalingValues values = applyBaseAttributes(entity, kind, tl, false);
-		entity.setHealth(alreadyScaled ? previousHealth : entity.getMaxHealth());
 
 		CompoundTag data = entity.getPersistentData();
 		data.putBoolean(TAG_SCALED, true);
@@ -267,6 +267,8 @@ public final class MonsterScaler {
 		data.putBoolean(TAG_LEADER, kind == Kind.LEADER);
 		data.putBoolean(TAG_EXIMUS, kind == Kind.EXIMUS);
 		data.putInt(TAG_TL, tl);
+		refreshCataclysmBossHealth(entity);
+		entity.setHealth(alreadyScaled ? previousHealth : entity.getMaxHealth());
 		if (kind != Kind.LEADER) {
 			data.remove(TAG_FIXED_LEADER);
 			data.remove(TAG_MANUAL_LEADER);
@@ -362,6 +364,7 @@ public final class MonsterScaler {
 		if (!entity.getPersistentData().getBoolean(TAG_SCALED)) {
 			return;
 		}
+		refreshCataclysmBossHealth(entity);
 		AbilityEffects.refreshStaticModifiers(entity, entity.getPersistentData().getInt(TAG_TL));
 		EximusShield.refreshRuntime(entity);
 		LegendaryResistance.refresh(entity);
@@ -596,19 +599,56 @@ public final class MonsterScaler {
 		return Config.LEADER_ZOMBIE_ATTACK.get();
 	}
 
+	/** 不改原 Boss 永久缩放属性；撤掉适配后保留原锚点，当前生命只在新上限下调时裁切。 */
+	public static void refreshCataclysmBossHealth(LivingEntity entity) {
+		if (!(entity instanceof com.summy.threat.combat.CataclysmBossIntake)) return;
+		AttributeInstance health = entity.getAttribute(Attributes.MAX_HEALTH);
+		if (health == null) return;
+		var existing = health.getModifier(ID_CATACLYSM_HEALTH);
+		var profile = com.summy.threat.combat.CataclysmBossIntake.profile(entity);
+		var scaled = health.getModifier(ID_HEALTH);
+		double adjustment = 0.0D;
+		if (profile != null && scaled != null) {
+			double base = health.getBaseValue();
+			double nominal = base * (1.0D + scaled.getAmount());
+			double anchor = modBossUsesLegacyHealth() ? Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get()
+					: standardBossHealthAnchor(base);
+			if (base > 0 && nominal > 0 && anchor > base) {
+				// 从已写入的缩放属性恢复生成时的 TL 与生态进度，保留重载前的成长幅度。
+				double progress = (nominal - base) / (anchor - base);
+				double adapted = base + (profile.anchor(anchor, base) - base) * progress;
+				adjustment = adapted / nominal - 1.0D;
+			}
+		}
+		if (existing != null && Math.abs(existing.getAmount() - adjustment) <= 1.0E-6D) return;
+		if (existing != null) health.removeModifier(ID_CATACLYSM_HEALTH);
+		if (Math.abs(adjustment) > 1.0E-6D) {
+			health.addTransientModifier(new AttributeModifier(ID_CATACLYSM_HEALTH, MODIFIER_NAME,
+					adjustment, AttributeModifier.Operation.MULTIPLY_TOTAL));
+		}
+		if (entity.getHealth() > entity.getMaxHealth()) entity.setHealth(entity.getMaxHealth());
+	}
+
+	private static boolean modBossUsesLegacyHealth() {
+		return changed(Config.DEFAULT_TARGET_TTK) || changed(Config.DEFAULT_EFFECTIVE_DPS);
+	}
+
+	private static double standardBossHealthAnchor(double base) {
+		return Math.max(25_000.0D, Math.min(45_000.0D, 21_000.0D + 40.0D * base));
+	}
+
 	private static double bossHealthMultiplier(LivingEntity entity, int tl, double rHp, boolean legacyHealth) {
 		double base = baseHealth(entity);
 		ForgeConfigSpec.DoubleValue oldMultiplier = vanillaBossMultiplierSetting(entity);
 		boolean oldOverride = oldMultiplier != null ? changed(oldMultiplier)
-				: changed(Config.DEFAULT_TARGET_TTK) || changed(Config.DEFAULT_EFFECTIVE_DPS);
+				: modBossUsesLegacyHealth();
 		if (legacyHealth || oldOverride) {
 			double anchor = oldMultiplier != null ? oldMultiplier.get() : base > 0.0D
 					? Math.max(1.0E-6D, Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get() / base)
 					: 1.0D;
 			return ScalingState.scale(bossTlCurve(tl, anchor, Config.HEALTH_MULTIPLIER_PER_TL), rHp);
 		}
-		double anchor = Math.max(25_000.0D, Math.min(45_000.0D, 21_000.0D + 40.0D * base));
-		return anchoredHealthMultiplier(base, anchor, bossHealthProgress(tl), rHp);
+		return anchoredHealthMultiplier(base, standardBossHealthAnchor(base), bossHealthProgress(tl), rHp);
 	}
 
 	/** 自定义生命表须全表有限且不下降；失效时仅 Boss 生命曲线回退至默认表。 */

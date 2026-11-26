@@ -8,7 +8,9 @@
     "AptrgangrGrabMixin",
     "ClawdianGrabMixin",
     "KobolediatorOpeningSlashMixin",
-    "ProwlerDeathLaserMixin"
+    "ProwlerDeathLaserMixin",
+    "CataclysmAnimatedBossIntakeMixin",
+    "CataclysmInternalBossIntakeMixin"
   ],
   "injectors": {
     "defaultRequire": 1
