@@ -1,5 +1,7 @@
 package com.summy.threat.scaling;
 
+import com.summy.threat.combat.CataclysmLeaderRules;
+
 import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.ability.AbilityEffects;
@@ -98,6 +100,8 @@ public final class MonsterScaler {
 
 	/** 类别：普通 / 卓越者 / 区域首领 / Boss */
 	public enum Kind { NORMAL, EXIMUS, LEADER, BOSS }
+
+	private static final String TAG_CATACLYSM_ATTACK_PROGRESS = "summy_threat:cataclysm_attack_progress";
 
 	private MonsterScaler() {
 	}
@@ -268,6 +272,11 @@ public final class MonsterScaler {
 			data.remove(TAG_MANUAL_LEADER);
 		}
 		data.putDouble(TAG_HARDCODED_ATTACK_MULTIPLIER, values.attackMultiplier());
+		if (usesCataclysmAttackCurve(entity, kind)) {
+			data.putDouble(TAG_CATACLYSM_ATTACK_PROGRESS, cataclysmAttackProgressFor(tl));
+		} else {
+			data.remove(TAG_CATACLYSM_ATTACK_PROGRESS);
+		}
 		data.putBoolean(TAG_PERSISTENT_ATTRIBUTES, true);
 		data.putLong(TAG_SESSION, sessionToken);
 		String oldArchetype = data.getString(TAG_ARCHETYPE);
@@ -442,6 +451,12 @@ public final class MonsterScaler {
 
 	private static double attackMultiplierFor(LivingEntity entity, Kind kind, int tl) {
 		double rAtk = ScalingState.rAtk();
+		// 低 TL 仍沿本种攻击曲线，避免跨入首领档时反而掉伤害。
+		if (usesCataclysmAttackCurve(entity, kind)) {
+			return CataclysmLeaderRules.multiplier(CataclysmLeaderRules.attributeAnchor(
+					net.minecraft.world.entity.EntityType.getKey(entity.getType()).toString()),
+					cataclysmAttackProgressFor(tl));
+		}
 		return switch (kind) {
 			case LEADER -> ScalingState.scale(leaderAttack(entity), rAtk);
 			case BOSS -> ScalingState.scale(
@@ -449,6 +464,31 @@ public final class MonsterScaler {
 			default -> ScalingState.attackMultiplier(tl)
 					* (kind == Kind.EXIMUS ? Config.EXIMUS_DAMAGE_MULTIPLIER.get() : 1.0D);
 		};
+	}
+
+	public static boolean isCataclysmLeaderType(LivingEntity entity) {
+		var id = net.minecraft.world.entity.EntityType.getKey(entity.getType());
+		return id.getNamespace().equals("cataclysm") && CataclysmLeaderRules.isLeader(id.toString());
+	}
+
+	private static boolean usesCataclysmAttackCurve(LivingEntity entity, Kind kind) {
+		return (kind == Kind.LEADER || kind == Kind.NORMAL) && isCataclysmLeaderType(entity)
+				&& !isSpawnerSource(entity);
+	}
+
+	private static double cataclysmAttackProgressFor(int tl) {
+		var table = Config.ATTACK_MULTIPLIER_PER_TL;
+		return CataclysmLeaderRules.progress(table[ScalingState.clampTl(tl)].get(), table[20].get(), ScalingState.rAtk());
+	}
+
+	/** 与永久攻击属性同批锁定；老存档未接管的技能保持原值。 */
+	public static double cataclysmAttackProgress(LivingEntity entity) {
+		var data = entity.getPersistentData();
+		if (!data.contains(TAG_CATACLYSM_ATTACK_PROGRESS) || !ScalingState.enabled()
+				|| !usesCataclysmAttackCurve(entity, kindOf(entity))) {
+			return 0.0D;
+		}
+		return data.getDouble(TAG_CATACLYSM_ATTACK_PROGRESS);
 	}
 
 	/** 显示名（命令用）：生命 ×M ×E 等口径的中文摘要 */
@@ -524,8 +564,8 @@ public final class MonsterScaler {
 
 	private static double leaderHealthMultiplier(LivingEntity entity, int tl, double rHp, boolean legacyHealth) {
 		ForgeConfigSpec.DoubleValue oldMultiplier = leaderMultiplierSetting(entity);
-		if (legacyHealth || changed(oldMultiplier) || changed(Config.LEADER_PCF_BASE_FACTOR)
-				|| changed(Config.LEADER_PCF_SCALE_DIVISOR)) {
+		if (legacyHealth || !isCataclysmLeaderType(entity) && (changed(oldMultiplier)
+				|| changed(Config.LEADER_PCF_BASE_FACTOR) || changed(Config.LEADER_PCF_SCALE_DIVISOR))) {
 			return ScalingState.scale(oldMultiplier.get(), rHp)
 					* (Config.LEADER_PCF_BASE_FACTOR.get() + pcfOf(entity) / Config.LEADER_PCF_SCALE_DIVISOR.get());
 		}

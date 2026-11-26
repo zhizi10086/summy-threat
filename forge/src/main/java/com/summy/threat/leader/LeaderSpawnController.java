@@ -62,6 +62,10 @@ public final class LeaderSpawnController {
 			return;
 		}
 		ServerLevel level = event.getLevel().getLevel();
+		if (MonsterScaler.isCataclysmLeaderType(mob)) {
+			// 结构守卫是预设首领，不参加普通自然首领抽选。
+			return;
+		}
 		if (MonsterScaler.isFixedLeaderType(mob)) {
 			if (isManualType(event.getSpawnType())) {
 				tryMarkManualLeader(level, mob, event.getSpawnType());
@@ -99,6 +103,19 @@ public final class LeaderSpawnController {
 			return;
 		}
 		if (event.loadedFromDisk() && mob.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)) {
+			return;
+		}
+		if (MonsterScaler.isCataclysmLeaderType(mob)) {
+			// 自定义结构也可能跳过 FinalizeSpawn；首领 TL 统一在入场时决定一次。
+			if (!mob.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)) {
+				int tl = TlSelector.select(level, mob, MonsterScaler.Kind.LEADER);
+				if (tl < 10) {
+					MonsterScaler.scaleNow(mob, tl, MonsterScaler.Kind.NORMAL);
+					return;
+				}
+				markPending(mob, tl);
+				applyPendingLeader(level, mob, false);
+			}
 			return;
 		}
 		if (MonsterScaler.isFixedLeaderType(mob)

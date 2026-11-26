@@ -3,6 +3,7 @@ package com.summy.threat.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.summy.threat.combat.ArmorDamageFormula;
+import com.summy.threat.combat.CataclysmLeaderDamage;
 import com.summy.threat.equipment.ArmorAffixEffects;
 import com.summy.threat.equipment.ArmorReductionContext;
 import com.summy.threat.legendary.FrightfulPresenceService;
@@ -15,8 +16,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
  * 用自定义公式替换原版护甲减伤那一步。
@@ -34,6 +37,13 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin {
+	@ModifyVariable(method = "hurt", at = @At("HEAD"), argsOnly = true)
+	private float summyThreat$scaleCataclysmHit(float amount, DamageSource source) {
+		LivingEntity self = (LivingEntity) (Object) this;
+		// 玩家在 Player.hurt 里先算难度，因此在那个入口调整一次。
+		return self instanceof Player ? amount : CataclysmLeaderDamage.scaleNativeHit(self, source, amount);
+	}
+
 	@ModifyExpressionValue(
 			method = "getDamageAfterArmorAbsorb(Lnet/minecraft/world/damagesource/DamageSource;F)F",
 			at = @At(

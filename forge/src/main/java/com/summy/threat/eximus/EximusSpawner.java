@@ -33,7 +33,8 @@ public final class EximusSpawner {
 			return;
 		}
 		if (mob.getPersistentData().getBoolean(MonsterScaler.TAG_LEADER)
-				|| mob.getPersistentData().getBoolean(MonsterScaler.TAG_LEADER_PENDING)) {
+				|| mob.getPersistentData().getBoolean(MonsterScaler.TAG_LEADER_PENDING)
+				|| MonsterScaler.isCataclysmLeaderType(mob)) {
 			SpawnAudit.recordFinalize(mob, event.getSpawnType(), false, false, 0.0D, "leader_excluded");
 			return;
 		}
