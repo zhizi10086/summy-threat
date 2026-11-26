@@ -278,7 +278,7 @@ final class LeaderAbilityDevCheck {
 		checkActiveDamage(failures, player, leader, LeaderAbilityId.PHASE_LUNGE,
 				6_000L, 6_016L, "PHASE 断步突进造成伤害");
 		checkActiveDamage(failures, player, leader, LeaderAbilityId.COLLAPSE_FIELD,
-				7_000L, 7_020L, "COLLAPSE 崩裂场首跳造成伤害");
+				7_000L, 7_030L, "COLLAPSE 崩裂场首跳造成伤害");
 		checkApprovedStrengthening(failures, player, leader);
 
 		checkAuraEdges(failures, player, leader);
@@ -579,7 +579,7 @@ final class LeaderAbilityDevCheck {
 		checkSkillDamageValue(failures, player, leader, LeaderAbilityId.PHASE_LUNGE,
 				"PHASE", 120.0D, 5.0D, now + 4_000L, now + 4_016L);
 		checkSkillDamageValue(failures, player, leader, LeaderAbilityId.COLLAPSE_FIELD,
-				"COLLAPSE", 12.0D, 2.0D, now + 5_000L, now + 5_020L);
+				"COLLAPSE", 12.0D, 2.0D, now + 5_000L, now + 5_030L);
 
 		checkTectonicTracking(failures, player, leader, baseX, baseY, baseZ);
 		checkArmorRangeAndPenetration(failures, player, leader, baseX, baseY, baseZ);
@@ -1297,23 +1297,24 @@ final class LeaderAbilityDevCheck {
 		LeaderAbilityState.setAbilities(leader,
 				List.of(LeaderAbilityId.BASTION_AURA, LeaderAbilityId.COLLAPSE_FIELD));
 		LeaderActiveEffects.tickLeader(leader, now);
-		int hits = 0;
-		for (int i = 1; i <= 8; i++) {
+		List<Integer> hitTicks = new ArrayList<>();
+		for (int age = 1; age <= 190; age++) {
 			float before = target.getHealth();
-			LeaderActiveEffects.tickLeader(leader, now + 20L * i);
+			LeaderActiveEffects.tickLeader(leader, now + age);
 			if (target.getHealth() < before) {
-				hits++;
+				hitTicks.add(age);
 			}
 		}
-		check(failures, "COLLAPSE 生效瞬间首跳并完成八次周期伤害",
-				hits == 8, "hits=" + hits + " health=" + target.getHealth());
+		check(failures, "COLLAPSE 预警 30 刻，生效时首跳且每 20 刻结算一次，共八跳",
+				hitTicks.equals(List.of(30, 50, 70, 90, 110, 130, 150, 170)),
+				"hitTicks=" + hitTicks + " health=" + target.getHealth());
 
 		AttributeInstance speed = target.getAttribute(Attributes.MOVEMENT_SPEED);
 		double baseSpeed = speed.getBaseValue();
 		LeaderAbilityState.setAbilities(leader,
 				List.of(LeaderAbilityId.BASTION_AURA, LeaderAbilityId.COLLAPSE_FIELD));
 		LeaderActiveEffects.tickLeader(leader, now + 2_000L);
-		LeaderActiveEffects.tickLeader(leader, now + 2_020L);
+		LeaderActiveEffects.tickLeader(leader, now + 2_030L);
 		check(failures, "COLLAPSE 场内移速乘 80%",
 				Math.abs(speed.getValue() / baseSpeed - 0.80D) < 0.002D,
 				"before=" + baseSpeed + " after=" + speed.getValue());
