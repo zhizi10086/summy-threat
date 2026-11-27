@@ -23,6 +23,12 @@ class MobParticipationTest {
 	}
 
 	@Test
+	void immortalStaysNativeWithoutRestrictingTheRestOfEeeab() {
+		assertEquals(NATIVE, forId("eeeabsmobs:immortal", false));
+		assertEquals(ADVANCED, forId("eeeabsmobs:immortal_executioner", false));
+	}
+
+	@Test
 	void mowzieNagaIsOrdinaryWithoutRestrictingOtherBosses() {
 		assertEquals(ORDINARY, forId("mowziesmobs:naga", false));
 		assertEquals(ADVANCED, forId("mowziesmobs:frostmaw", false));

@@ -18,6 +18,7 @@ import com.summy.threat.leader.LeaderActiveEffects;
 import com.summy.threat.leader.LeaderAuraEffects;
 import com.summy.threat.leader.LegendaryResistance;
 import com.summy.threat.legendary.LegendaryActionState;
+import com.summy.threat.mixin.LivingHealthAccessor;
 import com.summy.threat.pcf.CdfManager;
 import com.summy.threat.pcf.PcfManager;
 import com.summy.threat.pcf.SpawnRegion;
@@ -416,7 +417,7 @@ public final class MonsterScaler {
 		data.putDouble(TAG_HARDCODED_ATTACK_MULTIPLIER, values.attackMultiplier());
 		data.putBoolean(TAG_PERSISTENT_ATTRIBUTES, true);
 		if (Float.isFinite(savedHealth)) {
-			entity.setHealth(savedHealth);
+			restoreSavedHealth(entity, savedHealth);
 		}
 	}
 
@@ -483,7 +484,17 @@ public final class MonsterScaler {
 	}
 
 	private static void restoreHealthFraction(LivingEntity entity, float healthFraction) {
-		entity.setHealth(Math.min(1.0F, Math.max(0.0F, healthFraction)) * entity.getMaxHealth());
+		restoreSavedHealth(entity, healthFraction * entity.getMaxHealth());
+	}
+
+	private static void restoreSavedHealth(LivingEntity entity, float health) {
+		float bounded = Math.min(entity.getMaxHealth(), Math.max(0.0F, health));
+		if (MobParticipation.usesCombatHealthSetter(entity)) {
+			// 不朽者会把旧档恢复误作伤害并执行限伤。迁移只写生命数据，正常受击仍走原生逻辑。
+			entity.getEntityData().set(LivingHealthAccessor.summyThreat$healthData(), bounded);
+		} else {
+			entity.setHealth(bounded);
+		}
 	}
 
 	private static void restoreScaled(LivingEntity entity) {

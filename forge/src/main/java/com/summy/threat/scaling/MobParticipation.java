@@ -23,6 +23,7 @@ enum MobParticipation {
 
 	private static final ResourceLocation SLIDER = new ResourceLocation("aether", "slider");
 	private static final ResourceLocation SUN_SPIRIT = new ResourceLocation("aether", "sun_spirit");
+	private static final ResourceLocation IMMORTAL = new ResourceLocation("eeeabsmobs", "immortal");
 	private static final ResourceLocation WROUGHTNAUT = new ResourceLocation("mowziesmobs", "ferrous_wroughtnaut");
 	private static final ResourceLocation MOWZIE_NAGA = new ResourceLocation("mowziesmobs", "naga");
 	private static final String FK_ID = "fkferrouswroughtnaut";
@@ -47,8 +48,13 @@ enum MobParticipation {
 		return WROUGHTNAUT.equals(id) || MOWZIE_NAGA.equals(id);
 	}
 
+	static boolean usesCombatHealthSetter(LivingEntity entity) {
+		return IMMORTAL.equals(EntityType.getKey(entity.getType()));
+	}
+
 	static MobParticipation forId(ResourceLocation id, boolean verifiedFkPatch) {
-		if (SLIDER.equals(id) || SUN_SPIRIT.equals(id) || WROUGHTNAUT.equals(id) && !verifiedFkPatch) {
+		if (SLIDER.equals(id) || SUN_SPIRIT.equals(id) || IMMORTAL.equals(id)
+				|| WROUGHTNAUT.equals(id) && !verifiedFkPatch) {
 			return NATIVE;
 		}
 		return MOWZIE_NAGA.equals(id) ? ORDINARY : ADVANCED;
