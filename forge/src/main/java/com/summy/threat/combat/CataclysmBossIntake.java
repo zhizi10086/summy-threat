@@ -28,16 +28,16 @@ public interface CataclysmBossIntake {
 			"ancient_remnant", 12, "the_harbinger", 12,
 			"ignis", 15, "the_leviathan", 15, "netherite_monstrosity", 10, "scylla", 25);
 
-	record Profile(double healthMultiplier, double absoluteHealth, float cap, float peak, int recovery) {
+	record Profile(double healthMultiplier, double absoluteHealth, float peak, int recovery) {
 		public double anchor(double normalAnchor, double base) {
 			return Math.max(base, absoluteHealth > 0 ? absoluteHealth : normalAnchor * healthMultiplier);
 		}
 	}
 
-	record Override(ResourceLocation id, double multiplier, double absolute, double cap, double peak, int recovery) {
+	record Override(ResourceLocation id, double multiplier, double absolute, double peak, int recovery) {
 		private Profile apply(Profile defaults) {
 			return new Profile(multiplier > 0 ? multiplier : defaults.healthMultiplier, absolute,
-					cap > 0 ? (float) cap : defaults.cap, peak >= 0 ? (float) peak : defaults.peak,
+					peak >= 0 ? (float) peak : defaults.peak,
 					recovery > 0 ? recovery : defaults.recovery);
 		}
 	}
@@ -45,21 +45,19 @@ public interface CataclysmBossIntake {
 	static Override parseOverride(Object raw) {
 		if (!(raw instanceof String line)) return null;
 		String[] fields = line.strip().split("\\s*,\\s*", -1);
-		if (fields.length != 6) return null;
+		if (fields.length != 5) return null;
 		ResourceLocation id = ResourceLocation.tryParse(fields[0]);
 		if (id == null || !fields[0].contains(":")) return null;
 		try {
 			double multiplier = optional(fields[1], 0);
 			double absolute = optional(fields[2], 0);
-			double cap = optional(fields[3], 0);
-			double peak = optional(fields[4], -1);
-			int recovery = fields[5].isEmpty() ? 0 : Integer.parseInt(fields[5]);
+			double peak = optional(fields[3], -1);
+			int recovery = fields[4].isEmpty() ? 0 : Integer.parseInt(fields[4]);
 			if (!(fields[1].isEmpty() || inRange(multiplier, 0.01, 10))
 					|| !(fields[2].isEmpty() || inRange(absolute, 1, 1_000_000))
-					|| multiplier > 0 && absolute > 0 || !(fields[3].isEmpty() || inRange(cap, 1, 1_000_000))
-					|| !(fields[4].isEmpty() || inRange(peak, 0, 1))
-					|| !(fields[5].isEmpty() || recovery >= 1 && recovery <= 1200)) return null;
-			return new Override(id, multiplier, absolute, cap, peak, recovery);
+					|| multiplier > 0 && absolute > 0 || !(fields[3].isEmpty() || inRange(peak, 0, 1))
+					|| !(fields[4].isEmpty() || recovery >= 1 && recovery <= 1200)) return null;
+			return new Override(id, multiplier, absolute, peak, recovery);
 		} catch (NumberFormatException ignored) {
 			return null;
 		}
@@ -83,8 +81,7 @@ public interface CataclysmBossIntake {
 		if (id == null) return null;
 		boolean cataclysm = id.getNamespace().equals("cataclysm");
 		Profile defaults = new Profile(cataclysm && id.getPath().equals("the_harbinger") ? 1.0 : Config.CATACLYSM_HEALTH.get(),
-				0, Config.CATACLYSM_CAP_MODE.get() == Config.CataclysmCapMode.FIXED
-						? Config.CATACLYSM_CAP.get().floatValue() : 0.0F, Config.CATACLYSM_PEAK.get().floatValue(),
+				0, Config.CATACLYSM_PEAK.get().floatValue(),
 				cataclysm ? RECOVERY.getOrDefault(id.getPath(), 20) : 20);
 		for (String line : Config.CATACLYSM_OVERRIDES.get()) {
 			Override rule = parseOverride(line);
@@ -96,7 +93,6 @@ public interface CataclysmBossIntake {
 	static float cap(LivingEntity boss, float nativeCap) {
 		Profile profile = profile(boss);
 		if (profile == null) return nativeCap;
-		if (profile.cap > 0) return profile.cap;
 		// 用与生命调整相同的设计值。外部属性修饰和当前血量都不参与。
 		return (float) Math.min(Float.MAX_VALUE, nativeCap * MonsterScaler.cataclysmHealthMultiplier(boss, profile));
 	}

@@ -123,9 +123,7 @@ public final class Config {
 	/** Mod Boss 反推用的默认目标 TTK（秒；后续 Mod Boss 支持落地后启用） */
 	public static final ForgeConfigSpec.DoubleValue DEFAULT_TARGET_TTK;
 	public static final ForgeConfigSpec.BooleanValue CATACLYSM_INTAKE_ENABLED;
-	public static final ForgeConfigSpec.DoubleValue CATACLYSM_HEALTH, CATACLYSM_CAP, CATACLYSM_PEAK;
-	public static final ForgeConfigSpec.EnumValue<CataclysmCapMode> CATACLYSM_CAP_MODE;
-	public enum CataclysmCapMode { PERCENTAGE, FIXED }
+	public static final ForgeConfigSpec.DoubleValue CATACLYSM_HEALTH, CATACLYSM_PEAK;
 	public static final ForgeConfigSpec.ConfigValue<List<? extends String>> CATACLYSM_OVERRIDES;
 
 	/** 生态档位模式；FREE 为手动自由档，AUTO 在无三件套时仍落到 NONE。 */
@@ -613,20 +611,16 @@ public final class Config {
 				.defineInRange("default_target_ttk", 50.0D, 1.0D, 10_000.0D);
 		builder.pop();
 
-		builder.comment("仅接管受支持灾变版本的限伤 Boss，TL0、未缩放实体及 none 档使用原生入伤。")
+		builder.comment("仅接管受支持灾变版本的限伤 Boss，按 ST 设计生命倍率放大原生单次上限。",
+				"TL0、未缩放实体及 none 档使用原生入伤。")
 				.push("cataclysm_boss_intake");
 		CATACLYSM_INTAKE_ENABLED = builder.define("enabled", true);
 		CATACLYSM_HEALTH = builder.comment("TL20 满生态生命锚点倍率；先驱者默认 1.0。")
 				.defineInRange("health_multiplier", 0.60D, 0.01D, 10.0D);
-		CATACLYSM_CAP_MODE = builder.comment("PERCENTAGE：保留原生单击上限与基础生命的比例；FIXED：统一使用 damage_cap。",
-				"实体覆盖写入的单次上限在两种模式下都优先。")
-				.defineEnum("cap_mode", CataclysmCapMode.PERCENTAGE);
-		CATACLYSM_CAP = builder.comment("FIXED 模式的单击绝对上限。")
-				.defineInRange("damage_cap", 256.0D, 1.0D, 1_000_000.0D);
 		CATACLYSM_PEAK = builder.defineInRange("reduction_peak", 0.15D, 0.0D, 1.0D);
-		CATACLYSM_OVERRIDES = builder.comment("每项格式：实体ID,生命倍率,绝对生命锚点,单次上限,减伤峰值,恢复游戏刻。",
+		CATACLYSM_OVERRIDES = builder.comment("每项格式：实体ID,生命倍率,绝对生命锚点,减伤峰值,恢复游戏刻。",
 				"留空继承，前两个生命字段互斥。同实体以第一项为准。",
-				"示例：cataclysm:the_harbinger,,35000,256,0.15,12")
+				"示例：cataclysm:the_harbinger,,35000,0.15,12")
 				.defineListAllowEmpty("entity_overrides", List.of(),
 						element -> com.summy.threat.combat.CataclysmBossIntake.parseOverride(element) != null);
 		builder.pop();
