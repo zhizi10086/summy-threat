@@ -25,16 +25,16 @@ public abstract class CataclysmAnimatedBossIntakeMixin implements CataclysmBossI
 		return CataclysmBossIntake.cap((LivingEntity) (Object) this, original);
 	}
 
-	// 3.16：只跳过原生线性折算，保留其成功分支供回退原档时使用。
+	// 线性结构只跳过原生折算，保留其成功分支供回退原档时使用。
 	@ModifyExpressionValue(method = HURT, require = 0, at = @At(value = "INVOKE",
 			target = SELF + "ReducedDamage(Lnet/minecraft/world/damagesource/DamageSource;)Z", ordinal = 0))
 	private boolean summyThreat$skipLegacyReduction(boolean original) {
 		return original && CataclysmBossIntake.profile((LivingEntity) (Object) this) == null;
 	}
 
-	// 3.31：从原生动态旁路分支跳过桶，距离衰减和回血冷却仍由灾变结算。
+	// 桶结构的第二个标签检查只控制桶；线性结构第二个标签是回血冷却，保留原值。
 	@WrapOperation(method = HURT, at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/world/damagesource/DamageSource;m_269533_(Lnet/minecraft/tags/TagKey;)Z"))
+			target = "Lnet/minecraft/world/damagesource/DamageSource;m_269533_(Lnet/minecraft/tags/TagKey;)Z", ordinal = 1))
 	private boolean summyThreat$skipBucket(DamageSource source, TagKey<DamageType> tag, Operation<Boolean> original) {
 		return original.call(source, tag) || CataclysmBossIntake.DYNAMIC_BYPASS.equals(tag)
 				&& CataclysmBossIntake.profile((LivingEntity) (Object) this) != null;

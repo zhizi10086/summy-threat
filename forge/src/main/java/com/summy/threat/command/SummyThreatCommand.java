@@ -545,6 +545,10 @@ public final class SummyThreatCommand {
 							+ "请使用默认身份，Boss 由标签或 mod_boss_ids 判定"));
 			return 0;
 		}
+		if ("eximus".equals(kind) && !MonsterScaler.allowsAdvancedRoles(living)) {
+			source.sendFailure(Component.literal("该实体只接受普通敌对生物缩放"));
+			return 0;
+		}
 		if ("leader".equals(kind) && !MonsterScaler.isLeaderEligible(living)) {
 			source.sendFailure(Component.literal("区域首领只能是可缩放的普通敌对生物"));
 			return 0;

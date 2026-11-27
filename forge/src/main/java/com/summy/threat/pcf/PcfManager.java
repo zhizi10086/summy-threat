@@ -204,7 +204,7 @@ public final class PcfManager {
 
 	@SubscribeEvent
 	public static void onBossDeath(LivingDeathEvent event) {
-		if (!ScalingState.enabled()) {
+		if (!ScalingState.enabled() || !MonsterScaler.allowsAdvancedRoles(event.getEntity())) {
 			return;
 		}
 		ServerPlayer killer = playerOf(event.getSource());

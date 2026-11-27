@@ -14,6 +14,8 @@ import com.summy.threat.eximus.EximusArchetype;
 import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.leader.LeaderAbilityState;
 import com.summy.threat.leader.LeaderAbilityTexts;
+import com.summy.threat.leader.LeaderActiveEffects;
+import com.summy.threat.leader.LeaderAuraEffects;
 import com.summy.threat.leader.LegendaryResistance;
 import com.summy.threat.legendary.LegendaryActionState;
 import com.summy.threat.pcf.CdfManager;
@@ -116,6 +118,9 @@ public final class MonsterScaler {
 
 	/** 统一写入区域首领待应用身份；结构候选和手动生成共用。 */
 	public static void markLeaderCandidate(LivingEntity entity, int tl, boolean manual) {
+		if (!allowsAdvancedRoles(entity)) {
+			return;
+		}
 		CompoundTag data = entity.getPersistentData();
 		data.putBoolean(TAG_LEADER, true);
 		data.putBoolean(TAG_LEADER_PENDING, true);
@@ -142,10 +147,30 @@ public final class MonsterScaler {
 		if (event.getLevel().isClientSide()) {
 			return;
 		}
-		if (!(event.getEntity() instanceof Mob mob) || !isScalable(mob)) {
+		if (!(event.getEntity() instanceof Mob mob)) {
 			return;
 		}
+		MobParticipation participation = MobParticipation.forEntity(mob);
+		if (participation == MobParticipation.NATIVE) {
+			clearRestrictedScaling(mob, true);
+			return;
+		}
+		if (!isScalable(mob)) {
+			return;
+		}
+		ServerLevel level = (ServerLevel) event.getLevel();
 		CompoundTag data = mob.getPersistentData();
+		if (participation == MobParticipation.ORDINARY && hasAdvancedState(data)) {
+			int savedTl = data.getInt(TAG_TL);
+			boolean hadScaling = data.getBoolean(TAG_SCALED);
+			float healthFraction = clearRestrictedScaling(mob, false);
+			if (ScalingState.enabled() && mob.isAlive()) {
+				int tl = hadScaling ? savedTl : TlSelector.select(level, mob, Kind.NORMAL);
+				scaleNow(mob, tl, Kind.NORMAL, true, healthFraction);
+			}
+			auditJoin(mob, level);
+			return;
+		}
 		if (data.getBoolean(TAG_SCALED)) {
 			if (event.loadedFromDisk() || data.getLong(TAG_SESSION) != sessionToken) {
 				restoreScaled(mob);
@@ -163,8 +188,16 @@ public final class MonsterScaler {
 			auditJoin(mob, (ServerLevel) event.getLevel());
 			return;
 		}
-		scaleNow(mob, TlSelector.select((ServerLevel) event.getLevel(), mob, kindOf(mob)));
-		auditJoin(mob, (ServerLevel) event.getLevel());
+		Kind kind = kindOf(mob);
+		if (event.loadedFromDisk() && MobParticipation.preservesHealthOnFirstLoad(mob)) {
+			// 安装 Fk 或恢复 TL 后首次接管旧实体时，保留已经损失的生命。
+			if (mob.isAlive()) {
+				scaleNow(mob, TlSelector.select(level, mob, kind), kind, true, healthFraction(mob));
+			}
+		} else {
+			scaleNow(mob, TlSelector.select(level, mob, kind), kind);
+		}
+		auditJoin(mob, level);
 	}
 
 	private static void auditJoin(Mob mob, ServerLevel level) {
@@ -183,13 +216,15 @@ public final class MonsterScaler {
 
 	/** 是否属于"敌对生物"（含史莱姆等 Enemy 接口实现）或末影龙 */
 	public static boolean isScalable(LivingEntity entity) {
-		return entity instanceof Enemy || entity instanceof EnderDragon
-				|| entity.getPersistentData().getBoolean(TAG_BOSS) || isAutoModBoss(entity);
+		MobParticipation participation = MobParticipation.forEntity(entity);
+		return participation != MobParticipation.NATIVE && (participation == MobParticipation.ORDINARY
+				|| entity instanceof Enemy || entity instanceof EnderDragon
+				|| entity.getPersistentData().getBoolean(TAG_BOSS) || isAutoModBoss(entity));
 	}
 
 	/** 判定类别（实体类型 + 命令打的标记） */
 	public static Kind kindOf(LivingEntity entity) {
-		if (isSpawnerSource(entity)) {
+		if (!allowsAdvancedRoles(entity) || isSpawnerSource(entity)) {
 			return Kind.NORMAL;
 		}
 		if (entity instanceof Warden || entity instanceof EnderDragon || entity instanceof WitherBoss) {
@@ -212,6 +247,14 @@ public final class MonsterScaler {
 		return kindOf(entity) == Kind.BOSS;
 	}
 
+	public static boolean isNativeOnly(LivingEntity entity) {
+		return MobParticipation.forEntity(entity) == MobParticipation.NATIVE;
+	}
+
+	public static boolean allowsAdvancedRoles(LivingEntity entity) {
+		return MobParticipation.forEntity(entity) == MobParticipation.ADVANCED;
+	}
+
 	private static boolean isAutoModBoss(LivingEntity entity) {
 		return Config.SPEC.isLoaded() && Config.AUTO_CALCULATE_MOD_BOSS.get()
 				&& PcfManager.isConfiguredBossId(net.minecraft.world.entity.EntityType.getKey(entity.getType()).toString());
@@ -230,6 +273,15 @@ public final class MonsterScaler {
 	 * @param allowNecro 是否允许亡灵增援进入能力池；召唤体传 false，避免代际连锁。
 	 */
 	public static boolean scaleNow(LivingEntity entity, int tl, Kind kind, boolean allowNecro) {
+		return scaleNow(entity, tl, kind, allowNecro, -1.0F);
+	}
+
+	private static boolean scaleNow(LivingEntity entity, int tl, Kind kind, boolean allowNecro, float savedHealthFraction) {
+		MobParticipation participation = MobParticipation.forEntity(entity);
+		if (participation == MobParticipation.NATIVE
+				|| participation == MobParticipation.ORDINARY && kind != Kind.NORMAL) {
+			return false;
+		}
 		tl = ScalingState.clampTl(tl);
 		CompoundTag forcedData = entity.getPersistentData();
 		boolean forcedFixedLeader = isFixedLeaderType(entity)
@@ -250,11 +302,11 @@ public final class MonsterScaler {
 		if (forcedFixedLeader && kind != Kind.BOSS) {
 			kind = Kind.LEADER;
 		}
+		if (participation == MobParticipation.ORDINARY || isSpawnerSource(entity)) {
+			kind = Kind.NORMAL;
+		}
 		if (kind == Kind.LEADER && tl < 10) {
 			return false;
-		}
-		if (isSpawnerSource(entity)) {
-			kind = Kind.NORMAL;
 		}
 		// 原版领队的 MAX_HEALTH 是 MULTIPLY_TOTAL；不剥离会与 M/E/首领倍率相乘（2–5 倍污染）
 		stripVanillaLeaderHealthBonus(entity);
@@ -269,7 +321,11 @@ public final class MonsterScaler {
 		data.putBoolean(TAG_EXIMUS, kind == Kind.EXIMUS);
 		data.putInt(TAG_TL, tl);
 		refreshCataclysmBossHealth(entity);
-		entity.setHealth(alreadyScaled ? previousHealth : entity.getMaxHealth());
+		if (savedHealthFraction >= 0.0F) {
+			restoreHealthFraction(entity, savedHealthFraction);
+		} else {
+			entity.setHealth(alreadyScaled ? previousHealth : entity.getMaxHealth());
+		}
 		if (kind != Kind.LEADER) {
 			data.remove(TAG_FIXED_LEADER);
 			data.remove(TAG_MANUAL_LEADER);
@@ -344,13 +400,90 @@ public final class MonsterScaler {
 			return;
 		}
 		// 旧存档没有永久属性修饰时，按旧口径重建上限，再恢复存档里的当前生命。
-		ScalingValues values = applyBaseAttributes(entity, kindOf(entity),
+		Kind savedKind = kindOf(entity);
+		if (!allowsAdvancedRoles(entity)) {
+			// 旧版使用临时修饰时，先还原保存时的上限，供入场迁移读取血量比例。
+			if (data.getBoolean(TAG_BOSS)) {
+				savedKind = Kind.BOSS;
+			} else if (data.getBoolean(TAG_LEADER)) {
+				savedKind = Kind.LEADER;
+			} else if (data.getBoolean(TAG_EXIMUS)) {
+				savedKind = Kind.EXIMUS;
+			}
+		}
+		ScalingValues values = applyBaseAttributes(entity, savedKind,
 				ScalingState.clampTl(data.getInt(TAG_TL)), true);
 		data.putDouble(TAG_HARDCODED_ATTACK_MULTIPLIER, values.attackMultiplier());
 		data.putBoolean(TAG_PERSISTENT_ATTRIBUTES, true);
 		if (Float.isFinite(savedHealth)) {
 			entity.setHealth(savedHealth);
 		}
+	}
+
+	private static boolean hasAdvancedState(CompoundTag data) {
+		return data.getBoolean(TAG_BOSS) || data.getBoolean(TAG_LEADER) || data.getBoolean(TAG_EXIMUS)
+				|| data.getBoolean(TAG_LEADER_PENDING) || data.contains(TAG_ARCHETYPE)
+				|| data.contains(LeaderAbilityState.TAG_LEADER_ABILITIES);
+	}
+
+	private static float clearRestrictedScaling(LivingEntity entity, boolean nativeOnly) {
+		CompoundTag data = entity.getPersistentData();
+		float previousMaxHealth = entity.getMaxHealth();
+		float healthFraction = healthFraction(entity);
+		if (data.getAllKeys().stream().noneMatch(key -> key.startsWith("summy_threat:"))) {
+			return healthFraction;
+		}
+
+		data.remove(TAG_SCALED);
+		data.remove(TAG_TL);
+		data.remove(TAG_SESSION);
+		data.remove(TAG_PERSISTENT_ATTRIBUTES);
+		data.remove(TAG_HARDCODED_ATTACK_MULTIPLIER);
+		clearLeaderCandidate(entity, true);
+		data.remove(TAG_LEADER_STRUCTURE);
+		data.remove(TAG_PCF);
+		data.remove(TAG_EXIMUS);
+		data.remove(TAG_BOSS);
+
+		// 清理只按 ST 自己的 UUID 与标签进行，原生阶段、第三方修饰与实体 UUID 由各自所有者管理。
+		removeModifier(entity.getAttribute(Attributes.ARMOR), ID_ARMOR);
+		removeModifier(entity.getAttribute(Attributes.ARMOR_TOUGHNESS), ID_TOUGHNESS);
+		removeModifier(entity.getAttribute(Attributes.MAX_HEALTH), ID_HEALTH);
+		removeModifier(entity.getAttribute(Attributes.ATTACK_DAMAGE), ID_ATTACK);
+		removeModifier(entity.getAttribute(Attributes.MOVEMENT_SPEED), ID_SPEED);
+		setArchetype(entity, "");
+		data.remove(TAG_ABILITIES);
+		AbilityEffects.refreshStaticModifiers(entity, 0);
+		data.remove(LeaderAbilityState.TAG_LEADER_ABILITIES);
+		LeaderAuraEffects.cleanupLeader(entity);
+		LeaderActiveEffects.cleanupLeader(entity);
+		EximusShield.clear(entity);
+		LegendaryResistance.clear(entity);
+		com.summy.threat.boss.BossCombat.refresh(entity);
+		LegendaryActionState.clear(entity);
+		if (nativeOnly) {
+			new ArrayList<>(data.getAllKeys()).stream()
+					.filter(key -> key.startsWith("summy_threat:")).forEach(data::remove);
+		}
+		if (entity.getMaxHealth() != previousMaxHealth) {
+			restoreHealthFraction(entity, healthFraction);
+		}
+		return healthFraction;
+	}
+
+	private static void removeModifier(AttributeInstance attribute, UUID id) {
+		if (attribute != null && attribute.getModifier(id) != null) {
+			attribute.removeModifier(id);
+		}
+	}
+
+	private static float healthFraction(LivingEntity entity) {
+		float maxHealth = entity.getMaxHealth();
+		return maxHealth > 0.0F ? entity.getHealth() / maxHealth : 0.0F;
+	}
+
+	private static void restoreHealthFraction(LivingEntity entity, float healthFraction) {
+		entity.setHealth(Math.min(1.0F, Math.max(0.0F, healthFraction)) * entity.getMaxHealth());
 	}
 
 	private static void restoreScaled(LivingEntity entity) {
@@ -418,6 +551,9 @@ public final class MonsterScaler {
 
 	public static void setArchetype(LivingEntity entity, String archetypeId) {
 		String next = archetypeId == null ? "" : archetypeId.trim().toLowerCase(java.util.Locale.ROOT);
+		if (!next.isEmpty() && !allowsAdvancedRoles(entity)) {
+			return;
+		}
 		CompoundTag data = entity.getPersistentData();
 		String old = data.getString(TAG_ARCHETYPE);
 		if (next.isEmpty()) {
@@ -439,7 +575,7 @@ public final class MonsterScaler {
 	 */
 	public static double hardcodedAttackMultiplier(LivingEntity entity) {
 		CompoundTag data = entity.getPersistentData();
-		if (!data.getBoolean(TAG_SCALED) || !ScalingState.enabled()) {
+		if (isNativeOnly(entity) || !data.getBoolean(TAG_SCALED) || !ScalingState.enabled()) {
 			return 1.0D;
 		}
 		if (data.contains(TAG_HARDCODED_ATTACK_MULTIPLIER)) {
@@ -734,7 +870,7 @@ public final class MonsterScaler {
 
 	/** 普通敌对怪均可成为区域首领；Boss 由上层身份优先级排除。 */
 	public static boolean isLeaderEligible(LivingEntity entity) {
-		return entity instanceof Enemy && !isBoss(entity);
+		return allowsAdvancedRoles(entity) && entity instanceof Enemy && !isBoss(entity);
 	}
 
 	public static boolean isFixedLeaderType(LivingEntity entity) {

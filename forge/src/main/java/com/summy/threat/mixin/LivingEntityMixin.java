@@ -52,14 +52,17 @@ public abstract class LivingEntityMixin {
 			)
 	)
 	private float summyThreat$customArmorFormula(float original, DamageSource source, float amount) {
+		LivingEntity self = (LivingEntity) (Object) this;
+		if (MonsterScaler.isNativeOnly(self)) {
+			return original;
+		}
 		if (!ArmorDamageFormula.enabled()) {
-			double points = ArmorReductionContext.consume((LivingEntity) (Object) this, source);
+			double points = ArmorReductionContext.consume(self, source);
 			return (float) (original + amount * points / 100.0D);
 		}
 		if (source == null) {
 			return original;
 		}
-		LivingEntity self = (LivingEntity) (Object) this;
 		return (float) ArmorDamageFormula.armorAbsorb(self, source, amount);
 	}
 

@@ -42,7 +42,8 @@ public final class LeaderSpawnController {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onPositionCheck(MobSpawnEvent.PositionCheck event) {
-		if (event.getSpawner() == null && event.getSpawnType() != MobSpawnType.SPAWNER) {
+		if (!MonsterScaler.allowsAdvancedRoles(event.getEntity())
+				|| event.getSpawner() == null && event.getSpawnType() != MobSpawnType.SPAWNER) {
 			return;
 		}
 		normalizeSpawner(event.getEntity());
@@ -51,6 +52,9 @@ public final class LeaderSpawnController {
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onFinalizeSpawn(MobSpawnEvent.FinalizeSpawn event) {
 		Mob mob = event.getEntity();
+		if (!MonsterScaler.allowsAdvancedRoles(mob)) {
+			return;
+		}
 		if (event.getSpawnType() == MobSpawnType.SPAWNER || event.getSpawner() != null
 				|| MonsterScaler.isSpawnerSource(mob)) {
 			normalizeSpawner(mob);
@@ -81,7 +85,8 @@ public final class LeaderSpawnController {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onEntityJoin(EntityJoinLevelEvent event) {
-		if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)) {
+		if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)
+				|| !MonsterScaler.allowsAdvancedRoles(mob)) {
 			return;
 		}
 		ServerLevel level = (ServerLevel) event.getLevel();

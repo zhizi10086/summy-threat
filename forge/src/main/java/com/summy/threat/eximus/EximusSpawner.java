@@ -24,7 +24,7 @@ public final class EximusSpawner {
 			return;
 		}
 		Mob mob = event.getEntity();
-		if (!MonsterScaler.isScalable(mob)) {
+		if (!MonsterScaler.isScalable(mob) || !MonsterScaler.allowsAdvancedRoles(mob)) {
 			return;
 		}
 		// Boss 类不参与自然卓越者；包含显式与 mod_boss_ids 自动识别的 Mod Boss。

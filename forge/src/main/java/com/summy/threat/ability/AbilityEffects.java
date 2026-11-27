@@ -109,6 +109,9 @@ public final class AbilityEffects {
 
 	/** 写入能力（逗号分隔；空串 = 无能力），并重刷静态修饰符（迅捷 / 力量 / 狂怒）。 */
 	public static void setAbilities(LivingEntity entity, int tl, String csv) {
+		if (MonsterScaler.isNativeOnly(entity)) {
+			return;
+		}
 		String old = entity.getPersistentData().getString(MonsterScaler.TAG_ABILITIES);
 		entity.getPersistentData().putString(MonsterScaler.TAG_ABILITIES, csv);
 		refreshStaticModifiers(entity, tl);

@@ -118,7 +118,8 @@ public enum SpawnRegion {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onPositionCheck(MobSpawnEvent.PositionCheck event) {
-		if (event.getSpawner() != null || event.getSpawnType() == MobSpawnType.SPAWNER) {
+		if (!MonsterScaler.isNativeOnly(event.getEntity())
+				&& (event.getSpawner() != null || event.getSpawnType() == MobSpawnType.SPAWNER)) {
 			event.getEntity().getPersistentData().putString(
 					TAG_SPAWN_TYPE, MobSpawnType.SPAWNER.name());
 		}

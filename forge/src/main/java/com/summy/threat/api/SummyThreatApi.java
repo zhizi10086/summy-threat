@@ -214,6 +214,9 @@ public final class SummyThreatApi {
 
 	public static String setArchetype(LivingEntity entity, String id) {
 		String normalized = id == null ? "" : id.trim().toLowerCase(Locale.ROOT);
+		if (!normalized.isEmpty() && !MonsterScaler.allowsAdvancedRoles(entity)) {
+			throw new IllegalArgumentException("该实体不能写入卓越者原型");
+		}
 		if (MonsterScaler.isSpawnerSource(entity) && !normalized.isEmpty()) {
 			throw new IllegalArgumentException("刷怪笼来源实体不能写入卓越者原型");
 		}
@@ -241,6 +244,10 @@ public final class SummyThreatApi {
 						? (tl < 10 ? MonsterScaler.Kind.NORMAL : MonsterScaler.Kind.LEADER)
 						: MonsterScaler.Kind.NORMAL)
 				: parseKind(requestedKind);
+		if (!MonsterScaler.allowsAdvancedRoles(living)
+				&& (parsedKind != MonsterScaler.Kind.NORMAL || archetype != null && !archetype.isBlank())) {
+			throw new IllegalArgumentException("该实体只接受普通敌对生物缩放：" + entityId);
+		}
 		if (!automatic && MonsterScaler.isFixedLeaderType(living)
 				&& parsedKind != MonsterScaler.Kind.LEADER && parsedKind != MonsterScaler.Kind.BOSS) {
 			throw new IllegalArgumentException("远古守卫者与猪灵蛮兵只能按区域首领或 Boss 生成");

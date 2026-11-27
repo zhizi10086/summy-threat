@@ -1,0 +1,93 @@
+package com.summy.threat.scaling;
+
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraftforge.fml.ModList;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.transformer.meta.MixinMerged;
+
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+
+/** 按完整实体 ID 划定兼容边界，避免同名或同模组实体一起被排除。 */
+enum MobParticipation {
+	NATIVE,
+	ORDINARY,
+	ADVANCED;
+
+	private static final ResourceLocation SLIDER = new ResourceLocation("aether", "slider");
+	private static final ResourceLocation SUN_SPIRIT = new ResourceLocation("aether", "sun_spirit");
+	private static final ResourceLocation WROUGHTNAUT = new ResourceLocation("mowziesmobs", "ferrous_wroughtnaut");
+	private static final ResourceLocation MOWZIE_NAGA = new ResourceLocation("mowziesmobs", "naga");
+	private static final String FK_ID = "fkferrouswroughtnaut";
+	private static final String FK_MIXIN = "io.zershyan.fkferrouswroughtnaut.mixin.MixinEntityWroughtnaut";
+	private static final String VERIFIED_FK_SHA256 =
+			"577f0e19f1f1e19724c5998f8e82d8ed3dc3f5fbeb8393577ed4d0341fec8268";
+
+	private static final ClassValue<Boolean> VERIFIED_FK = new ClassValue<>() {
+		@Override
+		protected Boolean computeValue(Class<?> type) {
+			return verifiedFkApplied(type);
+		}
+	};
+
+	static MobParticipation forEntity(LivingEntity entity) {
+		ResourceLocation id = EntityType.getKey(entity.getType());
+		return forId(id, WROUGHTNAUT.equals(id) && VERIFIED_FK.get(entity.getClass()));
+	}
+
+	static boolean preservesHealthOnFirstLoad(LivingEntity entity) {
+		ResourceLocation id = EntityType.getKey(entity.getType());
+		return WROUGHTNAUT.equals(id) || MOWZIE_NAGA.equals(id);
+	}
+
+	static MobParticipation forId(ResourceLocation id, boolean verifiedFkPatch) {
+		if (SLIDER.equals(id) || SUN_SPIRIT.equals(id) || WROUGHTNAUT.equals(id) && !verifiedFkPatch) {
+			return NATIVE;
+		}
+		return MOWZIE_NAGA.equals(id) ? ORDINARY : ADVANCED;
+	}
+
+	private static boolean verifiedFkApplied(Class<?> type) {
+		ModList mods = ModList.get();
+		var file = mods == null ? null : mods.getModFileById(FK_ID);
+		if (file == null) {
+			return false;
+		}
+		// 同 ID 的包也可能缺失目标注入。同时验证首轮官方包指纹和实际合入的受击处理器。
+		try (var input = Files.newInputStream(file.getFile().getFilePath())) {
+			MessageDigest digest = MessageDigest.getInstance("SHA-256");
+			byte[] buffer = new byte[8192];
+			for (int count; (count = input.read(buffer)) != -1;) {
+				digest.update(buffer, 0, count);
+			}
+			if (!VERIFIED_FK_SHA256.equals(HexFormat.of().formatHex(digest.digest()))) {
+				return false;
+			}
+			for (Class<?> current = type; current != null; current = current.getSuperclass()) {
+				for (Method method : current.getDeclaredMethods()) {
+					MixinMerged merged = method.getAnnotation(MixinMerged.class);
+					if (merged != null && FK_MIXIN.equals(merged.mixin()) && isHurtHandler(method)) {
+						return true;
+					}
+				}
+			}
+		} catch (IOException | NoSuchAlgorithmException | LinkageError | SecurityException e) {
+			return false;
+		}
+		return false;
+	}
+
+	private static boolean isHurtHandler(Method method) {
+		Class<?>[] parameters = method.getParameterTypes();
+		return method.getReturnType() == void.class && parameters.length == 3
+				&& parameters[0] == DamageSource.class && parameters[1] == float.class
+				&& parameters[2] == CallbackInfoReturnable.class;
+	}
+}
