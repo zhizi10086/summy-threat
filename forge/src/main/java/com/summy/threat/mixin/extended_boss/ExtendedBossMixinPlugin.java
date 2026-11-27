@@ -1,11 +1,13 @@
 package com.summy.threat.mixin.extended_boss;
 
 import net.minecraftforge.fml.loading.LoadingModList;
+import net.minecraftforge.forgespi.locating.IModFile;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -19,10 +21,20 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Set;
 
-/** 已核实的扣血结构才接入。陌生版本与未安装时使用原生路径。 */
+/** 只接入已核实的无名守卫者限伤、存档恢复与吸血结构。 */
 public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 	private static final Logger LOGGER = LoggerFactory.getLogger("summy_threat/extended_boss");
 	private static final String ROOT = "com/eeeab/eeeabsmobs/sever/";
+	private static final String EEEAB_MOB = ROOT + "entity/EEEABMobEntity";
+	static final String GUARDIAN_CLASS = "com.eeeab.eeeabsmobs.sever.entity.guling.EntityNamelessGuardian";
+	private static final String GUARDIAN_OWNER = ROOT + "entity/guling/EntityNamelessGuardian";
+	private static final String LIVING = "net/minecraft/world/entity/LivingEntity";
+	private static final String SET_HEALTH = "m_21153_";
+	private static final String SET_HEALTH_DESC = "(F)V";
+	private static final String GET_MAX_HEALTH = "m_21233_";
+	static final String LEECH_MAX_HEALTH = "L" + GUARDIAN_OWNER + ";" + GET_MAX_HEALTH + "()F";
+	static final String LEECH_METHOD = "guardianHurtTarget(Lnet/minecraft/world/damagesource/DamageSource;L"
+			+ GUARDIAN_OWNER + ";L" + LIVING + ";FFFZZZ)Z";
 	private static final String CAP = ROOT + "config/EMConfigHandler$DamageCapConfig";
 	static final String CAP_METHOD = "getNewHealthByCap(FL" + CAP + ";)F";
 	private static final String CONFIG_VALUE = "net/minecraftforge/common/ForgeConfigSpec$DoubleValue";
@@ -32,16 +44,69 @@ public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 		var mods = LoadingModList.get();
 		var file = mods == null ? null : mods.getModFileById("eeeabsmobs");
 		if (file == null) return false;
-		var node = new ClassNode();
-		try (var input = Files.newInputStream(file.getFile().findResource(targetClassName.replace('.', '/') + ".class"))) {
-			new ClassReader(input).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+		String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
+		String owner = targetClassName.replace('.', '/');
+		boolean matches;
+		try {
+			matches = switch (mixin) {
+				case "NamelessGuardianCap" -> owner.equals(EEEAB_MOB) && capStructure(readClass(file.getFile(), owner));
+				case "NamelessGuardianRestoreMixin" -> owner.equals(LIVING) && restoreStructure(file.getFile());
+				case "NamelessGuardianLeechMixin" -> owner.equals(GUARDIAN_OWNER) && leechStructure(readClass(file.getFile(), owner));
+				default -> false;
+			};
 		} catch (IOException | IllegalArgumentException error) {
-			LOGGER.info("无名守卫者限伤桥接：无法读取目标结构，保留原生（{}）", error.toString());
+			LOGGER.info("无名守卫者桥接 {}：无法读取目标结构，保留原生（{}）", mixin, error.toString());
 			return false;
 		}
-		boolean matches = capStructure(node);
-		LOGGER.info("无名守卫者限伤桥接：{}", matches ? "已启用" : "目标不匹配，保留原生");
+		LOGGER.info("无名守卫者桥接 {}：{}", mixin, matches ? "已启用" : "目标不匹配，保留原生");
 		return matches;
+	}
+
+	private static ClassNode readClass(IModFile file, String owner) throws IOException {
+		var node = new ClassNode();
+		try (var input = Files.newInputStream(file.findResource(owner + ".class"))) {
+			new ClassReader(input).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+		}
+		return node;
+	}
+
+	private static boolean restoreStructure(IModFile file) throws IOException {
+		// 守卫者沿继承链使用 EEEAB 的战斗 setter；若上游改写了这条路径，就交还原生读档。
+		for (String owner = GUARDIAN_OWNER; owner.startsWith(ROOT); ) {
+			var node = readClass(file, owner);
+			var setters = node.methods.stream().filter(m -> m.name.equals(SET_HEALTH) && m.desc.equals(SET_HEALTH_DESC)).toList();
+			if (owner.equals(EEEAB_MOB)) {
+				if (setters.size() != 1) return false;
+				boolean usesCap = false;
+				boolean writesHealth = false;
+				for (var instruction : setters.get(0).instructions) {
+					usesCap |= invokes(instruction, Opcodes.INVOKEVIRTUAL, EEEAB_MOB, "getNewHealthByCap", "(FL" + CAP + ";)F");
+					writesHealth |= invokes(instruction, Opcodes.INVOKESPECIAL, node.superName, SET_HEALTH, SET_HEALTH_DESC);
+				}
+				return usesCap && writesHealth;
+			}
+			if (!setters.isEmpty()) return false;
+			owner = node.superName;
+		}
+		return false;
+	}
+
+	static boolean leechStructure(ClassNode node) {
+		var methods = node.methods.stream().filter(m -> (m.name + m.desc).equals(LEECH_METHOD)).toList();
+		if (methods.size() != 1) return false;
+		int healthReads = 0;
+		int leechTerms = 0;
+		for (var instruction : methods.get(0).instructions) {
+			if (invokes(instruction, Opcodes.INVOKEVIRTUAL, GUARDIAN_OWNER, GET_MAX_HEALTH, "()F")) healthReads++;
+			if (!(instruction instanceof VarInsnNode receiver) || receiver.getOpcode() != Opcodes.ALOAD || receiver.var != 2) continue;
+			var getter = next(instruction);
+			var coefficient = next(getter);
+			var product = next(coefficient);
+			if (invokes(getter, Opcodes.INVOKEVIRTUAL, GUARDIAN_OWNER, GET_MAX_HEALTH, "()F")
+					&& coefficient instanceof LdcInsnNode constant && Float.valueOf(0.015F).equals(constant.cst)
+					&& product != null && product.getOpcode() == Opcodes.FMUL) leechTerms++;
+		}
+		return healthReads == 1 && leechTerms == 1;
 	}
 
 	static boolean capStructure(ClassNode node) {

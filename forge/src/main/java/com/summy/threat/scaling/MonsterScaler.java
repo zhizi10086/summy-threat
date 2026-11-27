@@ -769,6 +769,16 @@ public final class MonsterScaler {
 		return applied == null ? 1.0D : 1.0D + applied.getAmount();
 	}
 
+	/** 在不变更实体属性的情况下，只去掉 ST 生命修饰；保留原模组配置和其他原生修饰。 */
+	public static float healthWithoutThreatMultiplier(LivingEntity entity) {
+		var health = entity.getAttribute(Attributes.MAX_HEALTH);
+		if (health == null || health.getModifier(ID_HEALTH) == null) return entity.getMaxHealth();
+		var original = new AttributeInstance(health.getAttribute(), ignored -> {});
+		original.replaceFrom(health);
+		original.removeModifier(ID_HEALTH);
+		return (float) original.getValue();
+	}
+
 	/** 复用生成时写入的 TL 与生态进度，计算灾变方案下的设计生命倍率。 */
 	public static double cataclysmHealthMultiplier(LivingEntity entity,
 			com.summy.threat.combat.CataclysmBossIntake.Profile profile) {

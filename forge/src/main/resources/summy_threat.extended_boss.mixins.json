@@ -3,7 +3,8 @@
   "minVersion": "0.8",
   "package": "com.summy.threat.mixin.extended_boss",
   "compatibilityLevel": "JAVA_17",
+  "refmap": "summy-threat.refmap.json",
   "plugin": "com.summy.threat.mixin.extended_boss.ExtendedBossMixinPlugin",
-  "mixins": ["NamelessGuardianCap"],
+  "mixins": ["NamelessGuardianCap", "NamelessGuardianRestoreMixin", "NamelessGuardianLeechMixin"],
   "injectors": { "defaultRequire": 1 }
 }

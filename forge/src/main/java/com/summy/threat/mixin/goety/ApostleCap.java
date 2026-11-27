@@ -19,6 +19,6 @@ abstract class ApostleCap {
 			at = @At(value = "INVOKE", target = "Ljava/lang/Math;min(FF)F"),
 			remap = false, index = 1, require = 1, allow = 1)
 	private float summyThreat$scaleCap(float nativeCap) {
-		return GoetyBossIntake.apostleCap((LivingEntity) (Object) this, nativeCap);
+		return GoetyBossIntake.cap((LivingEntity) (Object) this, nativeCap);
 	}
 }

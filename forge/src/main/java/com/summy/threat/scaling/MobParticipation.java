@@ -1,5 +1,6 @@
 package com.summy.threat.scaling;
 
+import com.summy.threat.compat.GoetyBossIntake;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
@@ -26,6 +27,7 @@ enum MobParticipation {
 	private static final ResourceLocation IMMORTAL = new ResourceLocation("eeeabsmobs", "immortal");
 	private static final ResourceLocation WROUGHTNAUT = new ResourceLocation("mowziesmobs", "ferrous_wroughtnaut");
 	private static final ResourceLocation MOWZIE_NAGA = new ResourceLocation("mowziesmobs", "naga");
+	private static final ResourceLocation APOSTLE = new ResourceLocation("goety", "apostle");
 	private static final String FK_ID = "fkferrouswroughtnaut";
 	private static final String FK_MIXIN = "io.zershyan.fkferrouswroughtnaut.mixin.MixinEntityWroughtnaut";
 	private static final String VERIFIED_FK_SHA256 =
@@ -40,6 +42,7 @@ enum MobParticipation {
 
 	static MobParticipation forEntity(LivingEntity entity) {
 		ResourceLocation id = EntityType.getKey(entity.getType());
+		if (APOSTLE.equals(id) && GoetyBossIntake.keepsNativeApostle(entity)) return NATIVE;
 		return forId(id, WROUGHTNAUT.equals(id) && VERIFIED_FK.get(entity.getClass()));
 	}
 

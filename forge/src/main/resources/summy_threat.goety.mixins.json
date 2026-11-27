@@ -8,7 +8,8 @@
     "ApostleCap",
     "VizierCap",
     "RedstoneMonstrosityCap",
-    "EnderKeeperCap"
+    "EnderKeeperCap",
+    "SharedBossCap"
   ],
   "injectors": {
     "defaultRequire": 1

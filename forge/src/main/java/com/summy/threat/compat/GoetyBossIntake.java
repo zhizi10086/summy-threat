@@ -34,15 +34,15 @@ public final class GoetyBossIntake {
 		return Float.isFinite(scaled) && scaled >= nativeCap ? scaled : nativeCap;
 	}
 
-	public static float apostleCap(LivingEntity boss, float nativeCap) {
-		if (!ModList.get().isLoaded(REVELATION)) return cap(boss, nativeCap);
+	/** 只由共享使徒类型调用。启示录形态未知时保留原设，避免误强化亚玻伦。 */
+	public static boolean keepsNativeApostle(LivingEntity boss) {
+		if (!ModList.get().isLoaded(REVELATION)) return false;
 		try {
-			// 启示录的读档与同步状态都用这个形态字段。未知版本或读值失败时走原生。
+			// 仪式在入场前写入该形态，启示录也在恢复存档时读取同一标志。
 			var flag = APOLLYON_FLAG.get(boss.getClass());
-			if (flag.isPresent() && Boolean.FALSE.equals(flag.get().invoke(boss))) return cap(boss, nativeCap);
-		} catch (ReflectiveOperationException | LinkageError ignored) {
-			// 共享类不等于同一个限伤入口。
+			return flag.isEmpty() || !Boolean.FALSE.equals(flag.get().invoke(boss));
+		} catch (ReflectiveOperationException | LinkageError | SecurityException ignored) {
+			return true;
 		}
-		return nativeCap;
 	}
 }
