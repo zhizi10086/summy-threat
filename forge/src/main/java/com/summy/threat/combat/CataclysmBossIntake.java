@@ -83,7 +83,8 @@ public interface CataclysmBossIntake {
 		if (id == null) return null;
 		boolean cataclysm = id.getNamespace().equals("cataclysm");
 		Profile defaults = new Profile(cataclysm && id.getPath().equals("the_harbinger") ? 1.0 : Config.CATACLYSM_HEALTH.get(),
-				0, Config.CATACLYSM_CAP.get().floatValue(), Config.CATACLYSM_PEAK.get().floatValue(),
+				0, Config.CATACLYSM_CAP_MODE.get() == Config.CataclysmCapMode.FIXED
+						? Config.CATACLYSM_CAP.get().floatValue() : 0.0F, Config.CATACLYSM_PEAK.get().floatValue(),
 				cataclysm ? RECOVERY.getOrDefault(id.getPath(), 20) : 20);
 		for (String line : Config.CATACLYSM_OVERRIDES.get()) {
 			Override rule = parseOverride(line);
@@ -94,7 +95,10 @@ public interface CataclysmBossIntake {
 
 	static float cap(LivingEntity boss, float nativeCap) {
 		Profile profile = profile(boss);
-		return profile == null ? nativeCap : profile.cap;
+		if (profile == null) return nativeCap;
+		if (profile.cap > 0) return profile.cap;
+		// 用与生命调整相同的设计值。外部属性修饰和当前血量都不参与。
+		return (float) Math.min(Float.MAX_VALUE, nativeCap * MonsterScaler.cataclysmHealthMultiplier(boss, profile));
 	}
 
 	/** 在原生拒伤与距离逻辑之后，进入 Minecraft 受伤链之前折算。 */

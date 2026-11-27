@@ -422,6 +422,8 @@ mixin {
     config 'summy_threat.mixins.json'
     config 'summy_threat.tconstruct.mixins.json'
     config 'summy_threat.cataclysm.mixins.json'
+    config 'summy_threat.goety.mixins.json'
+    config 'summy_threat.extended_boss.mixins.json'
 }
 
 // ForgeGradle 的 jarJar 默认关闭：显式打开，MixinExtras 才会作为嵌套 jar 打进产物
@@ -645,7 +647,7 @@ jar {
                 'Implementation-Vendor' : 'Summy'
         ])
         // 注意：配置文件名不带连字符（写成 xxx-mixins.json 会让 Mixin 读不到）
-        attributes 'MixinConfigs': 'summy_threat.mixins.json,summy_threat.tconstruct.mixins.json,summy_threat.cataclysm.mixins.json'
+        attributes 'MixinConfigs': 'summy_threat.mixins.json,summy_threat.tconstruct.mixins.json,summy_threat.cataclysm.mixins.json,summy_threat.goety.mixins.json,summy_threat.extended_boss.mixins.json'
     }
     from('LICENSE') {
         rename { "${it}_${project.base.archivesName.get()}" }

@@ -762,6 +762,28 @@ public final class MonsterScaler {
 		return Config.LEADER_ZOMBIE_ATTACK.get();
 	}
 
+	/** 只读 ST 写入的常规生命因子，排除动态阶段、装备及其他模组属性加成。 */
+	public static double appliedHealthMultiplier(LivingEntity entity) {
+		var health = entity.getAttribute(Attributes.MAX_HEALTH);
+		var applied = health == null ? null : health.getModifier(ID_HEALTH);
+		return applied == null ? 1.0D : 1.0D + applied.getAmount();
+	}
+
+	/** 复用生成时写入的 TL 与生态进度，计算灾变方案下的设计生命倍率。 */
+	public static double cataclysmHealthMultiplier(LivingEntity entity,
+			com.summy.threat.combat.CataclysmBossIntake.Profile profile) {
+		double nominal = appliedHealthMultiplier(entity);
+		if (profile == null || nominal == 1.0D) return nominal;
+		var health = entity.getAttribute(Attributes.MAX_HEALTH);
+		double base = health.getBaseValue();
+		if (base <= 0 || nominal <= 0) return nominal;
+		double anchor = modBossUsesLegacyHealth() ? Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get()
+				: standardBossHealthAnchor(base);
+		if (anchor <= base) return nominal;
+		double progress = base * (nominal - 1.0D) / (anchor - base);
+		return 1.0D + (profile.anchor(anchor, base) / base - 1.0D) * progress;
+	}
+
 	/** 不改原 Boss 永久缩放属性；撤掉适配后保留原锚点，当前生命只在新上限下调时裁切。 */
 	public static void refreshCataclysmBossHealth(LivingEntity entity) {
 		if (!(entity instanceof com.summy.threat.combat.CataclysmBossIntake)) return;
@@ -769,20 +791,8 @@ public final class MonsterScaler {
 		if (health == null) return;
 		var existing = health.getModifier(ID_CATACLYSM_HEALTH);
 		var profile = com.summy.threat.combat.CataclysmBossIntake.profile(entity);
-		var scaled = health.getModifier(ID_HEALTH);
-		double adjustment = 0.0D;
-		if (profile != null && scaled != null) {
-			double base = health.getBaseValue();
-			double nominal = base * (1.0D + scaled.getAmount());
-			double anchor = modBossUsesLegacyHealth() ? Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get()
-					: standardBossHealthAnchor(base);
-			if (base > 0 && nominal > 0 && anchor > base) {
-				// 从已写入的缩放属性恢复生成时的 TL 与生态进度，保留重载前的成长幅度。
-				double progress = (nominal - base) / (anchor - base);
-				double adapted = base + (profile.anchor(anchor, base) - base) * progress;
-				adjustment = adapted / nominal - 1.0D;
-			}
-		}
+		double nominal = appliedHealthMultiplier(entity);
+		double adjustment = nominal > 0 ? cataclysmHealthMultiplier(entity, profile) / nominal - 1.0D : 0.0D;
 		if (existing != null && Math.abs(existing.getAmount() - adjustment) <= 1.0E-6D) return;
 		if (existing != null) health.removeModifier(ID_CATACLYSM_HEALTH);
 		if (Math.abs(adjustment) > 1.0E-6D) {
