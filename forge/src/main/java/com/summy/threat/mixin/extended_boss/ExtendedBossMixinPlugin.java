@@ -44,6 +44,7 @@ public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
 		if ("GauntletLaserMixin".equals(mixin)) return BomdLaserMixinGate.shouldApply(targetClassName);
+		if (MokelsAttackMixinGate.isTarget(targetClassName)) return MokelsAttackMixinGate.shouldApply(targetClassName);
 		var mods = LoadingModList.get();
 		if ("AwfulGhastProjectileMixin".equals(mixin)) {
 			var stalwart = mods == null ? null : mods.getModFileById("stalwart_dungeons");
@@ -69,7 +70,7 @@ public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 		return matches;
 	}
 
-	private static ClassNode readClass(IModFile file, String owner) throws IOException {
+	static ClassNode readClass(IModFile file, String owner) throws IOException {
 		var node = new ClassNode();
 		try (var input = Files.newInputStream(file.findResource(owner + ".class"))) {
 			new ClassReader(input).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
