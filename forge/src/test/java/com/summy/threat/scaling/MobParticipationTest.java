@@ -44,6 +44,14 @@ class MobParticipationTest {
 		assertEquals(ADVANCED, forId("other_mod:rumia", false));
 	}
 
+	@Test
+	void sheltererAndItsDetachedFormKeepNativeCombat() {
+		assertEquals(NATIVE, forId("stalwart_dungeons:shelterer", false));
+		assertEquals(NATIVE, forId("stalwart_dungeons:shelterer_without_armor", false));
+		assertEquals(ADVANCED, forId("stalwart_dungeons:awful_ghast", false));
+		assertEquals(ADVANCED, forId("other_mod:shelterer", false));
+	}
+
 	private static MobParticipation forId(String id, boolean verifiedFkPatch) {
 		return MobParticipation.forId(new ResourceLocation(id), verifiedFkPatch);
 	}

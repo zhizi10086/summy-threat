@@ -10,20 +10,32 @@ import net.minecraft.world.entity.MobSpawnType;
 import net.minecraftforge.event.entity.living.MobSpawnEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 
-/** 区分暮色的一次性雪怪首领方块和能重复刷出同种实体的普通刷怪笼。 */
+import java.util.Map;
+
+/** 区分暮色的单体首领方块和能重复刷出同种实体的普通刷怪笼。 */
 public final class TwilightBossOrigin {
-	private static final ResourceLocation ALPHA_YETI = new ResourceLocation("twilightforest", "alpha_yeti");
-	private static final ResourceLocation ALPHA_YETI_SPAWNER =
-			new ResourceLocation("twilightforest", "alpha_yeti_spawner");
+	// 键是实体 ID，值是实际方块实体 ID；幻影骑士是六只组战，暂不套单体曲线。
+	private static final Map<ResourceLocation, ResourceLocation> SINGLE_BOSS_SPAWNERS = Map.of(
+			twilight("alpha_yeti"), twilight("alpha_yeti_spawner"),
+			twilight("hydra"), twilight("hydra_boss_spawner"),
+			twilight("lich"), twilight("lich_spawner"),
+			twilight("minoshroom"), twilight("minoshroom_spawner"),
+			twilight("naga"), twilight("naga_spawner"),
+			twilight("snow_queen"), twilight("snow_queen_spawner"),
+			twilight("ur_ghast"), twilight("tower_boss_spawner"));
 	private static final String TAG_PENDING = "summy_threat:twilight_spawner_pending";
-	private static final String TAG_VERIFIED = "summy_threat:twilight_alpha_yeti_spawner";
+	private static final String TAG_VERIFIED = "summy_threat:twilight_native_boss_spawner";
 
 	private TwilightBossOrigin() {}
+
+	private static ResourceLocation twilight(String path) {
+		return ResourceLocation.fromNamespaceAndPath("twilightforest", path);
+	}
 
 	public static void noteCandidate(MobSpawnEvent.FinalizeSpawn event) {
 		Mob mob = event.getEntity();
 		if (event.getSpawnType() == MobSpawnType.SPAWNER && event.getSpawner() == null
-				&& ALPHA_YETI.equals(EntityType.getKey(mob.getType()))) {
+				&& SINGLE_BOSS_SPAWNERS.containsKey(EntityType.getKey(mob.getType()))) {
 			mob.getPersistentData().putBoolean(TAG_PENDING, true);
 		}
 	}
@@ -32,7 +44,8 @@ public final class TwilightBossOrigin {
 		var data = mob.getPersistentData();
 		if (!data.getBoolean(TAG_PENDING)) return;
 		data.remove(TAG_PENDING);
-		if (loadedFromDisk || !ALPHA_YETI.equals(EntityType.getKey(mob.getType()))) return;
+		ResourceLocation expected = SINGLE_BOSS_SPAWNERS.get(EntityType.getKey(mob.getType()));
+		if (loadedFromDisk || expected == null) return;
 		try {
 			// 暮色在 FinalizeSpawn 之后写守点，实体入场后才消耗原生方块。
 			var home = mob.getClass().getMethod("getRestrictionPoint").invoke(mob);
@@ -40,7 +53,7 @@ public final class TwilightBossOrigin {
 					|| !level.hasChunkAt(pos.pos())) return;
 			var blockEntity = level.getBlockEntity(pos.pos());
 			if (blockEntity != null
-					&& ALPHA_YETI_SPAWNER.equals(ForgeRegistries.BLOCK_ENTITY_TYPES.getKey(blockEntity.getType()))) {
+					&& expected.equals(ForgeRegistries.BLOCK_ENTITY_TYPES.getKey(blockEntity.getType()))) {
 				data.putBoolean(TAG_VERIFIED, true);
 			}
 		} catch (ReflectiveOperationException | LinkageError | SecurityException ignored) {
@@ -50,6 +63,6 @@ public final class TwilightBossOrigin {
 
 	public static boolean verified(LivingEntity entity) {
 		return entity.getPersistentData().getBoolean(TAG_VERIFIED)
-				&& ALPHA_YETI.equals(EntityType.getKey(entity.getType()));
+				&& SINGLE_BOSS_SPAWNERS.containsKey(EntityType.getKey(entity.getType()));
 	}
 }

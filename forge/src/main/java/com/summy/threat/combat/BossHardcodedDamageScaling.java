@@ -1,5 +1,6 @@
 package com.summy.threat.combat;
 
+import com.summy.threat.compat.aetherbomd.AetherBomdDamageScaling;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.resources.ResourceLocation;
@@ -39,6 +40,8 @@ public final class BossHardcodedDamageScaling {
 	private static final ResourceLocation CORNELIA = ResourceLocation.fromNamespaceAndPath("aquamirae", "captain_cornelia");
 	private static final ResourceLocation MAZE_ROSE = ResourceLocation.fromNamespaceAndPath("aquamirae", "maze_rose");
 	private static final ResourceLocation POISONED_CHAKRA = ResourceLocation.fromNamespaceAndPath("aquamirae", "poisoned_chakra");
+	private static final ResourceLocation DREAD_LICH = ResourceLocation.fromNamespaceAndPath("iceandfire", "dread_lich");
+	private static final ResourceLocation DREAD_LICH_SKULL = ResourceLocation.fromNamespaceAndPath("iceandfire", "dread_lich_skull");
 
 	private BossHardcodedDamageScaling() {
 	}
@@ -52,6 +55,7 @@ public final class BossHardcodedDamageScaling {
 		if (owner == null || victim == owner) {
 			return amount;
 		}
+		amount = AetherBomdDamageScaling.scaleLaserHit(victim, source, amount);
 		if (isHardcodedAttack(owner, source)) {
 			return scaleFixed(owner, amount);
 		}
@@ -124,7 +128,11 @@ public final class BossHardcodedDamageScaling {
 			ResourceLocation id = EntityType.getKey(direct.getType());
 			return MAZE_ROSE.equals(id) || POISONED_CHAKRA.equals(id);
 		}
-		return isIceAndFireBreath(owner, source);
+		// 巫妖的普通近战和独立成长的召唤物不走此处。
+		return AetherBomdDamageScaling.isFixedAttack(owner, source) || isIceAndFireBreath(owner, source)
+				|| source.is(DamageTypes.ARROW) && direct instanceof Projectile projectile
+				&& projectile.getOwner() == owner && DREAD_LICH.equals(EntityType.getKey(owner.getType()))
+				&& DREAD_LICH_SKULL.equals(EntityType.getKey(direct.getType()));
 	}
 
 	private static boolean isIceAndFireBreath(LivingEntity owner, DamageSource source) {

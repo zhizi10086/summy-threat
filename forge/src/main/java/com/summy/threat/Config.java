@@ -287,7 +287,7 @@ public final class Config {
 			"mutantmonsters:mutant_creeper", "mutantmonsters:mutant_enderman",
 			"irons_spellbooks:dead_king", "irons_spellbooks:fire_boss",
 			"iceandfire:fire_dragon", "iceandfire:ice_dragon", "iceandfire:lightning_dragon",
-			"iceandfire:hydra", "iceandfire:sea_serpent", "iceandfire:dread_lich", "iceandfire:dread_queen",
+			"iceandfire:hydra", "iceandfire:sea_serpent",
 			"goety:apostle", "goety:vizier", "goety:minister", "goety:hostile_redstone_monstrosity",
 			"goety:ender_keeper", "eeeabsmobs:nameless_guardian",
 			"meetyourfight:bellringer", "meetyourfight:dame_fortuna", "meetyourfight:swampjaw",

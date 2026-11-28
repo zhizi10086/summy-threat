@@ -21,7 +21,7 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.Set;
 
-/** 只接入已核实的无名守卫者限伤、存档恢复与吸血结构。 */
+/** 可选 Boss 只有在原生伤害结构已核实时才接入。 */
 public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 	private static final Logger LOGGER = LoggerFactory.getLogger("summy_threat/extended_boss");
 	private static final String ROOT = "com/eeeab/eeeabsmobs/sever/";
@@ -41,10 +41,11 @@ public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
+		if ("GauntletLaserMixin".equals(mixin)) return BomdLaserMixinGate.shouldApply(targetClassName);
 		var mods = LoadingModList.get();
 		var file = mods == null ? null : mods.getModFileById("eeeabsmobs");
 		if (file == null) return false;
-		String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
 		String owner = targetClassName.replace('.', '/');
 		boolean matches;
 		try {

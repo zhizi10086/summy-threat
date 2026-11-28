@@ -5,6 +5,7 @@ import com.summy.threat.combat.ThreatGrowth;
 
 import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
+import com.summy.threat.compat.IceAndFireRoles;
 import com.summy.threat.ability.AbilityEffects;
 import com.summy.threat.ability.AbilityTexts;
 import com.summy.threat.api.event.ThreatArchetypeChangedEvent;
@@ -254,6 +255,32 @@ public final class MonsterScaler {
 
 	public static boolean allowsAdvancedRoles(LivingEntity entity) {
 		return MobParticipation.forEntity(entity) == MobParticipation.ADVANCED;
+	}
+
+	/** 冰火龙入场后仍可长大或改认主人：TL0 保留原生剩余血量，强化后保留比例。 */
+	public static void refreshIceAndFireDragon(LivingEntity entity, float previousHealthFraction) {
+		if (!IceAndFireRoles.canRefresh(entity) || !(entity.level() instanceof ServerLevel level)
+				|| !Float.isFinite(previousHealthFraction)) {
+			return;
+		}
+		var data = entity.getPersistentData();
+		boolean wasScaled = data.getBoolean(TAG_SCALED);
+		int storedTl = data.getInt(TAG_TL);
+		MobParticipation participation = MobParticipation.forEntity(entity);
+		if (participation == MobParticipation.NATIVE) {
+			if (wasScaled) {
+				clearRestrictedScaling(entity, true);
+				if (storedTl > 0) {
+					restoreHealthFraction(entity, previousHealthFraction);
+				}
+			}
+			return;
+		}
+		if (ScalingState.enabled()) {
+			Kind kind = kindOf(entity);
+			int tl = wasScaled ? storedTl : TlSelector.select(level, entity, kind);
+			scaleNow(entity, tl, kind, true, tl == 0 ? healthFraction(entity) : previousHealthFraction);
+		}
 	}
 
 	private static boolean isAutoModBoss(LivingEntity entity) {
@@ -606,7 +633,8 @@ public final class MonsterScaler {
 					net.minecraft.world.entity.EntityType.getKey(entity.getType()).toString()),
 					cataclysmAttackProgressFor(tl));
 		}
-		return switch (kind) {
+		Kind attackKind = kind == Kind.NORMAL && IceAndFireRoles.usesBossAttackCurve(entity) ? Kind.BOSS : kind;
+		return switch (attackKind) {
 			case LEADER -> ScalingState.scale(regionalAttack(tl, leaderAttack(entity)), rAtk);
 			case BOSS -> ScalingState.scale(
 					bossTlCurve(tl, bossAttack(entity), Config.ATTACK_MULTIPLIER_PER_TL), rAtk);

@@ -1,6 +1,7 @@
 package com.summy.threat.scaling;
 
 import com.summy.threat.compat.GoetyBossIntake;
+import com.summy.threat.compat.IceAndFireRoles;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
@@ -25,6 +26,9 @@ enum MobParticipation {
 	private static final ResourceLocation SLIDER = new ResourceLocation("aether", "slider");
 	private static final ResourceLocation SUN_SPIRIT = new ResourceLocation("aether", "sun_spirit");
 	private static final ResourceLocation IMMORTAL = new ResourceLocation("eeeabsmobs", "immortal");
+	private static final ResourceLocation SHELTERER = new ResourceLocation("stalwart_dungeons", "shelterer");
+	private static final ResourceLocation SHELTERER_WITHOUT_ARMOR =
+			new ResourceLocation("stalwart_dungeons", "shelterer_without_armor");
 	private static final ResourceLocation WROUGHTNAUT = new ResourceLocation("mowziesmobs", "ferrous_wroughtnaut");
 	private static final ResourceLocation MOWZIE_NAGA = new ResourceLocation("mowziesmobs", "naga");
 	private static final ResourceLocation APOSTLE = new ResourceLocation("goety", "apostle");
@@ -43,6 +47,9 @@ enum MobParticipation {
 	static MobParticipation forEntity(LivingEntity entity) {
 		ResourceLocation id = EntityType.getKey(entity.getType());
 		if (APOSTLE.equals(id) && GoetyBossIntake.keepsNativeApostle(entity)) return NATIVE;
+		var iceAndFire = IceAndFireRoles.role(entity);
+		if (iceAndFire == IceAndFireRoles.Role.NATIVE) return NATIVE;
+		if (iceAndFire == IceAndFireRoles.Role.ORDINARY) return ORDINARY;
 		return forId(id, WROUGHTNAUT.equals(id) && VERIFIED_FK.get(entity.getClass()));
 	}
 
@@ -59,6 +66,8 @@ enum MobParticipation {
 		// 妖怪归家全包沿用原设，包括不走普通 TL 入口的敌对单位。
 		if ("youkaishomecoming".equals(id.getNamespace())
 				|| SLIDER.equals(id) || SUN_SPIRIT.equals(id) || IMMORTAL.equals(id)
+				// 脱甲时原包会生成另一只实体，两种形态都不接管 TL。
+				|| SHELTERER.equals(id) || SHELTERER_WITHOUT_ARMOR.equals(id)
 				|| WROUGHTNAUT.equals(id) && !verifiedFkPatch) {
 			return NATIVE;
 		}

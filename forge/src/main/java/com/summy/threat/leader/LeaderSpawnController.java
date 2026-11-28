@@ -1,8 +1,7 @@
 package com.summy.threat.leader;
 
-import com.summy.threat.compat.TwilightBossOrigin;
-
 import com.summy.threat.Config;
+import com.summy.threat.compat.TwilightBossOrigin;
 import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.pcf.SpawnRegion;
 import com.summy.threat.pcf.TlSelector;
