@@ -137,8 +137,7 @@ public final class BossCombat {
 			cancelCast(entity);
 			setPressureSpeed(entity, 0);
 		}
-		if (ScalingState.enabled() && Config.BOSS_RESISTANCE_UPGRADES_ENABLED.get()
-				&& LegendaryResistance.isProtected(entity)) {
+		if (ScalingState.enabled() && upgradesEnabled(entity)) {
 			ensureResistance(entity);
 		}
 	}
@@ -155,8 +154,7 @@ public final class BossCombat {
 			}
 			return;
 		}
-		if (ScalingState.enabled() && Config.BOSS_RESISTANCE_UPGRADES_ENABLED.get()
-				&& LegendaryResistance.isProtected(owner)) {
+		if (ScalingState.enabled() && upgradesEnabled(owner)) {
 			ensureResistance(owner);
 		}
 		tickResistanceVisuals(owner);
@@ -805,7 +803,8 @@ public final class BossCombat {
 	}
 
 	static boolean upgradesEnabled(LivingEntity entity) {
-		return Config.BOSS_RESISTANCE_UPGRADES_ENABLED.get() && LegendaryResistance.isProtected(entity);
+		return Config.BOSS_RESISTANCE_UPGRADES_ENABLED.get() && LegendaryResistance.isProtected(entity)
+				&& !LegendaryBossProfileResolver.keepsNativeCombat(entity);
 	}
 
 	public static boolean tracksBastion(LivingEntity entity) {
@@ -935,6 +934,10 @@ public final class BossCombat {
 	}
 
 	static List<BossAbilityId> rollAbilities(LivingEntity owner) {
+		if (LegendaryBossProfileResolver.keepsNativeCombat(owner)) {
+			setAbilities(owner, List.of());
+			return List.of();
+		}
 		var pool = new ArrayList<>(BossAbilityId.pool(LegendaryBossProfileResolver.resolve(owner)));
 		pool.removeIf(ability -> weight(ability) <= 0.0D);
 		var selected = new ArrayList<BossAbilityId>();
@@ -976,6 +979,9 @@ public final class BossCombat {
 	}
 
 	static boolean supportsAbilities(LivingEntity owner, List<BossAbilityId> abilities) {
+		if (LegendaryBossProfileResolver.keepsNativeCombat(owner)) {
+			return abilities.isEmpty();
+		}
 		var profile = LegendaryBossProfileResolver.resolve(owner);
 		return abilities.stream().allMatch(ability -> ability.supports(profile));
 	}
@@ -1003,10 +1009,17 @@ public final class BossCombat {
 	}
 
 	static boolean supportsResistance(LivingEntity owner, String id) {
+		if (LegendaryBossProfileResolver.keepsNativeCombat(owner)) {
+			return BASE.equals(id);
+		}
 		return EXISTING_RESISTANCES.contains(id) || BossResistanceUpgrades.supports(id, owner);
 	}
 
 	static String rollResistance(LivingEntity owner) {
+		if (LegendaryBossProfileResolver.keepsNativeCombat(owner)) {
+			setResistance(owner, BASE);
+			return BASE;
+		}
 		var pool = new ArrayList<>(EXISTING_RESISTANCES);
 		BossResistanceUpgrades.ids().stream().filter(id -> BossResistanceUpgrades.supports(id, owner)).forEach(pool::add);
 		double pick = owner.getRandom().nextDouble() * pool.stream().mapToDouble(BossCombat::resistanceWeight).sum();

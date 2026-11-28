@@ -285,7 +285,8 @@ public final class BossResistanceUpgrades {
 			}
 			case ADAPTIVE -> adapt(owner, source, state, now);
 			case AFTERGLOW -> {
-				long start = now + afterglow.idle().get();
+				// 守卫者的撤离窗口单独调节，原生攻击吸血仍由原模组结算。
+				long start = now + afterglow.idleTicks(owner);
 				state.putLong("renewal_start", start);
 				state.putLong("renewal_end", start + afterglow.duration().get());
 				state.remove("pulse");
@@ -650,11 +651,12 @@ public final class BossResistanceUpgrades {
 		int pulse = BossResistanceRules.renewalPulse(now, state.getLong("renewal_start"),
 				state.getLong("renewal_end"));
 		double spent = state.getDouble("healed");
-		if (pulse == 0 || spent >= afterglow.cap().get() || afterglow.heal().get() <= 0) {
+		double healPerSecond = afterglow.healPerSecond(owner);
+		if (pulse == 0 || spent >= afterglow.cap().get() || healPerSecond <= 0) {
 			return;
 		}
 		if (pulse > state.getInt("pulse")) {
-			double percent = Math.min(afterglow.heal().get(), afterglow.cap().get() - spent);
+			double percent = Math.min(healPerSecond, afterglow.cap().get() - spent);
 			state.putInt("pulse", pulse);
 			state.putDouble("healed", spent + percent);
 			saveState(owner, AFTERGLOW, state);

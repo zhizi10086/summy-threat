@@ -3,6 +3,9 @@ package com.summy.threat.boss;
 import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.api.event.ThreatConfigChangedEvent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.common.ForgeConfigSpec.ConfigValue;
 import net.minecraftforge.common.ForgeConfigSpec.DoubleValue;
@@ -17,6 +20,7 @@ import java.util.List;
 /** 将新增抗性的配置写入既有 SERVER 规范，供配置桥按原路径枚举。 */
 @Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID)
 public final class BossResistanceUpgradeConfig {
+	private static final ResourceLocation NAMELESS_GUARDIAN = new ResourceLocation("eeeabsmobs", "nameless_guardian");
 	static DoubleValue exclusiveWeight;
 	static Dragonheart dragonheart;
 	static Crown crown;
@@ -68,7 +72,8 @@ public final class BossResistanceUpgradeConfig {
 
 		weight = values.upgrade("afterglow_renewal");
 		afterglow = new Afterglow(weight, values.time("idle_ticks", 60), values.percent("heal_percent_per_second", 1.5D),
-				values.time("duration_ticks", 120), values.percent("max_heal_percent", 9));
+				values.time("duration_ticks", 120), values.percent("max_heal_percent", 9),
+				values.time("nameless_guardian_idle_ticks", 120), values.percent("nameless_guardian_heal_percent_per_second", 0.25D));
 		values.end();
 
 		weight = values.upgrade("warding_charges");
@@ -136,7 +141,19 @@ public final class BossResistanceUpgradeConfig {
 	record Adaptive(DoubleValue weight, DoubleValue second, DoubleValue third, IntValue timeout) {
 	}
 
-	record Afterglow(DoubleValue weight, IntValue idle, DoubleValue heal, IntValue duration, DoubleValue cap) {
+	record Afterglow(DoubleValue weight, IntValue idle, DoubleValue heal, IntValue duration, DoubleValue cap,
+			IntValue guardianIdle, DoubleValue guardianHeal) {
+		int idleTicks(LivingEntity owner) {
+			return (isNamelessGuardian(owner) ? guardianIdle : idle).get();
+		}
+
+		double healPerSecond(LivingEntity owner) {
+			return (isNamelessGuardian(owner) ? guardianHeal : heal).get();
+		}
+
+		private static boolean isNamelessGuardian(LivingEntity owner) {
+			return NAMELESS_GUARDIAN.equals(EntityType.getKey(owner.getType()));
+		}
 	}
 
 	record Ward(DoubleValue weight, Charges charges, DoubleValue absorb) {

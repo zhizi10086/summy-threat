@@ -281,7 +281,7 @@ public final class Config {
 			"twilightforest:naga", "twilightforest:lich", "twilightforest:minoshroom",
 			"twilightforest:hydra", "twilightforest:ur_ghast", "twilightforest:snow_queen",
 			"twilightforest:knight_phantom", "twilightforest:alpha_yeti",
-			"aether:valkyrie_queen",
+			"aether:valkyrie_queen", "lost_aether_content:aerwhale_king",
 			"mowziesmobs:ferrous_wroughtnaut", "mowziesmobs:frostmaw", "mowziesmobs:umvuthi",
 			"mutantmonsters:mutant_zombie", "mutantmonsters:mutant_skeleton",
 			"mutantmonsters:mutant_creeper", "mutantmonsters:mutant_enderman",

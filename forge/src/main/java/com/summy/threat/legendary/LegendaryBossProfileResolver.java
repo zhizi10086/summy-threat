@@ -29,7 +29,7 @@ public final class LegendaryBossProfileResolver {
 
 	public static LegendaryBossProfile fromFlags(String typeId, boolean boss,
 			int dragonStage, boolean tamed, boolean taggedDragon) {
-		if (!boss || typeId == null) {
+		if (!boss || typeId == null || keepsNativeCombat(typeId)) {
 			return LegendaryBossProfile.none();
 		}
 		if ("minecraft:ender_dragon".equals(typeId)) {
@@ -50,6 +50,15 @@ public final class LegendaryBossProfileResolver {
 			return LegendaryBossProfile.dragonBoss();
 		}
 		return LegendaryBossProfile.genericBoss();
+	}
+
+	public static boolean keepsNativeCombat(LivingEntity entity) {
+		return keepsNativeCombat(EntityType.getKey(entity.getType()).toString());
+	}
+
+	private static boolean keepsNativeCombat(String typeId) {
+		// 云鲸的歌石与盾晕决定出招、输出窗口；保留基础传抗，不随机追加战斗能力。
+		return "lost_aether_content:aerwhale_king".equals(typeId);
 	}
 
 	private static int readDragonStage(LivingEntity entity) {

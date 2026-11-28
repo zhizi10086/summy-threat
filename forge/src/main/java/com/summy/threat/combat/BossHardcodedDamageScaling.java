@@ -36,6 +36,10 @@ import net.minecraft.world.entity.projectile.WitherSkull;
 
 /** 在难度、盾牌和受伤冷却之前处理已查明的原生固定攻击，保留原 DamageSource。 */
 public final class BossHardcodedDamageScaling {
+	private static final ResourceLocation CORNELIA = ResourceLocation.fromNamespaceAndPath("aquamirae", "captain_cornelia");
+	private static final ResourceLocation MAZE_ROSE = ResourceLocation.fromNamespaceAndPath("aquamirae", "maze_rose");
+	private static final ResourceLocation POISONED_CHAKRA = ResourceLocation.fromNamespaceAndPath("aquamirae", "poisoned_chakra");
+
 	private BossHardcodedDamageScaling() {
 	}
 
@@ -114,6 +118,11 @@ public final class BossHardcodedDamageScaling {
 			// 瞬间伤害有药瓶/云作直接来源；持续中毒的跳伤既无药瓶也无施法者。
 			return source.is(DamageTypes.INDIRECT_MAGIC)
 					&& (direct instanceof ThrownPotion || direct instanceof AreaEffectCloud);
+		}
+		if (source.is(DamageTypes.MOB_PROJECTILE) && direct != null && CORNELIA.equals(EntityType.getKey(owner.getType()))) {
+			// 只接科妮莉亚怒吼的两种原生环绕物。毒轮命中后的中毒跳伤没有这两个来源。
+			ResourceLocation id = EntityType.getKey(direct.getType());
+			return MAZE_ROSE.equals(id) || POISONED_CHAKRA.equals(id);
 		}
 		return isIceAndFireBreath(owner, source);
 	}
