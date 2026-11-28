@@ -1,6 +1,7 @@
 package com.summy.threat.combat;
 
 import com.summy.threat.compat.aetherbomd.AetherBomdDamageScaling;
+import com.summy.threat.compat.stalwart.AwfulGhastDamageScaling;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.resources.ResourceLocation;
@@ -52,7 +53,10 @@ public final class BossHardcodedDamageScaling {
 			return amount;
 		}
 		LivingEntity owner = causingOwner(source);
-		if (owner == null || victim == owner) {
+		if (owner == null) {
+			return AwfulGhastDamageScaling.scaleBlast(victim, source, amount);
+		}
+		if (victim == owner) {
 			return amount;
 		}
 		amount = AetherBomdDamageScaling.scaleLaserHit(victim, source, amount);

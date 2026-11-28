@@ -27,6 +27,7 @@ public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 	private static final String ROOT = "com/eeeab/eeeabsmobs/sever/";
 	private static final String EEEAB_MOB = ROOT + "entity/EEEABMobEntity";
 	static final String GUARDIAN_CLASS = "com.eeeab.eeeabsmobs.sever.entity.guling.EntityNamelessGuardian";
+	static final String AWFUL_GUN = "net.mcreator.stalwartdungeons.entity.AwfulGunEntity";
 	private static final String GUARDIAN_OWNER = ROOT + "entity/guling/EntityNamelessGuardian";
 	private static final String LIVING = "net/minecraft/world/entity/LivingEntity";
 	private static final String SET_HEALTH = "m_21153_";
@@ -44,6 +45,11 @@ public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 		String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
 		if ("GauntletLaserMixin".equals(mixin)) return BomdLaserMixinGate.shouldApply(targetClassName);
 		var mods = LoadingModList.get();
+		if ("AwfulGhastProjectileMixin".equals(mixin)) {
+			var stalwart = mods == null ? null : mods.getModFileById("stalwart_dungeons");
+			return AWFUL_GUN.equals(targetClassName) && stalwart != null && stalwart.getMods().stream().anyMatch(
+					mod -> "stalwart_dungeons".equals(mod.getModId()) && "1.2.8".equals(mod.getVersion().toString()));
+		}
 		var file = mods == null ? null : mods.getModFileById("eeeabsmobs");
 		if (file == null) return false;
 		String owner = targetClassName.replace('.', '/');

@@ -426,6 +426,7 @@ mixin {
     config 'summy_threat.extended_boss.mixins.json'
     config 'summy_threat.iceandfire.mixins.json'
     config 'summy_threat.graveyard.mixins.json'
+    config 'summy_threat.meet_your_fight.mixins.json'
     config 'summy_threat.lost_aether.mixins.json'
     config 'summy_threat.aquamirae.mixins.json'
 }
@@ -651,7 +652,7 @@ jar {
                 'Implementation-Vendor' : 'Summy'
         ])
         // 注意：配置文件名不带连字符（写成 xxx-mixins.json 会让 Mixin 读不到）
-        attributes 'MixinConfigs': 'summy_threat.mixins.json,summy_threat.tconstruct.mixins.json,summy_threat.cataclysm.mixins.json,summy_threat.goety.mixins.json,summy_threat.extended_boss.mixins.json,summy_threat.lost_aether.mixins.json,summy_threat.aquamirae.mixins.json,summy_threat.iceandfire.mixins.json,summy_threat.graveyard.mixins.json'
+        attributes 'MixinConfigs': 'summy_threat.mixins.json,summy_threat.tconstruct.mixins.json,summy_threat.cataclysm.mixins.json,summy_threat.goety.mixins.json,summy_threat.extended_boss.mixins.json,summy_threat.lost_aether.mixins.json,summy_threat.aquamirae.mixins.json,summy_threat.iceandfire.mixins.json,summy_threat.graveyard.mixins.json,summy_threat.meet_your_fight.mixins.json'
     }
     from('LICENSE') {
         rename { "${it}_${project.base.archivesName.get()}" }

@@ -4,6 +4,7 @@ import com.summy.threat.combat.CataclysmLeaderRules;
 import com.summy.threat.combat.ThreatGrowth;
 
 import com.summy.threat.Config;
+import com.summy.threat.compat.TwilightBossOrigin;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.compat.IceAndFireRoles;
 import com.summy.threat.ability.AbilityEffects;
@@ -47,6 +48,7 @@ import net.minecraftforge.common.MinecraftForge;
 
 import java.util.ArrayList;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * 怪物侧数值管线：按 TL 与档位给怪物写属性（护甲 / 韧性 / 生命 / 攻击 / 移速）。
@@ -197,7 +199,8 @@ public final class MonsterScaler {
 				scaleNow(mob, TlSelector.select(level, mob, kind), kind, true, healthFraction(mob));
 			}
 		} else {
-			scaleNow(mob, TlSelector.select(level, mob, kind), kind);
+			int tl = TwilightBossOrigin.knightEncounterTl(level, mob, () -> TlSelector.select(level, mob, kind));
+			scaleNow(mob, tl, kind);
 		}
 		auditJoin(mob, level);
 	}
@@ -505,6 +508,26 @@ public final class MonsterScaler {
 		}
 	}
 
+	/** 原生终结技的单次结算不计 ST 护甲和韧性，其他修饰继续参与结算。 */
+	public static boolean withoutThreatArmor(LivingEntity entity, BooleanSupplier hit) {
+		var armor = entity.getAttribute(Attributes.ARMOR);
+		var toughness = entity.getAttribute(Attributes.ARMOR_TOUGHNESS);
+		var armorModifier = armor == null ? null : armor.getModifier(ID_ARMOR);
+		var toughnessModifier = toughness == null ? null : toughness.getModifier(ID_TOUGHNESS);
+		try {
+			removeModifier(armor, ID_ARMOR);
+			removeModifier(toughness, ID_TOUGHNESS);
+			return hit.getAsBoolean();
+		} finally {
+			if (armorModifier != null && armor.getModifier(ID_ARMOR) == null) {
+				armor.addPermanentModifier(armorModifier);
+			}
+			if (toughnessModifier != null && toughness.getModifier(ID_TOUGHNESS) == null) {
+				toughness.addPermanentModifier(toughnessModifier);
+			}
+		}
+	}
+
 	private static float healthFraction(LivingEntity entity) {
 		float maxHealth = entity.getMaxHealth();
 		return maxHealth > 0.0F ? entity.getHealth() / maxHealth : 0.0F;
@@ -569,6 +592,12 @@ public final class MonsterScaler {
 				toughnessTarget = ScalingState.toughnessValue(tl) + (eximus ? Config.EXIMUS_TOUGHNESS_BONUS.get() : 0.0D);
 				healthMultiplier = ScalingState.healthMultiplier(tl)
 						* (eximus ? ScalingState.eximusMultiplier(tl) : 1.0D);
+				if (!legacyHealth && kind == Kind.NORMAL && TwilightBossOrigin.isKnightEncounterMember(entity)) {
+					// 共同使用一份组战生命预算，不为每个成员分配首领护甲或技能。
+					double groupBase = healthWithoutThreatMultiplier(entity) * TwilightBossOrigin.KNIGHT_GROUP_SIZE;
+					healthMultiplier = anchoredHealthMultiplier(groupBase, standardBossHealthAnchor(groupBase),
+							bossHealthProgress(tl), rHp);
+				}
 				speedBonus = eximus ? Config.EXIMUS_SPEED_BONUS.get() : 0.0D;
 			}
 		}
@@ -859,6 +888,8 @@ public final class MonsterScaler {
 					: 1.0D;
 			return ScalingState.scale(bossTlCurve(tl, anchor, Config.HEALTH_MULTIPLIER_PER_TL), rHp);
 		}
+		// 娜迦的原生难度生命是修饰，不在属性基值里；曲线和乘数都要使用同一有效生命。
+		if (TwilightBossOrigin.isNaga(entity)) base = healthWithoutThreatMultiplier(entity);
 		return anchoredHealthMultiplier(base, standardBossHealthAnchor(base), bossHealthProgress(tl), rHp);
 	}
 
