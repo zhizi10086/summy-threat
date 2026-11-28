@@ -16,7 +16,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
-/** 按完整实体 ID 划定兼容边界，避免同名或同模组实体一起被排除。 */
+/** 一般按完整实体 ID 划定兼容边界，仅对明确保留原设的整包使用命名空间。 */
 enum MobParticipation {
 	NATIVE,
 	ORDINARY,
@@ -56,7 +56,9 @@ enum MobParticipation {
 	}
 
 	static MobParticipation forId(ResourceLocation id, boolean verifiedFkPatch) {
-		if (SLIDER.equals(id) || SUN_SPIRIT.equals(id) || IMMORTAL.equals(id)
+		// 妖怪归家全包沿用原设，包括不走普通 TL 入口的敌对单位。
+		if ("youkaishomecoming".equals(id.getNamespace())
+				|| SLIDER.equals(id) || SUN_SPIRIT.equals(id) || IMMORTAL.equals(id)
 				|| WROUGHTNAUT.equals(id) && !verifiedFkPatch) {
 			return NATIVE;
 		}

@@ -37,6 +37,13 @@ class MobParticipationTest {
 		assertEquals(ADVANCED, forId("twilightforest:lich", false));
 	}
 
+	@Test
+	void youkaiHomecomingKeepsNativeCombatForTheWholeNamespace() {
+		assertEquals(NATIVE, forId("youkaishomecoming:rumia", false));
+		assertEquals(NATIVE, forId("youkaishomecoming:remilia_scarlet", false));
+		assertEquals(ADVANCED, forId("other_mod:rumia", false));
+	}
+
 	private static MobParticipation forId(String id, boolean verifiedFkPatch) {
 		return MobParticipation.forId(new ResourceLocation(id), verifiedFkPatch);
 	}
