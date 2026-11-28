@@ -44,6 +44,8 @@ public final class ExtendedBossMixinPlugin implements IMixinConfigPlugin {
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
 		String mixin = mixinClassName.substring(mixinClassName.lastIndexOf('.') + 1);
 		if ("GauntletLaserMixin".equals(mixin)) return BomdLaserMixinGate.shouldApply(targetClassName);
+		if (mixin.equals("KinoraProjectileMixin") || mixin.equals("SaphyraProjectileMixin")
+				|| mixin.equals("SaphyraMoonbeamMixin")) return MokelsProjectileMixinGate.shouldApply(targetClassName);
 		if (MokelsAttackMixinGate.isTarget(targetClassName)) return MokelsAttackMixinGate.shouldApply(targetClassName);
 		var mods = LoadingModList.get();
 		if ("AwfulGhastProjectileMixin".equals(mixin)) {
