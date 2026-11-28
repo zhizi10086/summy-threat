@@ -1,5 +1,7 @@
 package com.summy.threat.leader;
 
+import com.summy.threat.compat.TwilightBossOrigin;
+
 import com.summy.threat.Config;
 import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.pcf.SpawnRegion;
@@ -90,7 +92,8 @@ public final class LeaderSpawnController {
 			return;
 		}
 		ServerLevel level = (ServerLevel) event.getLevel();
-		if (MonsterScaler.isSpawnerSource(mob) || hasSpawnerType(mob)) {
+		TwilightBossOrigin.verifyOnJoin(level, mob, event.loadedFromDisk());
+		if (MonsterScaler.isSpawnerSource(mob)) {
 			normalizeSpawner(mob);
 			return;
 		}
@@ -366,11 +369,6 @@ public final class LeaderSpawnController {
 		LeaderAbilityState.clear(mob);
 		LegendaryResistance.clear(mob);
 		EximusShield.refresh(mob, 0, false);
-	}
-
-	private static boolean hasSpawnerType(Mob mob) {
-		return mob.getPersistentData().getString(SpawnRegion.TAG_SPAWN_TYPE)
-				.equals(MobSpawnType.SPAWNER.name());
 	}
 
 	public static boolean isManualType(MobSpawnType type) {

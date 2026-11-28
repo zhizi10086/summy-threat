@@ -1,6 +1,7 @@
 package com.summy.threat.pcf;
 
 import com.summy.threat.Config;
+import com.summy.threat.compat.TwilightBossOrigin;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -97,6 +98,7 @@ public enum SpawnRegion {
 	}
 
 	public static MobSpawnType recordedSpawnType(LivingEntity entity) {
+		if (TwilightBossOrigin.verified(entity)) return MobSpawnType.STRUCTURE;
 		String raw = entity.getPersistentData().getString(TAG_SPAWN_TYPE);
 		if (!raw.isEmpty()) {
 			try {
@@ -128,6 +130,7 @@ public enum SpawnRegion {
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onFinalizeSpawn(MobSpawnEvent.FinalizeSpawn event) {
 		Mob mob = event.getEntity();
+		TwilightBossOrigin.noteCandidate(event);
 		if (MonsterScaler.isScalable(mob)) {
 			mob.getPersistentData().putString(TAG_SPAWN_TYPE, event.getSpawnType().name());
 		}
