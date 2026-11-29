@@ -45,7 +45,8 @@ public final class LeaderVisuals {
 	}
 
 	static void tectonicWarning(LivingEntity owner, Vec3 point, long elapsed) {
-		warning(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, 4.5F, elapsed, 20, Vec3.ZERO);
+		warning(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, 4.5F, elapsed,
+				LeaderActiveEffects.TECTONIC_WARNING_TICKS, Vec3.ZERO);
 	}
 
 	static void tectonicImpact(LivingEntity owner, Vec3 point) {

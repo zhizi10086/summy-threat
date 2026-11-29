@@ -59,6 +59,9 @@ public final class LeaderActiveEffects {
 			UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000522");
 	private static final String SLOW_NAME = "summy_threat:leader_ability/tectonic_slow";
 	private static final String COLLAPSE_SLOW_NAME = "summy_threat:leader_ability/collapse_slow";
+	// 圆心只跟随前 10 刻，之后留 24 刻给玩家离开落点。
+	private static final int TECTONIC_TRACK_TICKS = 10;
+	static final int TECTONIC_WARNING_TICKS = TECTONIC_TRACK_TICKS + 24;
 	static final int COLLAPSE_WARNING_TICKS = 30;
 	static final int COLLAPSE_ACTIVE_TICKS = 160;
 
@@ -318,8 +321,8 @@ public final class LeaderActiveEffects {
 	private static void tickTectonic(LivingEntity owner, long now) {
 		TectonicCast cast = TECTONIC.get(owner.getUUID());
 		if (cast != null) {
-			long elapsed = now - (cast.triggerTick() - 20L);
-			if (elapsed >= 0L && elapsed < 10L && canTrack(owner, cast.target())) {
+			long elapsed = now - (cast.triggerTick() - TECTONIC_WARNING_TICKS);
+			if (elapsed >= 0L && elapsed < TECTONIC_TRACK_TICKS && canTrack(owner, cast.target())) {
 				cast = new TectonicCast(cast.triggerTick(), cast.target(), cast.target().position());
 				TECTONIC.put(owner.getUUID(), cast);
 			}
@@ -338,7 +341,7 @@ public final class LeaderActiveEffects {
 		}
 		LivingEntity target = LeaderTargeting.currentTarget(owner);
 		Vec3 point = target.position();
-		TECTONIC.put(owner.getUUID(), new TectonicCast(now + 20L, target, point));
+		TECTONIC.put(owner.getUUID(), new TectonicCast(now + TECTONIC_WARNING_TICKS, target, point));
 		READY.put(cooldownKey(owner, LeaderAbilityId.TECTONIC_RUPTURE), now + 160L);
 		LeaderVisuals.tectonicWarning(owner, point, 0L);
 		if (owner.level() instanceof ServerLevel level) {
