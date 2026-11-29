@@ -384,24 +384,14 @@ public final class MonsterScaler {
 					oldArchetype, newArchetype));
 		}
 
-		// 区域首领使用独立能力标签，旧存档中的普通 TL 能力立即迁移清除
+		// 自然抽取按身份分池，只有指令或脚本指定的技能可以跨池。
 		if (kind == Kind.LEADER) {
 			if (!isFixedLeaderType(entity)) {
 				data.remove(TAG_FIXED_LEADER);
 			}
-			AbilityEffects.setAbilities(entity, tl, "");
 			LeaderAbilityState.ensure(entity, Math.max(10, tl));
-		} else if (AbilityEffects.enabled()) {
-			if (!data.contains(TAG_ABILITIES)) {
-				int extra = kind == Kind.EXIMUS ? 1 : 0;
-				boolean necroEligible = allowNecro && entity.getMobType() == MobType.UNDEAD
-						&& kind != Kind.BOSS && kind != Kind.LEADER;
-				AbilityEffects.setAbilities(entity, tl, AbilityEffects.roll(tl, extra, entity.getRandom(),
-						necroEligible));
-			} else {
-				AbilityEffects.setAbilities(entity, tl, data.getString(TAG_ABILITIES));
-			}
 		}
+		AbilityEffects.refreshForRole(entity, kind, tl, true, allowNecro);
 
 		// 卓越者核心机制：卓越护盾（新刷满盾；残留按剩余比例保留）
 		EximusShield.refresh(entity, tl, kind == Kind.EXIMUS);
@@ -483,8 +473,7 @@ public final class MonsterScaler {
 		removeModifier(entity.getAttribute(Attributes.ATTACK_DAMAGE), ID_ATTACK);
 		removeModifier(entity.getAttribute(Attributes.MOVEMENT_SPEED), ID_SPEED);
 		setArchetype(entity, "");
-		data.remove(TAG_ABILITIES);
-		AbilityEffects.refreshStaticModifiers(entity, 0);
+		AbilityEffects.discardSelection(entity);
 		data.remove(LeaderAbilityState.TAG_LEADER_ABILITIES);
 		LeaderAuraEffects.cleanupLeader(entity);
 		LeaderActiveEffects.cleanupLeader(entity);
@@ -558,7 +547,7 @@ public final class MonsterScaler {
 			return;
 		}
 		refreshCataclysmBossHealth(entity);
-		AbilityEffects.refreshStaticModifiers(entity, entity.getPersistentData().getInt(TAG_TL));
+		AbilityEffects.refreshForRole(entity, kindOf(entity), entity.getPersistentData().getInt(TAG_TL), false, false);
 		EximusShield.refreshRuntime(entity);
 		LegendaryResistance.refresh(entity);
 		com.summy.threat.boss.BossCombat.refresh(entity);

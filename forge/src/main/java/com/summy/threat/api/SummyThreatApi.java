@@ -6,6 +6,8 @@ import com.summy.threat.combat.ArmorPenetration;
 import com.summy.threat.combat.ArmorShred;
 import com.summy.threat.eximus.EximusArchetype;
 import com.summy.threat.eximus.EximusShield;
+import com.summy.threat.legendary.LegendaryActionId;
+import com.summy.threat.legendary.LegendaryActionRuntime;
 import com.summy.threat.pcf.CdfManager;
 import com.summy.threat.pcf.PcfManager;
 import com.summy.threat.scaling.MonsterScaler;
@@ -167,7 +169,6 @@ public final class SummyThreatApi {
 		if (!isScaled(entity)) {
 			throw new IllegalStateException("实体尚未数值化");
 		}
-		rejectLeaderAbilityWrite(entity);
 		List<String> normalized = new ArrayList<>();
 		for (String raw : ids) {
 			AbilityId id = AbilityId.byId(raw);
@@ -182,7 +183,6 @@ public final class SummyThreatApi {
 	}
 
 	public static boolean addAbility(LivingEntity entity, String id) {
-		rejectLeaderAbilityWrite(entity);
 		AbilityId ability = AbilityId.byId(id);
 		if (ability == null) {
 			throw new IllegalArgumentException("未知能力 ID：" + id);
@@ -197,7 +197,6 @@ public final class SummyThreatApi {
 	}
 
 	public static boolean removeAbility(LivingEntity entity, String id) {
-		rejectLeaderAbilityWrite(entity);
 		String normalized = id == null ? "" : id.trim().toLowerCase(Locale.ROOT);
 		List<String> current = abilities(entity);
 		boolean removed = current.remove(normalized);
@@ -208,8 +207,16 @@ public final class SummyThreatApi {
 	}
 
 	public static void clearAbilities(LivingEntity entity) {
-		rejectLeaderAbilityWrite(entity);
 		AbilityEffects.setAbilities(entity, tl(entity), "");
+	}
+
+	/** 显式指定传奇动作；传入 null 或空串恢复默认池选择。 */
+	public static void setLegendaryAction(LivingEntity entity, String id) {
+		LegendaryActionId action = id == null || id.isBlank() ? null : LegendaryActionId.byId(id);
+		if (action == null && id != null && !id.isBlank()) {
+			throw new IllegalArgumentException("未知传奇动作 ID：" + id);
+		}
+		LegendaryActionRuntime.assign(entity, action);
 	}
 
 	public static String setArchetype(LivingEntity entity, String id) {
@@ -278,10 +285,6 @@ public final class SummyThreatApi {
 			living.getPersistentData().putString(MonsterScaler.TAG_ARCHETYPE, normalized);
 		}
 		if (abilities != null && !abilities.isEmpty()) {
-			if (parsedKind == MonsterScaler.Kind.LEADER) {
-				throw new IllegalArgumentException(
-						"区域首领能力使用独立标签，不能通过 TL 能力参数写入");
-			}
 			List<String> normalized = new ArrayList<>();
 			for (String raw : abilities) {
 				AbilityId id = AbilityId.byId(raw);
@@ -290,8 +293,7 @@ public final class SummyThreatApi {
 				}
 				normalized.add(id.id());
 			}
-			living.getPersistentData().putString(MonsterScaler.TAG_ABILITIES,
-					String.join(",", normalized));
+			AbilityEffects.setAbilities(living, tl, String.join(",", normalized));
 		}
 		if (!MonsterScaler.scaleNow(living, tl, parsedKind)) {
 			created.discard();
@@ -377,9 +379,4 @@ public final class SummyThreatApi {
 		return out;
 	}
 
-	private static void rejectLeaderAbilityWrite(LivingEntity entity) {
-		if (MonsterScaler.kindOf(entity) == MonsterScaler.Kind.LEADER) {
-			throw new IllegalStateException("区域首领能力使用独立标签，不能写入普通 TL 能力");
-		}
-	}
 }

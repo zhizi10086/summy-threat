@@ -43,11 +43,26 @@ SummyThreat.setAbilities(entity, ['swift', 'pack:ability'])
 SummyThreat.addAbility(entity, 'pack:ability')
 SummyThreat.removeAbility(entity, 'pack:ability')
 SummyThreat.clearAbilities(entity)
+SummyThreat.setLegendaryAction(entity, 'jade_light')
 SummyThreat.setArchetype(entity, 'pack:archetype')
 SummyThreat.hurtWithArmorPenetration(target, source, 100.0, 0.30)
 SummyThreat.applyCorrosion(target)
 SummyThreat.clearCorrosion(target)
 ```
+
+自然生成时按身份分池：普通怪和卓越者抽普通 TL 能力，区域首领和 Boss 各用专用池。
+`setAbilities` 显式指定普通 TL 能力，可用于已数值化的首领或 Boss；
+`setLegendaryAction` 可为已数值化的普通怪指定传奇动作。显式选择随实体保存，重算 TL 不会重抽，
+也不会改变实体身份。`setLegendaryAction(entity, null)` 恢复默认分配。
+
+例如用管理员命令让一只已数值化的普通僵尸获得翠玉之光：
+
+```mcfunction
+summythreat legendary action @e[type=minecraft:zombie,sort=nearest,limit=1] set jade_light
+summythreat legendary action @e[type=minecraft:zombie,sort=nearest,limit=1] reset
+```
+
+`set` 授予可在战斗中自行施放的动作，`reset` 恢复分池默认；单次效果测试仍使用 `legendary test`。
 
 `spawn` 同时支持完整目标参数：
 

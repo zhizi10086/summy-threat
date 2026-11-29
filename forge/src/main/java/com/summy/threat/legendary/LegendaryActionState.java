@@ -5,6 +5,8 @@ import net.minecraft.world.entity.LivingEntity;
 
 /** Boss 传奇动作的持久选择与冷却入口。 */
 public final class LegendaryActionState {
+	private static final String EXPLICIT_ACTION = "summy_threat:explicit_legendary_action";
+
 	private LegendaryActionState() {
 	}
 
@@ -13,6 +15,9 @@ public final class LegendaryActionState {
 	}
 
 	public static LegendaryActionId ensure(LivingEntity entity) {
+		if (hasExplicitSelection(entity)) {
+			return selection(entity);
+		}
 		LegendaryBossProfile profile = LegendaryBossProfileResolver.resolve(entity);
 		LegendaryActionId before = selection(entity);
 		String rawBefore = entity.getPersistentData().getString(LegendaryActionStateData.TAG_ACTION);
@@ -34,6 +39,18 @@ public final class LegendaryActionState {
 	}
 
 	public static void clear(LivingEntity entity) {
+		entity.getPersistentData().remove(EXPLICIT_ACTION);
 		LegendaryActionStateData.clear(entity.getPersistentData());
+	}
+
+	static boolean hasExplicitSelection(LivingEntity entity) {
+		return entity.getPersistentData().getBoolean(EXPLICIT_ACTION);
+	}
+
+	/** 显式指定的动作绕过默认池，冷却仍由同一套持久状态负责。 */
+	static void setExplicitSelection(LivingEntity entity, LegendaryActionId action) {
+		var data = entity.getPersistentData();
+		data.putBoolean(EXPLICIT_ACTION, true);
+		LegendaryActionStateData.setSelection(data, action);
 	}
 }

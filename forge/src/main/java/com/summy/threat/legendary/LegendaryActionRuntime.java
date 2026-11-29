@@ -73,10 +73,30 @@ public final class LegendaryActionRuntime {
 		return HANDLERS;
 	}
 
+	/** 管理指令和脚本共用的授予入口。null 恢复按身份默认分配。 */
+	public static void assign(LivingEntity owner, LegendaryActionId action) {
+		if (owner == null || !(owner.level() instanceof ServerLevel) || !owner.isAlive()
+				|| !owner.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED) || MonsterScaler.isNativeOnly(owner)) {
+			throw new IllegalArgumentException("目标必须是已数值化的存活生物");
+		}
+		if (action != null && HANDLERS.handler(action).isEmpty()) {
+			throw new IllegalArgumentException("该传奇动作尚未接入");
+		}
+		removeOwner(owner);
+		if (action == null) {
+			LegendaryActionState.clear(owner);
+			if (ScalingState.enabled()) {
+				LegendaryActionState.ensure(owner);
+			}
+		} else {
+			LegendaryActionState.setExplicitSelection(owner, action);
+		}
+	}
+
 	@SubscribeEvent
 	public static void onLivingTick(net.minecraftforge.event.entity.living.LivingEvent.LivingTickEvent event) {
 		LivingEntity entity = event.getEntity();
-		if (!eligibleBoss(entity)) {
+		if (!eligibleCaster(entity)) {
 			return;
 		}
 		LegendaryActionId selected = LegendaryActionState.ensure(entity);
@@ -105,7 +125,7 @@ public final class LegendaryActionRuntime {
 
 	public static boolean canStartReactive(LivingEntity owner,
 			LegendaryActionId expected, long now) {
-		return expected != null && eligibleBoss(owner)
+		return expected != null && eligibleCaster(owner)
 				&& LegendaryActionState.selection(owner) == expected
 				&& COMBAT_TICKS.getOrDefault(owner.getUUID(), 0) >= 200
 				&& LegendaryActionState.ready(owner, now)
@@ -151,21 +171,24 @@ public final class LegendaryActionRuntime {
 				.orElse(null);
 	}
 
-	private static boolean eligibleBoss(LivingEntity owner) {
+	private static boolean eligibleCaster(LivingEntity owner) {
 		return owner != null && owner.level() instanceof ServerLevel && owner.isAlive()
 				&& ScalingState.enabled()
 				&& owner.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
-				&& MonsterScaler.kindOf(owner) == MonsterScaler.Kind.BOSS;
+				&& (LegendaryActionState.hasExplicitSelection(owner) && !MonsterScaler.isNativeOnly(owner)
+						|| MonsterScaler.kindOf(owner) == MonsterScaler.Kind.BOSS);
 	}
 
 	/** 只读当前可用的传奇动作，不抽取、不检查或更改冷却。 */
 	public static LegendaryActionId selectedActionForDisplay(LivingEntity owner) {
-		if (!eligibleBoss(owner)) {
+		if (!eligibleCaster(owner)) {
 			return null;
 		}
 		LegendaryActionId selected = LegendaryActionState.selection(owner);
-		return selected != null && LegendaryActionPool.eligible(LegendaryBossProfileResolver.resolve(owner))
-				.contains(selected) ? selected : null;
+		return selected != null && (LegendaryActionState.hasExplicitSelection(owner)
+				? HANDLERS.handler(selected).isPresent()
+				: LegendaryActionPool.eligible(LegendaryBossProfileResolver.resolve(owner)).contains(selected))
+				? selected : null;
 	}
 
 	static boolean validPlayer(LivingEntity owner, LivingEntity target) {
@@ -180,7 +203,7 @@ public final class LegendaryActionRuntime {
 		if (entity.level().isClientSide()) {
 			return;
 		}
-		if (MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS) {
+		if (MonsterScaler.kindOf(entity) == MonsterScaler.Kind.BOSS || LegendaryActionState.hasExplicitSelection(entity)) {
 			LegendaryActionState.clear(entity);
 		}
 		removeOwner(entity);
@@ -244,7 +267,7 @@ public final class LegendaryActionRuntime {
 				continue;
 			}
 			LivingEntity owner = session.context.owner();
-			if (!eligibleBoss(owner) || session.level().getEntity(session.ownerId()) != owner) {
+			if (!eligibleCaster(owner) || session.level().getEntity(session.ownerId()) != owner) {
 				removeOwner(owner);
 			} else {
 				tick(session);

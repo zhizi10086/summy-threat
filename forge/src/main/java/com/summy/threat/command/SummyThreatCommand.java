@@ -9,6 +9,7 @@ import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.summy.threat.Config;
 import com.summy.threat.ability.AbilityEffects;
 import com.summy.threat.ability.AbilityId;
+import com.summy.threat.api.SummyThreatApi;
 import com.summy.threat.eximus.EximusArchetype;
 import com.summy.threat.leader.LeaderAbilityId;
 import com.summy.threat.leader.LeaderAbilityState;
@@ -190,6 +191,18 @@ public final class SummyThreatCommand {
 																StringArgumentType.getString(ctx, "second"))))))))
 				.then(Commands.literal("legendary")
 						.then(com.summy.threat.boss.BossCombatCommands.resistance())
+						.then(Commands.literal("action")
+								.then(Commands.argument("target", EntityArgument.entity())
+										.then(Commands.literal("reset")
+												.executes(ctx -> assignLegendaryAction(ctx, null)))
+										.then(Commands.literal("set")
+												.then(Commands.argument("action_id", StringArgumentType.word())
+														.suggests((ctx, builder) ->
+																net.minecraft.commands.SharedSuggestionProvider.suggest(
+																		Arrays.stream(LegendaryActionId.values())
+																				.map(LegendaryActionId::id), builder))
+														.executes(ctx -> assignLegendaryAction(ctx,
+																StringArgumentType.getString(ctx, "action_id")))))))
 						.then(Commands.literal("test")
 								.then(Commands.argument("action_id", StringArgumentType.word())
 										.suggests((ctx, builder) ->
@@ -206,6 +219,24 @@ public final class SummyThreatCommand {
 						.executes(ctx -> showArmor(ctx, ctx.getSource().getPlayer()))
 						.then(Commands.argument("player", EntityArgument.player())
 								.executes(ctx -> showArmor(ctx, EntityArgument.getPlayer(ctx, "player"))))));
+	}
+
+	private static int assignLegendaryAction(CommandContext<CommandSourceStack> ctx, String id)
+			throws CommandSyntaxException {
+		if (!(EntityArgument.getEntity(ctx, "target") instanceof LivingEntity owner)) {
+			ctx.getSource().sendFailure(Component.literal("目标必须是生物"));
+			return 0;
+		}
+		try {
+			SummyThreatApi.setLegendaryAction(owner, id);
+		} catch (IllegalArgumentException exception) {
+			ctx.getSource().sendFailure(Component.literal(exception.getMessage()));
+			return 0;
+		}
+		ctx.getSource().sendSuccess(() -> Component.literal(id == null
+				? "[Summy Threat] 已恢复默认传奇动作分配"
+				: "[Summy Threat] 已指定传奇动作：" + id), true);
+		return 1;
 	}
 
 	private static int testLegendaryAction(CommandContext<CommandSourceStack> ctx,
@@ -628,11 +659,6 @@ public final class SummyThreatCommand {
 		}
 		if (!living.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)) {
 			ctx.getSource().sendFailure(Component.literal("目标尚未被数值化（先 /summythreat spawn 或开启全局 TL）"));
-			return 0;
-		}
-		if (MonsterScaler.kindOf(living) == MonsterScaler.Kind.LEADER) {
-			ctx.getSource().sendFailure(Component.literal(
-					"区域首领使用独立能力表；请使用 /summythreat leaderability"));
 			return 0;
 		}
 		int tl = living.getPersistentData().getInt(MonsterScaler.TAG_TL);

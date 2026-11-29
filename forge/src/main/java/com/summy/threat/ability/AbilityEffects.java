@@ -90,7 +90,7 @@ public final class AbilityEffects {
 	/** 该实体身上的能力（解析标签；未知 id 忽略）。 */
 	public static List<AbilityId> abilities(LivingEntity entity) {
 		String raw = entity.getPersistentData().getString(MonsterScaler.TAG_ABILITIES);
-		if (raw.isEmpty()) {
+		if (raw.isEmpty() || !hasExplicitSelection(entity) && !usesDefaultPool(MonsterScaler.kindOf(entity))) {
 			return List.of();
 		}
 		List<AbilityId> out = new ArrayList<>(3);
@@ -107,11 +107,57 @@ public final class AbilityEffects {
 		return enabled() && abilities(entity).contains(id);
 	}
 
-	/** 写入能力（逗号分隔；空串 = 无能力），并重刷静态修饰符（迅捷 / 力量 / 狂怒）。 */
+	private static final String EXPLICIT_SELECTION = "summy_threat:explicit_tl_abilities";
+
+	private static boolean hasExplicitSelection(LivingEntity entity) {
+		return entity.getPersistentData().getBoolean(EXPLICIT_SELECTION);
+	}
+
+	private static boolean usesDefaultPool(MonsterScaler.Kind kind) {
+		return kind == MonsterScaler.Kind.NORMAL || kind == MonsterScaler.Kind.EXIMUS;
+	}
+
+	/** 指令或脚本指定的能力不受默认分池限制；空串表示显式禁用本池。 */
 	public static void setAbilities(LivingEntity entity, int tl, String csv) {
 		if (MonsterScaler.isNativeOnly(entity)) {
 			return;
 		}
+		entity.getPersistentData().putBoolean(EXPLICIT_SELECTION, true);
+		writeAbilities(entity, tl, csv);
+	}
+
+	/** 新生成和重新缩放时可补抽；读档只恢复已有选择并清掉旧的跨池误发。 */
+	public static void refreshForRole(LivingEntity entity, MonsterScaler.Kind kind, int tl,
+			boolean rollMissing, boolean allowNecro) {
+		var data = entity.getPersistentData();
+		if (hasExplicitSelection(entity)) {
+			refreshStaticModifiers(entity, tl);
+		} else if (!usesDefaultPool(kind)) {
+			if (data.contains(MonsterScaler.TAG_ABILITIES)) {
+				writeAbilities(entity, tl, "");
+				if (!hasExplicitSelection(entity)) {
+					data.remove(MonsterScaler.TAG_ABILITIES);
+				}
+			} else {
+				refreshStaticModifiers(entity, tl);
+			}
+		} else if (rollMissing && enabled() && !data.contains(MonsterScaler.TAG_ABILITIES)) {
+			int extra = kind == MonsterScaler.Kind.EXIMUS ? 1 : 0;
+			writeAbilities(entity, tl, roll(tl, extra, entity.getRandom(),
+					allowNecro && entity.getMobType() == net.minecraft.world.entity.MobType.UNDEAD));
+		} else {
+			refreshStaticModifiers(entity, tl);
+		}
+	}
+
+	public static void discardSelection(LivingEntity entity) {
+		var data = entity.getPersistentData();
+		data.remove(EXPLICIT_SELECTION);
+		data.remove(MonsterScaler.TAG_ABILITIES);
+		refreshStaticModifiers(entity, 0);
+	}
+
+	private static void writeAbilities(LivingEntity entity, int tl, String csv) {
 		String old = entity.getPersistentData().getString(MonsterScaler.TAG_ABILITIES);
 		entity.getPersistentData().putString(MonsterScaler.TAG_ABILITIES, csv);
 		refreshStaticModifiers(entity, tl);

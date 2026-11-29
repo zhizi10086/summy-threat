@@ -113,6 +113,10 @@ public final class SummyThreatBindings {
 		SummyThreatApi.clearAbilities(entity);
 	}
 
+	public static void setLegendaryAction(LivingEntity entity, String id) {
+		SummyThreatApi.setLegendaryAction(entity, id);
+	}
+
 	public static String setArchetype(LivingEntity entity, String id) {
 		return SummyThreatApi.setArchetype(entity, id);
 	}
