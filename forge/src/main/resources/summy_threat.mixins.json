@@ -8,6 +8,7 @@
     "AttributeInstanceMixin",
     "EnderDragonMixin",
     "ItemStackMixin",
+    "PotionItemMixin",
     "LivingEntityMixin",
     "LivingHealthAccessor",
     "MagmaCubeMixin",

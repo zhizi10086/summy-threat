@@ -172,7 +172,9 @@ minecraft {
         }
         server {
             // 神化兼容测试使用独立 run 目录，避免与正式生态测试中的 SE Mixin 组合互相污染。
-            workingDirectory project.hasProperty('allcompatdev')
+            workingDirectory project.hasProperty('potionstackcheck')
+                    ? project.file('run/potion-stack-check')
+                    : project.hasProperty('allcompatdev')
                     ? project.file('run/compat/all-final')
                     : project.hasProperty('allcoredev')
                     ? project.file('run/compat/all-core-final')
@@ -186,6 +188,9 @@ minecraft {
             property 'forge.logging.console.level', 'debug'
             property 'mixin.env.remapRefMap', 'true'
             property 'mixin.env.refMapRemappingFile', "${buildDir}/createSrgToMcp/output.srg"
+            if (project.hasProperty('potionstackcheck')) {
+                property 'summy_threat.potionstackcheck', 'true'
+            }
             if (project.hasProperty('devcheck') || project.hasProperty('equipmentcheck')
                     || project.hasProperty('weaponcheck') || project.hasProperty('compatcheck')
                     || project.hasProperty('legendarycheck')
