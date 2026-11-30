@@ -11,20 +11,24 @@ import com.summy.threat.equipment.ThreatMovementContext;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -58,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * 8 个卓越者专属原型的实际效果。
@@ -69,7 +74,6 @@ import java.util.UUID;
 public final class EximusArchetypeEffects {
 	private static final UUID STORM_SPEED = UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000401");
 	private static final UUID STORM_STEP = UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000402");
-	private static final UUID STORM_FOLLOW = UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000406");
 	private static final UUID FROST_SLOW_SPEED = UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000403");
 	private static final UUID FROST_SLOW_ATTACK = UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000404");
 	private static final UUID CAST_ROOT = UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000405");
@@ -81,6 +85,8 @@ public final class EximusArchetypeEffects {
 	private static final float STORM_WAYPOINT_TOLERANCE = 2.0F;
 	private static final int STORM_STUCK_LIMIT = 10;
 	private static final int STORM_STUCK_REST = 40;
+	private static final TagKey<EntityType<?>> STORM_MULTI_TARGET = TagKey.create(Registries.ENTITY_TYPE,
+			new ResourceLocation("summy_threat", "storm_multi_target"));
 	private static final double FLAME_RADIUS = 10.0D;
 	private static final long FLAME_COOLDOWN = 160L;
 	private static final int FLAME_BURN_SECONDS = 4;
@@ -301,6 +307,11 @@ public final class EximusArchetypeEffects {
 	 * 少于 max 个时由调用方用随机落点补位。
 	 */
 	private static List<LivingEntity> selectUniqueTargets(LivingEntity owner, double radius, int max) {
+		return selectUniqueTargets(owner, radius, max, target -> true);
+	}
+
+	private static List<LivingEntity> selectUniqueTargets(LivingEntity owner, double radius, int max,
+			Predicate<LivingEntity> allowed) {
 		if (max <= 0) {
 			return List.of();
 		}
@@ -316,7 +327,7 @@ public final class EximusArchetypeEffects {
 		List<LivingEntity> out = new ArrayList<>();
 		Set<UUID> seen = new HashSet<>();
 		for (LivingEntity candidate : candidates) {
-			if (seen.add(candidate.getUUID())) {
+			if (allowed.test(candidate) && seen.add(candidate.getUUID())) {
 				out.add(candidate);
 			}
 			if (out.size() >= max) {
@@ -380,31 +391,6 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	/** 电涌的 48 格仇恨需要同步抬高原版跟随范围，否则寻路只认到默认 35 格。 */
-	private static void applyStormFollowRange(LivingEntity owner) {
-		AttributeInstance follow = owner.getAttribute(Attributes.FOLLOW_RANGE);
-		if (follow == null) {
-			return;
-		}
-		if (follow.getModifier(STORM_FOLLOW) != null && follow.getValue() >= 48.999D) {
-			return;
-		}
-		follow.removeModifier(STORM_FOLLOW);
-		// 目标 49 格，为其它模组后置的负向跟随 modifier 留 1 格安全余量。
-		double addition = Math.max(0.0D, 49.0D - follow.getValue());
-		if (addition > 0.0D) {
-			follow.addTransientModifier(new AttributeModifier(STORM_FOLLOW,
-					"summy_threat:storm_follow_range", addition, AttributeModifier.Operation.ADDITION));
-		}
-	}
-
-	private static void removeStormFollowRange(LivingEntity owner) {
-		AttributeInstance follow = owner.getAttribute(Attributes.FOLLOW_RANGE);
-		if (follow != null) {
-			follow.removeModifier(STORM_FOLLOW);
-		}
-	}
-
 	/** 冲刺期间放大寻路节点容差，结束后恢复原值。 */
 	private static void applyStormWaypoint(LivingEntity owner, StormState state, boolean sprinting) {
 		if (!(owner instanceof Mob mob) || !(mob.getNavigation() instanceof PathNavigationAccessor accessor)) {
@@ -421,7 +407,7 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	/** 原型清除/死亡时撤销电涌的临时速度、台阶、跟随范围与节点容差。 */
+	/** 原型清除/死亡时撤销电涌的临时速度、台阶与节点容差。 */
 	private static void resetStorm(LivingEntity owner) {
 		resetStorm(owner, true);
 	}
@@ -438,7 +424,6 @@ public final class EximusArchetypeEffects {
 			mob.getNavigation().stop();
 		}
 		applyStormSpeed(owner, false);
-		removeStormFollowRange(owner);
 		root(owner, false);
 	}
 
@@ -762,30 +747,34 @@ public final class EximusArchetypeEffects {
 
 	// ==================== 电涌 ====================
 
+	private static boolean canStormTrack(LivingEntity owner, LivingEntity target) {
+		return target != null && target.isAlive() && !target.isRemoved() && target.level() == owner.level()
+				&& isOffensiveTarget(owner, target) && owner.canAttack(target) && !owner.isAlliedTo(target);
+	}
+
 	private static void tickStorm(LivingEntity owner, long now) {
 		StormState state = STORM.computeIfAbsent(owner.getUUID(), id -> new StormState());
-		applyStormFollowRange(owner);
-		// 电涌的仇恨范围固定 48 格；没有目标时主动锁定最近的玩家。
-		if (currentTarget(owner) == null && owner instanceof Mob mob) {
-			Player nearest = owner.level().getNearestPlayer(owner, 48.0D);
-			if (nearest != null && !nearest.isCreative() && !nearest.isSpectator()) {
-				mob.setTarget(nearest);
-			}
-		}
+		// 接战始终由生物自己的 AI 决定；不改仇恨或跟随距离。
+		LivingEntity combatTarget = currentTarget(owner);
+		boolean hasTarget = canStormTrack(owner, combatTarget);
+		// 主动追踪旁人仅对明确配置的主动敌对类型开放。未知类型和中立 AI 保守处理。
+		boolean extraTargets = !(owner instanceof NeutralMob) && owner.getType().is(STORM_MULTI_TARGET);
 		boolean paused = owner instanceof AbstractSkeleton skeleton
 				&& skeleton.isUsingItem() && skeleton.getUseItem().is(Items.BOW);
-		boolean hasTarget = currentTarget(owner) != null;
 
 		// 只做直线接近：冲刺 2 秒、休息 4 秒；拉弓期间暂停整套循环计时。
-		if (!paused) {
+		if (!hasTarget) {
+			state.sprint = 0;
+			state.rest = 0;
+		} else if (!paused) {
 			if (state.sprint > 0) {
 				state.sprint--;
 				if (state.sprint == 0) {
-					state.rest = hasTarget ? 80 : 0;
+					state.rest = 80;
 				}
-			} else if (hasTarget && state.rest > 0) {
+			} else if (state.rest > 0) {
 				state.rest--;
-			} else if (hasTarget && state.castStart < 0L) {
+			} else if (state.castStart < 0L) {
 				state.sprint = 40;
 				state.stuckTicks = 0;
 				state.lastX = owner.getX();
@@ -827,7 +816,8 @@ public final class EximusArchetypeEffects {
 		if (state.castStart < 0L && !sprinting && hasTarget && now >= state.nextCast) {
 			if (owner.level() instanceof ServerLevel level) {
 				List<LockSlot> slots = new ArrayList<>();
-				for (LivingEntity target : selectUniqueTargets(owner, STORM_TARGET_RANGE, STORM_LOCK_SLOTS)) {
+				for (LivingEntity target : selectUniqueTargets(owner, STORM_TARGET_RANGE, STORM_LOCK_SLOTS,
+						candidate -> (extraTargets || candidate == combatTarget) && canStormTrack(owner, candidate))) {
 					slots.add(new LockSlot(target.getUUID(), groundPointAt(level, target)));
 				}
 				while (slots.size() < STORM_LOCK_SLOTS) {
@@ -843,7 +833,7 @@ public final class EximusArchetypeEffects {
 			long elapsed = now - state.castStart;
 			if (elapsed < STORM_TRACK_TICKS) {
 				if (owner.level() instanceof ServerLevel level) {
-					updateStormTracking(owner, state, level);
+					updateStormTracking(owner, state, level, hasTarget ? combatTarget : null, extraTargets);
 					for (int index = 0; index < state.lockSlots.size(); index++) {
 						LockSlot slot = state.lockSlots.get(index);
 						LivingEntity target = !slot.fixed && slot.targetId != null
@@ -928,14 +918,16 @@ public final class EximusArchetypeEffects {
 				6, 0.5D, 0.2D, 0.5D, 0.02D);
 	}
 
-	/** 追踪段：目标仍有效就跟随其脚下；失效的槽位保留最后位置。 */
-	private static void updateStormTracking(LivingEntity owner, StormState state, ServerLevel level) {
+	/** 仇恨消失或目标失效时，保留已经预警的位置，不再跟人或换人。 */
+	private static void updateStormTracking(LivingEntity owner, StormState state, ServerLevel level,
+			LivingEntity combatTarget, boolean extraTargets) {
 		for (LockSlot slot : state.lockSlots) {
 			if (slot.targetId == null || slot.fixed) {
 				continue;
 			}
 			Entity entity = level.getEntity(slot.targetId);
-			if (entity instanceof LivingEntity target && target.isAlive()
+			if (combatTarget != null && entity instanceof LivingEntity target
+					&& (extraTargets || target == combatTarget) && canStormTrack(owner, target)
 					&& target.distanceTo(owner) <= STORM_TARGET_RANGE) {
 				slot.point = groundPointAt(level, target);
 			} else {
@@ -1315,8 +1307,6 @@ public final class EximusArchetypeEffects {
 	private static void tickGuardianVisual(LivingEntity owner) {
 		show(owner, EximusArchetype.GUARDIAN, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
 				owner.position(), 8.0D, 0.0F, 1.0F, Vec3.ZERO, 2);
-		showShield(owner, EximusArchetype.GUARDIAN.id(), EximusArchetype.GUARDIAN.color(), "shell",
-				ThreatVisualEntity.ACTIVE, 1.0F, 2);
 	}
 
 	// LOW：在坚韧/冰盾（NORMAL）之后、卓越护盾（LOWEST）之前结算守护转移。

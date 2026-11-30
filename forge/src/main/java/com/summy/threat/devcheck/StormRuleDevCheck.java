@@ -56,6 +56,7 @@ public final class StormRuleDevCheck {
 	private static Zombie slotTarget;
 	private static Zombie teamZombie;
 	private static Wolf wolf;
+	private static double initialFollowRange;
 	private static long observedCastStart = -1L;
 	private static Vec3 trackingPoint;
 	private static Vec3 frozenPoint;
@@ -161,6 +162,7 @@ public final class StormRuleDevCheck {
 		owner.setPersistenceRequired();
 		owner.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0D);
 		owner.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(0.0D);
+		initialFollowRange = owner.getAttributeValue(Attributes.FOLLOW_RANGE);
 		owner.setTarget(player);
 		slotTarget.setTarget(owner);
 		log("测试实体已生成：owner/normal/slot/wolf/team");
@@ -281,7 +283,7 @@ public final class StormRuleDevCheck {
 					"next-cast=" + (nextCast - castStart));
 			check("电涌：每次施法 3 个锁定点", lockSlots().size() == 3,
 					"slots=" + lockSlots().size());
-			check("电涌：跟随范围提升到 48", owner.getAttributeValue(Attributes.FOLLOW_RANGE) >= 47.999D,
+			check("电涌：沿用生物跟随范围", owner.getAttributeValue(Attributes.FOLLOW_RANGE) == initialFollowRange,
 					"follow=" + owner.getAttributeValue(Attributes.FOLLOW_RANGE));
 			trackingPoint = stormPoint(player.getUUID());
 		}

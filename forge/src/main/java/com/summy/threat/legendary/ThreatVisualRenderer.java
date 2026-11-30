@@ -1330,11 +1330,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		var offset = entity.interpolatedOffset(partialTick);
 		if (entity.role() == ThreatVisualEntity.AURA) {
 			float strength = impact ? 1.0F : 0.30F + 0.55F * Mth.clamp(entity.intensity(), 0.0F, 1.0F);
-			float layer = switch (entity.visualId()) {
-				case "frost" -> 0.86F;
-				case "guardian" -> 1.18F;
-				default -> 1.0F;
-			};
+			float layer = "frost".equals(entity.visualId()) ? 0.86F : 1.0F;
 			pose.pushPose();
 			float height = offset.y() > 0.0F ? offset.y() * 1.12F * layer : 2.0F * radius * layer;
 			pose.scale(1.0F, height / Math.max(0.01F, 2.0F * radius * layer), 1.0F);
@@ -1373,9 +1369,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					return;
 				}
 				boolean vampire = "vampire".equals(entity.visualId());
-				// 吸血警示圈始终标记固定边界，球雾的脉冲不传到圈上。
-				drawAuraRim(pose, buffers, radius, 0.037F, time, vampire ? 0 : 6, color,
-						fade * (vampire ? 0.86F : impact ? 1.0F : 0.74F));
+				// 边界位置不随雾体缩放；只在出伤时短暂提亮。
+				float vampireFlash = impact ? 1.0F - Mth.clamp(entity.phaseTime(partialTick) / 4.0F, 0.0F, 1.0F) : 0.0F;
+				drawAuraRim(pose, buffers, radius, 0.037F, time, vampire ? 0 : 6,
+						vampire ? FastColor.ARGB32.lerp(vampireFlash * 0.38F, color, 0xFF889B) : color,
+						fade * (vampire ? 0.81F + vampireFlash * 0.17F : impact ? 1.0F : 0.74F));
 				if (warning) {
 					drawGround(pose, buffers, RUNE, radius * 0.50F, 0.026F, color, fade * 0.62F);
 				} else if ("poison".equals(entity.visualId())) {
@@ -1633,9 +1631,20 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		float radius = fieldRadius * (0.80F + pulse * 0.09F);
 		float height = fieldRadius * (0.21F + pulse * 0.035F);
 		float centerY = height + 0.08F;
-		// 贴地纹承担主体，淡球雾只补充侧面的体积。
-		drawGround(pose, buffers, VAMPIRE_CLOUD, radius, 0.13F, color,
-				fade * (0.41F + pulse * 0.08F + (impact ? 0.13F : 0.0F)));
+		// 稳定底雾之上叠两道错相向心雾纹，起止都透明，循环时不会跳帧。
+		drawGround(pose, buffers, VAMPIRE_CLOUD, fieldRadius * 0.91F, 0.080F, color,
+				fade * (impact ? 0.34F : 0.27F));
+		for (int layer = 0; layer < 2; layer++) {
+			float loop = time / 47.0F + layer * 0.5F;
+			float life = loop - Mth.floor(loop);
+			float alpha = Mth.sin(Mth.PI * life);
+			pose.pushPose();
+			pose.mulPose(Axis.YP.rotationDegrees(layer * 47.0F + (layer == 0 ? 1.0F : -1.0F) * (5.0F + life * 12.0F)));
+			drawGround(pose, buffers, VAMPIRE_CLOUD, fieldRadius * Mth.lerp(life, 0.96F, 0.40F),
+					0.105F + layer * 0.024F, layer == 0 ? color : 0xEF6579,
+					fade * alpha * (impact ? 0.56F : 0.43F));
+			pose.popPose();
+		}
 		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(VAMPIRE_CLOUD));
 		var matrix = pose.last();
 		int bands = 8;
@@ -1647,12 +1656,13 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			float v1 = (row + 1) / (float) bands;
 			float latitude0 = Mth.PI * (0.5F - v0);
 			float latitude1 = Mth.PI * (0.5F - v1);
-			float y0 = centerY + height * Mth.sin(latitude0);
-			float y1 = centerY + height * Mth.sin(latitude1);
+			float h0 = Mth.sin(latitude0), h1 = Mth.sin(latitude1);
+			float y0 = centerY + height * h0;
+			float y1 = centerY + height * h1;
 			float width0 = radius * Mth.cos(latitude0);
 			float width1 = radius * Mth.cos(latitude1);
-			float alpha0 = strength * Mth.clamp((v0 - 0.49F) * 3.0F, 0.075F, 1.0F);
-			float alpha1 = strength * Mth.clamp((v1 - 0.49F) * 3.0F, 0.075F, 1.0F);
+			float alpha0 = strength * vampireMistLatitude(h0);
+			float alpha1 = strength * vampireMistLatitude(h1);
 			for (int col = 0; col < sides; col++) {
 				float a = col / (float) sides;
 				float b = (col + 1) / (float) sides;
@@ -1666,6 +1676,13 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				vertex(buffer, matrix, bx * width0, y0, bz * width0, u1, v0, color, alpha0);
 			}
 		}
+	}
+
+	private static float vampireMistLatitude(float height) {
+		// 沿用烈焰的渐隐曲线，将清晰区压到赤道偏下，顶部只剩很淡的体积。
+		float rise = Mth.clamp((height + 0.40F) / 1.35F, 0.0F, 1.0F);
+		float groundFade = Mth.clamp((height + 1.0F) / 0.22F, 0.0F, 1.0F);
+		return groundFade * (0.034F + 0.66F * flameLatitudeFade(rise));
 	}
 
 	private static void drawStormTracking(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
