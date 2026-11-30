@@ -9,6 +9,7 @@ import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -24,6 +25,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobSpawnType;
 import net.minecraft.world.entity.MobType;
+import net.minecraft.world.entity.SpawnPlacements;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -45,6 +47,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -541,11 +544,24 @@ public final class AbilityEffects {
 		if (!(created instanceof Mob mob)) {
 			return;
 		}
-		double dx = (level.random.nextDouble() * 2.0D - 1.0D) * 7.0D;
-		double dz = (level.random.nextDouble() * 2.0D - 1.0D) * 7.0D;
-		mob.moveTo(owner.getX() + dx, owner.getY(), owner.getZ() + dz, level.random.nextFloat() * 360.0F, 0.0F);
-		mob.finalizeSpawn(level, level.getCurrentDifficultyAt(mob.blockPosition()), MobSpawnType.MOB_SUMMONED,
+		Optional<BlockPos> spawnPos = findReinforcementSpawnPos(level, mob, owner);
+		if (spawnPos.isEmpty()) {
+			return;
+		}
+		float yaw = level.random.nextFloat() * 360.0F;
+		BlockPos position = spawnPos.orElseThrow();
+		mob.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
+		mob.finalizeSpawn(level, level.getCurrentDifficultyAt(position), MobSpawnType.MOB_SUMMONED,
 				null, null);
+		// finalizeSpawn 可能改变体型；按最终碰撞箱复核，必要时在原范围内另找位置。
+		if (!isSafeReinforcementSpawnPos(level, mob, position)) {
+			spawnPos = findReinforcementSpawnPos(level, mob, owner);
+			if (spawnPos.isEmpty()) {
+				return;
+			}
+			position = spawnPos.orElseThrow();
+			mob.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
+		}
 		mob.setPersistenceRequired();
 		// 召唤体为普通同类：按 owner TL 缩放并正常抽取 TL 能力，但排除亡灵增援（不连锁）
 		int ownerTl = owner.getPersistentData().contains(MonsterScaler.TAG_TL)
@@ -554,6 +570,52 @@ public final class AbilityEffects {
 		MonsterScaler.scaleNow(mob, ownerTl, MonsterScaler.Kind.NORMAL, false);
 		level.addFreshEntity(mob);
 		list.add(mob.getUUID());
+	}
+
+	/** 在召唤范围内抽取候选点，水平半径遵循 TL 能力表记录的 8 格。 */
+	private static Optional<BlockPos> findReinforcementSpawnPos(ServerLevel level, Mob mob, LivingEntity owner) {
+		int centerY = BlockPos.containing(owner.getX(), owner.getY(), owner.getZ()).getY();
+		return ReinforcementSpawnSearch.findCandidate(owner.getX(), centerY, owner.getZ(), level.random,
+				candidate -> isSafeReinforcementSpawnPos(level, mob, candidate));
+	}
+
+	/** 使用生物注册的原版落点类型，并以实际碰撞箱排除墙内、实体重叠和未加载区块。 */
+	private static boolean isSafeReinforcementSpawnPos(ServerLevel level, Mob mob, BlockPos candidate) {
+		if (candidate.getY() < level.getMinBuildHeight()
+				|| candidate.getY() >= level.getMaxBuildHeight()
+				|| !level.hasChunkAt(candidate)
+				|| !level.getWorldBorder().isWithinBounds(candidate)) {
+			return false;
+		}
+		SpawnPlacements.Type placement = SpawnPlacements.getPlacementType(mob.getType());
+		if (!placement.canSpawnAt(level, candidate, mob.getType())) {
+			return false;
+		}
+
+		mob.moveTo(candidate.getX() + 0.5D, candidate.getY(), candidate.getZ() + 0.5D,
+				mob.getYRot(), mob.getXRot());
+		AABB box = mob.getBoundingBox();
+		if (box.minY < level.getMinBuildHeight() || box.maxY > level.getMaxBuildHeight()
+				|| !isBoundingBoxInLoadedChunks(level, box)) {
+			return false;
+		}
+		return level.noCollision(mob, box);
+	}
+
+	/** 检查实体盒覆盖的区块已经加载，避免寻找落点时带入新区块。 */
+	private static boolean isBoundingBoxInLoadedChunks(ServerLevel level, AABB box) {
+		int minChunkX = ((int) Math.floor(box.minX)) >> 4;
+		int maxChunkX = ((int) Math.floor(box.maxX)) >> 4;
+		int minChunkZ = ((int) Math.floor(box.minZ)) >> 4;
+		int maxChunkZ = ((int) Math.floor(box.maxZ)) >> 4;
+		for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+			for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+				if (!level.hasChunk(chunkX, chunkZ)) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	private static void cleanup(LivingEntity entity) {
