@@ -191,6 +191,9 @@ minecraft {
             if (project.hasProperty('potionstackcheck')) {
                 property 'summy_threat.potionstackcheck', 'true'
             }
+            if (project.hasProperty('threatpotionscheck')) {
+                property 'summy_threat.threatpotionscheck', 'true'
+            }
             if (project.hasProperty('devcheck') || project.hasProperty('equipmentcheck')
                     || project.hasProperty('weaponcheck') || project.hasProperty('compatcheck')
                     || project.hasProperty('legendarycheck')

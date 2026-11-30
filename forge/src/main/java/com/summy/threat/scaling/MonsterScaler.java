@@ -25,6 +25,7 @@ import com.summy.threat.pcf.CdfManager;
 import com.summy.threat.pcf.PcfManager;
 import com.summy.threat.pcf.SpawnRegion;
 import com.summy.threat.pcf.TlSelector;
+import com.summy.threat.potion.QuietDomain;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -169,7 +170,7 @@ public final class MonsterScaler {
 			boolean hadScaling = data.getBoolean(TAG_SCALED);
 			float healthFraction = clearRestrictedScaling(mob, false);
 			if (ScalingState.enabled() && mob.isAlive()) {
-				int tl = hadScaling ? savedTl : TlSelector.select(level, mob, Kind.NORMAL);
+				int tl = hadScaling ? savedTl : selectJoinTl(level, mob, Kind.NORMAL, event.loadedFromDisk());
 				scaleNow(mob, tl, Kind.NORMAL, true, healthFraction);
 			}
 			auditJoin(mob, level);
@@ -196,13 +197,18 @@ public final class MonsterScaler {
 		if (event.loadedFromDisk() && MobParticipation.preservesHealthOnFirstLoad(mob)) {
 			// 安装 Fk 或恢复 TL 后首次接管旧实体时，保留已经损失的生命。
 			if (mob.isAlive()) {
-				scaleNow(mob, TlSelector.select(level, mob, kind), kind, true, healthFraction(mob));
+				scaleNow(mob, TlSelector.selectExisting(level, mob, kind), kind, true, healthFraction(mob));
 			}
 		} else {
-			int tl = TwilightBossOrigin.knightEncounterTl(level, mob, () -> TlSelector.select(level, mob, kind));
+			int tl = !event.loadedFromDisk() && QuietDomain.blocksAutomatic(level, mob) ? 0
+					: TwilightBossOrigin.knightEncounterTl(level, mob, () -> TlSelector.selectExisting(level, mob, kind));
 			scaleNow(mob, tl, kind);
 		}
 		auditJoin(mob, level);
+	}
+
+	private static int selectJoinTl(ServerLevel level, Mob mob, Kind kind, boolean fromDisk) {
+		return fromDisk ? TlSelector.selectExisting(level, mob, kind) : TlSelector.select(level, mob, kind);
 	}
 
 	private static void auditJoin(Mob mob, ServerLevel level) {
@@ -281,7 +287,7 @@ public final class MonsterScaler {
 		}
 		if (ScalingState.enabled()) {
 			Kind kind = kindOf(entity);
-			int tl = wasScaled ? storedTl : TlSelector.select(level, entity, kind);
+			int tl = wasScaled ? storedTl : TlSelector.selectExisting(level, entity, kind);
 			scaleNow(entity, tl, kind, true, tl == 0 ? healthFraction(entity) : previousHealthFraction);
 		}
 	}

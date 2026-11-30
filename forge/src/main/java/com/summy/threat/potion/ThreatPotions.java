@@ -1,0 +1,190 @@
+package com.summy.threat.potion;
+
+import com.summy.threat.SummyThreat;
+import com.summy.threat.item.ModItems;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraftforge.common.brewing.BrewingRecipeRegistry;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
+import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
+import net.minecraftforge.event.entity.EntityTeleportEvent;
+import net.minecraftforge.event.entity.player.ItemTooltipEvent;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.RegistryObject;
+
+import java.util.List;
+
+/** 复用原版药瓶、状态同步、效果替换及投掷衰减。 */
+public final class ThreatPotions {
+	private static final DeferredRegister<MobEffect> EFFECTS = DeferredRegister.create(Registries.MOB_EFFECT, SummyThreat.MOD_ID);
+	private static final DeferredRegister<Potion> POTIONS = DeferredRegister.create(Registries.POTION, SummyThreat.MOD_ID);
+	private static final double ARMOR_STEP = 0.20D;
+	private static final int MAGIC_STEP = 15;
+	private static final String MAIL_UP = "11df819b-6d26-4cef-a9d0-94a4c4c432c3";
+	private static final String MAIL_DOWN = "6d7741e8-3ea0-4d15-be60-f09339bd67e4";
+	public static final Family STONESKIN = family("stoneskin", MobEffectCategory.BENEFICIAL, 0xD3A56C,
+			180, 480, 90, MAIL_UP, ARMOR_STEP);
+	public static final Family ARMOR_EROSION = family("armor_erosion", MobEffectCategory.HARMFUL, 0xA8C568,
+			90, 240, 45, MAIL_DOWN, -ARMOR_STEP);
+	public static final Family SPELL_BARRIER = family("spell_barrier", MobEffectCategory.BENEFICIAL, 0x63DCE8,
+			180, 480, 90, null, 0);
+	public static final Family SPELL_BREAK = family("spell_break", MobEffectCategory.HARMFUL, 0xE17DCF,
+			90, 240, 45, null, 0);
+	public static final Family ANCHORING = family("anchoring", MobEffectCategory.HARMFUL, 0xB5A1FF,
+			480, 960, 0, null, 0);
+	public static final Family QUIET_DOMAIN = family("quiet_domain", MobEffectCategory.BENEFICIAL, 0x6EC49C,
+			480, 0, 0, null, 0);
+	public static final List<Family> FAMILIES = List.of(STONESKIN, ARMOR_EROSION, SPELL_BARRIER,
+			SPELL_BREAK, ANCHORING, QUIET_DOMAIN);
+
+	private ThreatPotions() {}
+
+	public static void register(IEventBus bus) {
+		EFFECTS.register(bus);
+		POTIONS.register(bus);
+		bus.addListener(ThreatPotions::setup);
+	}
+
+	private static void setup(FMLCommonSetupEvent event) {
+		event.enqueueWork(() -> {
+			brew(Potions.AWKWARD, Items.IRON_INGOT, STONESKIN.normal());
+			brew(Potions.AWKWARD, Items.AMETHYST_SHARD, SPELL_BARRIER.normal());
+			brew(Potions.AWKWARD, Items.CHORUS_FRUIT, ANCHORING.normal());
+			brew(Potions.AWKWARD, ModItems.EXIMUS_ESSENCE.get(), QUIET_DOMAIN.normal());
+			invert(STONESKIN, ARMOR_EROSION);
+			invert(SPELL_BARRIER, SPELL_BREAK);
+			for (Family family : FAMILIES) {
+				if (family.extended() != null) brew(family.normal(), Items.REDSTONE, family.extended());
+				if (family.strong() != null) brew(family.normal(), Items.GLOWSTONE_DUST, family.strong());
+			}
+		});
+	}
+
+	private static void invert(Family positive, Family negative) {
+		brew(positive.normal(), Items.FERMENTED_SPIDER_EYE, negative.normal());
+		brew(positive.extended(), Items.FERMENTED_SPIDER_EYE, negative.extended());
+		brew(positive.strong(), Items.FERMENTED_SPIDER_EYE, negative.strong());
+	}
+
+	private static void brew(Potion input, Item ingredient, Potion output) {
+		// 标准 Forge 配方可被 JEI 读取；严格匹配药水 NBT，避免跨药效或吞掉自定义效果。
+		addBottleRecipe(Items.POTION, input, ingredient, output);
+		if (output != QUIET_DOMAIN.normal()) {
+			addBottleRecipe(Items.SPLASH_POTION, input, ingredient, output);
+			addBottleRecipe(Items.LINGERING_POTION, input, ingredient, output);
+		}
+	}
+
+	private static void addBottleRecipe(Item bottle, Potion input, Item ingredient, Potion output) {
+		BrewingRecipeRegistry.addRecipe(StrictNBTIngredient.of(PotionUtils.setPotion(new ItemStack(bottle), input)),
+				Ingredient.of(ingredient), PotionUtils.setPotion(new ItemStack(bottle), output));
+	}
+
+	public static boolean isQuietDomain(ItemStack stack) {
+		return QUIET_DOMAIN.normal() == PotionUtils.getPotion(stack);
+	}
+
+	public static void hideQuietDomainThrowableVariants(BuildCreativeModeTabContentsEvent event) {
+		for (Item item : List.of(Items.SPLASH_POTION, Items.LINGERING_POTION, Items.TIPPED_ARROW)) {
+			event.getEntries().remove(PotionUtils.setPotion(new ItemStack(item), QUIET_DOMAIN.normal()));
+		}
+	}
+
+	public static boolean isAnchored(LivingEntity entity) {
+		return entity.hasEffect(ANCHORING.effect());
+	}
+
+	@SubscribeEvent
+	public static void onPotionTooltip(ItemTooltipEvent event) {
+		ItemStack stack = event.getItemStack();
+		if (!stack.is(Items.POTION) && !stack.is(Items.SPLASH_POTION)
+				&& !stack.is(Items.LINGERING_POTION) && !stack.is(Items.TIPPED_ARROW)) return;
+		Potion potion = PotionUtils.getPotion(stack);
+		for (Family family : FAMILIES) {
+			if (potion != family.normal() && potion != family.extended() && potion != family.strong()) continue;
+			String key = "tooltip.summy_threat.potion." + family.id();
+			if (family == SPELL_BARRIER || family == SPELL_BREAK) {
+				event.getToolTip().add(Component.translatable(key, MAGIC_STEP * (potion == family.strong() ? 2 : 1))
+						.withStyle(ChatFormatting.GRAY));
+			} else if (family == ANCHORING || family == QUIET_DOMAIN) {
+				event.getToolTip().add(Component.translatable(key).withStyle(ChatFormatting.GRAY));
+			}
+			return;
+		}
+	}
+
+	@SubscribeEvent
+	public static void onEnderTeleport(EntityTeleportEvent.EnderEntity event) {
+		// 此事件也能由模组调用，只拦截已确认的两种原版敌对单位。
+		if ((event.getEntity().getType() == EntityType.ENDERMAN || event.getEntity().getType() == EntityType.SHULKER)
+				&& event.getEntity() instanceof LivingEntity living && isAnchored(living)) {
+			event.setCanceled(true);
+		}
+	}
+
+	public static int magicResistanceDelta(LivingEntity target) {
+		return MAGIC_STEP * (effectLevel(target, SPELL_BARRIER) - effectLevel(target, SPELL_BREAK));
+	}
+
+	private static int effectLevel(LivingEntity entity, Family family) {
+		MobEffectInstance effect = entity.getEffect(family.effect());
+		return effect == null ? 0 : Math.min(2, 1 + effect.getAmplifier());
+	}
+
+	private static Family family(String id, MobEffectCategory category, int color, int normalSeconds,
+			int extendedSeconds, int strongSeconds, String armorId, double armorStep) {
+		RegistryObject<MobEffect> effect = EFFECTS.register(id, () -> {
+			MobEffect result = new ThreatEffect(category, color);
+			if (armorId != null) {
+				// 同一组的正负百分比相加；等级替换与移除由原版处理。
+				result.addAttributeModifier(Attributes.ARMOR, armorId, armorStep, AttributeModifier.Operation.MULTIPLY_BASE);
+			}
+			return result;
+		});
+		return new Family(id, effect, potion(id, id, effect, normalSeconds, 0),
+				potion(id, "long_" + id, effect, extendedSeconds, 0),
+				potion(id, "strong_" + id, effect, strongSeconds, 1));
+	}
+
+	private static RegistryObject<Potion> potion(String name, String id, RegistryObject<MobEffect> effect,
+			int seconds, int amplifier) {
+		return seconds == 0 ? null : POTIONS.register(id,
+				() -> new Potion(SummyThreat.MOD_ID + "." + name, new MobEffectInstance(effect.get(), seconds * 20, amplifier)));
+	}
+
+	public record Family(String id, RegistryObject<MobEffect> effectEntry, RegistryObject<Potion> normalEntry,
+			RegistryObject<Potion> extendedEntry, RegistryObject<Potion> strongEntry) {
+		public MobEffect effect() { return effectEntry.get(); }
+		public Potion normal() { return normalEntry.get(); }
+		public Potion extended() { return extendedEntry == null ? null : extendedEntry.get(); }
+		public Potion strong() { return strongEntry == null ? null : strongEntry.get(); }
+	}
+
+	private static final class ThreatEffect extends MobEffect {
+		private ThreatEffect(MobEffectCategory category, int color) { super(category, color); }
+
+		@Override
+		public double getAttributeModifierValue(int amplifier, AttributeModifier modifier) {
+			return modifier.getAmount() * (1 + Math.min(1, amplifier));
+		}
+	}
+
+}

@@ -115,7 +115,8 @@ public final class LeaderSpawnController {
 		if (MonsterScaler.isCataclysmLeaderType(mob)) {
 			// 自定义结构也可能跳过 FinalizeSpawn；首领 TL 统一在入场时决定一次。
 			if (!mob.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)) {
-				int tl = TlSelector.select(level, mob, MonsterScaler.Kind.LEADER);
+				int tl = event.loadedFromDisk() ? TlSelector.selectExisting(level, mob, MonsterScaler.Kind.LEADER)
+						: TlSelector.select(level, mob, MonsterScaler.Kind.LEADER);
 				if (tl < 10) {
 					MonsterScaler.scaleNow(mob, tl, MonsterScaler.Kind.NORMAL);
 					return;

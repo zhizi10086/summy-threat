@@ -39,6 +39,7 @@ import com.summy.threat.network.ModNetwork;
 import com.summy.threat.pcf.CdfManager;
 import com.summy.threat.pcf.PcfManager;
 import com.summy.threat.pcf.SpawnRegion;
+import com.summy.threat.potion.ThreatPotions;
 import com.summy.threat.scaling.CombatMeter;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
@@ -82,6 +83,7 @@ public class SummyThreat {
 		IEventBus modBus = context.getModEventBus();
 		// B15 材料注册。
 		ModItems.ITEMS.register(modBus);
+		ThreatPotions.register(modBus);
 		ModRecipes.SERIALIZERS.register(modBus);
 		ModLegendaryEntities.ENTITY_TYPES.register(modBus);
 		LegendaryActionHandlers.registerAll();
@@ -107,6 +109,7 @@ public class SummyThreat {
 			TetraRangedCompat.register();
 		}
 		MinecraftForge.EVENT_BUS.register(MagicResistance.class);
+		MinecraftForge.EVENT_BUS.register(ThreatPotions.class);
 		MinecraftForge.EVENT_BUS.register(AbilityEffects.class);
 		MinecraftForge.EVENT_BUS.register(StarPrismService.class);
 		MinecraftForge.EVENT_BUS.register(EximusArmorAttributes.class);
@@ -246,6 +249,7 @@ public class SummyThreat {
 
 	/** 把 B15 材料放入原版材料创造页。 */
 	public static void onBuildCreativeTabContents(BuildCreativeModeTabContentsEvent event) {
+		ThreatPotions.hideQuietDomainThrowableVariants(event);
 		if (event.getTabKey() == CreativeModeTabs.INGREDIENTS) {
 			event.accept(ModItems.EXIMUS_ESSENCE.get());
 			event.accept(ModItems.ABYSSAL_STAR_PRISM.get());

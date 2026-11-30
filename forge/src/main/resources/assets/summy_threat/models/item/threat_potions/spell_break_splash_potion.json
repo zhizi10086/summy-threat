@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/splash_potion",
+  "textures": {
+    "layer2": "summy_threat:item/threat_potions/spell_break"
+  }
+}

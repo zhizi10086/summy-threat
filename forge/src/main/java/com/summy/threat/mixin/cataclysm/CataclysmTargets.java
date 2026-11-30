@@ -78,8 +78,17 @@ final class CataclysmTargets {
 			case "ClawdianGrabMixin" -> CLAWDIAN.equals(target.name) && matchesClawdian(target);
 			case "KobolediatorOpeningSlashMixin" -> KOBOLEDIATOR.equals(target.name) && matchesKobolediator(target);
 			case "ProwlerDeathLaserMixin" -> BEAM.equals(target.name) && matchesBeam(target);
+			case "AbyssalBurnAnchoringMixin" -> matchesAbyssalBurn(target);
 			default -> false;
 		};
+	}
+
+	private static boolean matchesAbyssalBurn(ClassNode target) {
+		var tick = instructions(target, "m_6742_", "(L" + LIVING + ";I)V");
+		if (!target.name.equals("com/github/L_Ender/cataclysm/effects/EffectAbyssal_Burn")
+				|| uniqueHurt(tick, 1) < 0) return false;
+		return tick.stream().anyMatch(op -> call(op, INVOKESTATIC, "net/minecraftforge/event/ForgeEventFactory",
+				"onChorusFruitTeleport", "(L" + LIVING + ";DDD)Lnet/minecraftforge/event/entity/EntityTeleportEvent$ChorusFruit;"));
 	}
 
 	static IntakeShape intakeShape(ClassNode target) {

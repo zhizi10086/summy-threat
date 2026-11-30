@@ -1,6 +1,7 @@
 package com.summy.threat.pcf;
 
 import com.summy.threat.scaling.MonsterScaler;
+import com.summy.threat.potion.QuietDomain;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -14,16 +15,20 @@ public final class TlSelector {
 	}
 
 	public static int select(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind) {
-		return select(level, entity, kind, SpawnRegion.forEntity(level, entity));
+		return QuietDomain.blocksAutomatic(level, entity) ? 0 : selectExisting(level, entity, kind);
+	}
+
+	public static int selectExisting(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind) {
+		return selectFromRegion(level, entity, kind, SpawnRegion.forEntity(level, entity));
 	}
 
 	public static int select(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind,
 			MobSpawnType spawnType) {
-		return select(level, entity, kind,
+		return QuietDomain.blocksAutomatic(level, entity, spawnType) ? 0 : selectFromRegion(level, entity, kind,
 				SpawnRegion.detect(level, entity.position(), spawnType));
 	}
 
-	private static int select(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind,
+	private static int selectFromRegion(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind,
 			SpawnRegion region) {
 		int manual = ScalingState.globalTl();
 		if (manual >= 0) {

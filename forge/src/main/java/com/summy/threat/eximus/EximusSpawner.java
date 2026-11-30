@@ -1,6 +1,7 @@
 package com.summy.threat.eximus;
 
 import com.summy.threat.Config;
+import com.summy.threat.potion.QuietDomain;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import com.summy.threat.scaling.SpawnAudit;
@@ -44,6 +45,10 @@ public final class EximusSpawner {
 		}
 		if (mob.getPersistentData().getBoolean(MonsterScaler.TAG_EXIMUS)) {
 			SpawnAudit.recordFinalize(mob, event.getSpawnType(), true, true, 0.0D, "already_tagged");
+			return;
+		}
+		if (QuietDomain.blocksAutomatic(event.getLevel().getLevel(), mob, event.getSpawnType())) {
+			SpawnAudit.recordFinalize(mob, event.getSpawnType(), false, false, 0.0D, "quiet_domain");
 			return;
 		}
 		double chance = Config.EXIMUS_NATURAL_SPAWN_CHANCE.get();

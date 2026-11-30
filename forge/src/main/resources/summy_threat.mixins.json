@@ -9,6 +9,7 @@
     "EnderDragonMixin",
     "ItemStackMixin",
     "PotionItemMixin",
+    "PotionBrewingMixin",
     "LivingEntityMixin",
     "LivingHealthAccessor",
     "MagmaCubeMixin",

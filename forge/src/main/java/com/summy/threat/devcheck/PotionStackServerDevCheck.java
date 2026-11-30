@@ -4,9 +4,13 @@ import com.summy.threat.SummyThreat;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.projectile.ThrownPotion;
@@ -77,6 +81,9 @@ public final class PotionStackServerDevCheck {
 		checkDrinkingBottleReturn(level, player, failures);
 		checkThrownPotionsConsumeOne(level, player, Items.SPLASH_POTION, failures);
 		checkThrownPotionsConsumeOne(level, player, Items.LINGERING_POTION, failures);
+		if (Boolean.getBoolean("summy_threat.threatpotionscheck")) {
+			ThreatPotionServerDevCheck.run(level, player, failures);
+		}
 		player.getInventory().clearContent();
 		return failures;
 	}
@@ -191,11 +198,24 @@ public final class PotionStackServerDevCheck {
 
 	/** 假玩家记录掉落调用，避免测试依赖其是否被加入区块实体列表。 */
 	private static final class PotionStackTestPlayer extends FakePlayer {
+		private static final ResourceKey<net.minecraft.world.damagesource.DamageType> ABYSSAL_BURN =
+				ResourceKey.create(Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath("cataclysm", "abyssal_burn"));
 		private int droppedBottleCount;
 
 		private PotionStackTestPlayer(ServerLevel level) {
 			super(level, new GameProfile(UUID.fromString("00000000-0000-0000-0000-000000000016"),
 					"PotionStackCheck"));
+		}
+
+		@Override
+		public boolean isInvulnerableTo(DamageSource source) {
+			return !source.is(ABYSSAL_BURN) && super.isInvulnerableTo(source);
+		}
+
+		@Override
+		public void teleportTo(double x, double y, double z) {
+			// Forge 假玩家的网络处理器会忽略传送包；把到达坐标留给测试读取。
+			setPos(x, y, z);
 		}
 
 		@Override

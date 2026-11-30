@@ -10,7 +10,8 @@
     "KobolediatorOpeningSlashMixin",
     "ProwlerDeathLaserMixin",
     "CataclysmAnimatedBossIntakeMixin",
-    "CataclysmInternalBossIntakeMixin"
+    "CataclysmInternalBossIntakeMixin",
+    "AbyssalBurnAnchoringMixin"
   ],
   "injectors": {
     "defaultRequire": 1

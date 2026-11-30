@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/potion",
+  "textures": {
+    "layer2": "summy_threat:item/threat_potions/stoneskin"
+  }
+}

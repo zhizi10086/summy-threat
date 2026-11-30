@@ -1,6 +1,7 @@
 package com.summy.threat.combat;
 
 import com.summy.threat.Config;
+import com.summy.threat.potion.ThreatPotions;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.core.registries.Registries;
@@ -41,10 +42,7 @@ public final class MagicResistance {
 			return;
 		}
 		LivingEntity target = event.getEntity();
-		if (target.level().isClientSide() || target instanceof Player
-				|| !target.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
-				|| !ScalingState.enabled()
-				|| !isMagicDamage(event.getSource())) {
+		if (target.level().isClientSide() || !isMagicDamage(event.getSource())) {
 			return;
 		}
 		double percent = resistancePercent(target);
@@ -64,17 +62,23 @@ public final class MagicResistance {
 				&& !source.is(NON_MAGIC_ARMOR_BYPASS);
 	}
 
-	/** 当前目标最终法抗百分比；玩家不会进入本方法。 */
+	/** 未接管生物和玩家的基础法抗为 0；药效只修改结算值。 */
 	public static double resistancePercent(LivingEntity target) {
+		double cap = Config.MAGIC_RESISTANCE_HARD_CAP_PERCENT.get();
+		double base = target instanceof Player || !ScalingState.enabled()
+				|| !target.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED) ? 0.0D : basePercent(target);
+		double effective = Math.min(base, cap) + ThreatPotions.magicResistanceDelta(target);
+		return Math.max(0.0D, Math.min(effective, cap));
+	}
+
+	private static double basePercent(LivingEntity target) {
 		int tl = ScalingState.clampTl(
 				target.getPersistentData().getInt(MonsterScaler.TAG_TL));
 		MonsterScaler.Kind kind = MonsterScaler.kindOf(target);
 		double base = tableFor(kind, tl)[tl].get();
-		double scaled = Config.MAGIC_RESISTANCE_SCALE_WITH_ENVIRONMENT_HP.get()
+		return Config.MAGIC_RESISTANCE_SCALE_WITH_ENVIRONMENT_HP.get()
 				? base * ScalingState.rHp()
 				: base;
-		double cap = Config.MAGIC_RESISTANCE_HARD_CAP_PERCENT.get();
-		return Math.max(0.0D, Math.min(scaled, cap));
 	}
 
 	private static ForgeConfigSpec.DoubleValue[] tableFor(MonsterScaler.Kind kind, int tl) {
