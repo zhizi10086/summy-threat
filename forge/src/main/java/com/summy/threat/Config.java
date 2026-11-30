@@ -2,9 +2,11 @@ package com.summy.threat;
 
 import com.summy.threat.equipment.StarPrismAffixes;
 import com.summy.threat.equipment.StarPrismConfigDefinitions;
+import com.summy.threat.scaling.ThreatLevelTables;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.List;
+import java.util.function.IntToDoubleFunction;
 
 /**
  * 模组配置（Forge 原生 SERVER 档）。
@@ -15,9 +17,8 @@ import java.util.List;
  *         配合 {@code AttributeCaps} 里的 {@code Math.max} 形成"只抬不压"的双保险。</li>
  *     <li>{@code damage_reduction}：自定义护甲减伤公式的常量（口径见 docs/护甲公式计算.txt）。</li>
  *     <li>{@code player_armor}：玩家护甲重填总开关（逐件数值在 PlayerArmorRefill 里以常量保存）。</li>
- *     <li>数值表（生命 v2.7 / 攻击 v2.8）：{@code health_multiplier_per_tl} / {@code attack_multiplier_per_tl} /
- *         {@code eximus_health_multiplier_per_tl} / {@code eximus} / {@code regional_boss_health} /
- *         {@code boss_health}——口径见内部《Summy Threat — 核心数值系统交接文档》§5~§8。</li>
+	 *     <li>数值表：普通单位公式表、怪物护甲/韧性表、共享生命/攻击基准、卓越额外生命及法抗表，
+	 *         均按 TL0～20 声明独立服务端配置项；区域首领与 Boss 继续使用原有独立锚点。</li>
  *     <li>{@code environment_tier}：生态分档（两维系数 r_hp / r_atk，见交接文档 §5.0）。</li>
  *     <li>{@code scaling_debug}：调试用——全局 TL（-1 = 关闭接管，默认值在内存里，重启复位）。</li>
  * </ul>
@@ -62,13 +63,20 @@ public final class Config {
 	/** 是否按交接文档 §3.1 的逐件表重写原版护甲件（皮革 ~ 下界合金基础） */
 	public static final ForgeConfigSpec.BooleanValue ENABLE_PLAYER_ARMOR_REFILL;
 
-	// ================= 数值表（v2.6，索引 = TL） =================
-	/** 生命倍率 M(TL) */
+	// ================= 数值表（索引 = TL） =================
+	/** 共享生命基准 M(TL)，供卓越者、首领与 Boss 的既有曲线使用。 */
 	public static final ForgeConfigSpec.DoubleValue[] HEALTH_MULTIPLIER_PER_TL = new ForgeConfigSpec.DoubleValue[21];
-	/** 攻击倍率 A(TL) */
+	/** 共享攻击基准 A(TL)，供首领、Boss 与相对攻击倍率的既有曲线使用。 */
 	public static final ForgeConfigSpec.DoubleValue[] ATTACK_MULTIPLIER_PER_TL = new ForgeConfigSpec.DoubleValue[21];
+	/** 普通单位生命 A 曲线；逐档配置覆盖内置公式默认值。 */
+	public static final ForgeConfigSpec.DoubleValue[] NORMAL_HEALTH_MULTIPLIER_PER_TL;
+	/** 普通单位攻击曲线；逐档配置覆盖内置公式默认值。 */
+	public static final ForgeConfigSpec.DoubleValue[] NORMAL_ATTACK_MULTIPLIER_PER_TL;
+	/** 普通与卓越单位共用的护甲、韧性目标值；逐档配置覆盖内置公式默认值。 */
+	public static final ForgeConfigSpec.DoubleValue[] MONSTER_ARMOR_PER_TL;
+	public static final ForgeConfigSpec.DoubleValue[] MONSTER_TOUGHNESS_PER_TL;
 	/** 卓越者额外生命倍率 E(TL) */
-	public static final ForgeConfigSpec.DoubleValue[] EXIMUS_HEALTH_MULTIPLIER_PER_TL = new ForgeConfigSpec.DoubleValue[21];
+	public static final ForgeConfigSpec.DoubleValue[] EXIMUS_HEALTH_MULTIPLIER_PER_TL;
 
 	/** 卓越者：护甲加成（加法） */
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_ARMOR_BONUS;
@@ -478,15 +486,25 @@ public final class Config {
 				.comment("法抗最终硬上限（百分比）；默认 90 表示至少保留 10% 魔法伤害")
 				.defineInRange("hard_cap_percent", 90.0D, 0.0D, 100.0D);
 		NORMAL_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "normal",
-				new double[]{0.0D, 0.0D, 0.0D, 1.0D, 2.0D, 3.0D, 5.0D, 7.0D, 9.0D, 11.0D,
-						14.0D, 17.0D, 20.0D, 23.0D, 26.0D, 30.0D, 34.0D, 39.0D, 44.0D, 49.0D, 55.0D});
+				formulaDefaults(ThreatLevelTables::normalMagicResistance));
 		EXIMUS_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "eximus",
-				new double[]{5.0D, 5.0D, 5.0D, 6.0D, 7.0D, 8.0D, 10.0D, 12.0D, 14.0D, 16.0D,
-						19.0D, 22.0D, 25.0D, 28.0D, 31.0D, 35.0D, 39.0D, 44.0D, 49.0D, 54.0D, 60.0D});
+				formulaDefaults(ThreatLevelTables::eximusMagicResistance));
 		LEADER_BOSS_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "leader_boss",
-				new double[]{40.0D, 41.0D, 42.0D, 43.0D, 44.0D, 45.0D, 46.0D, 47.0D, 48.0D, 49.0D,
-						50.0D, 51.0D, 52.0D, 53.0D, 54.0D, 55.0D, 56.0D, 57.0D, 58.0D, 59.0D, 60.0D});
+				formulaDefaults(ThreatLevelTables::leaderBossMagicResistance));
 		builder.pop();
+
+		NORMAL_HEALTH_MULTIPLIER_PER_TL = defineFormulaTable(builder,
+				"normal_health_multiplier_per_tl", "普通单位生命倍率 A 曲线；只影响普通分支，逐档值覆盖公式默认值。",
+				ThreatLevelTables::normalHealthMultiplier, 0.0D, 10_000.0D);
+		NORMAL_ATTACK_MULTIPLIER_PER_TL = defineFormulaTable(builder,
+				"normal_attack_multiplier_per_tl", "普通单位攻击倍率曲线；逐档值覆盖公式默认值。",
+				ThreatLevelTables::normalAttackMultiplier, 0.0D, 10_000.0D);
+		MONSTER_ARMOR_PER_TL = defineFormulaTable(builder,
+				"monster_armor_per_tl", "普通与卓越单位护甲目标值；逐档值覆盖公式默认值。",
+				ThreatLevelTables::armor, 0.0D, 10_000.0D);
+		MONSTER_TOUGHNESS_PER_TL = defineFormulaTable(builder,
+				"monster_toughness_per_tl", "普通与卓越单位韧性目标值；逐档值覆盖公式默认值。",
+				ThreatLevelTables::toughness, 0.0D, 10_000.0D);
 
 		builder.comment(
 				"玩家护甲重填：按交接文档 §3.1 的逐件表重写原版护甲件（皮革 / 锁链 / 黄金 / 铁 / 钻石 / 下界合金基础）；",
@@ -503,29 +521,23 @@ public final class Config {
 		// A' = 1 + (v2.6值 − 1) × 0.772；TL20 = 16.44（僵尸对满配 ≈8 次致死）。口径见交接文档 §5.6 / §13。
 		double[] aTable = {1.0, 1.0, 1.08, 1.15, 1.31, 1.46, 1.62, 1.85, 2.08, 2.39, 2.70, 3.16, 3.86,
 				4.71, 5.63, 6.79, 8.26, 9.88, 11.81, 14.12, 16.44};
-		double[] eTable = {1.20, 1.21, 1.22, 1.24, 1.26, 1.30, 1.33, 1.36, 1.40, 1.45, 1.50, 1.55, 1.60,
-				1.65, 1.70, 1.75, 1.85, 1.95, 2.05, 2.12, 2.20};
-
-		builder.comment("普通单位生命倍率 M(TL)（v2.6；TL0 锚定原版，不受档位系数影响）")
+		builder.comment("共享生命基准 M(TL)（为保持卓越者、首领及 Boss 现行进度，继续使用既有逐档值）")
 				.push("health_multiplier_per_tl");
 		for (int i = 0; i < 21; i++) {
 			HEALTH_MULTIPLIER_PER_TL[i] = builder.defineInRange("tl" + i, mTable[i], 0.0D, 10_000.0D);
 		}
 		builder.pop();
 
-		builder.comment("普通单位攻击倍率 A(TL)（v2.8：整表按满配口径重标定 k = 0.772；用于基础攻击属性和已核实的固定攻击）")
+		builder.comment("共享攻击基准 A(TL)（为保持首领、Boss 及相对攻击倍率的现行进度，继续使用既有逐档值）")
 				.push("attack_multiplier_per_tl");
 		for (int i = 0; i < 21; i++) {
 			ATTACK_MULTIPLIER_PER_TL[i] = builder.defineInRange("tl" + i, aTable[i], 0.0D, 10_000.0D);
 		}
 		builder.pop();
 
-		builder.comment("卓越者额外生命倍率 E(TL)（v2.6，查表制）")
-				.push("eximus_health_multiplier_per_tl");
-		for (int i = 0; i < 21; i++) {
-			EXIMUS_HEALTH_MULTIPLIER_PER_TL[i] = builder.defineInRange("tl" + i, eTable[i], 0.0D, 10_000.0D);
-		}
-		builder.pop();
+		EXIMUS_HEALTH_MULTIPLIER_PER_TL = defineFormulaTable(builder,
+				"eximus_health_multiplier_per_tl", "卓越者额外生命倍率 E(TL)；逐档值覆盖公式默认值。",
+				ThreatLevelTables::eximusHealthMultiplier, 0.0D, 10_000.0D);
 
 		builder.comment("卓越者的数值强化（本轮不含能力池）")
 				.push("eximus");
@@ -1057,6 +1069,27 @@ public final class Config {
 		for (int tl = 0; tl < defaults.length; tl++) {
 			values[tl] = builder.defineInRange(prefix + "_tl" + tl, defaults[tl], 0.0D, 100.0D);
 		}
+		return values;
+	}
+
+	/** 从公式计算 TL0～20 默认点位；配置值仍逐档独立，互不重新拟合。 */
+	private static double[] formulaDefaults(IntToDoubleFunction formula) {
+		double[] defaults = new double[21];
+		for (int tl = 0; tl < defaults.length; tl++) {
+			defaults[tl] = formula.applyAsDouble(tl);
+		}
+		return defaults;
+	}
+
+	/** 将公式结果注册为可逐档覆盖的服务端配置表。 */
+	private static ForgeConfigSpec.DoubleValue[] defineFormulaTable(ForgeConfigSpec.Builder builder,
+			String group, String comment, IntToDoubleFunction formula, double min, double max) {
+		builder.comment(comment).push(group);
+		ForgeConfigSpec.DoubleValue[] values = new ForgeConfigSpec.DoubleValue[21];
+		for (int tl = 0; tl < values.length; tl++) {
+			values[tl] = builder.defineInRange("tl" + tl, formula.applyAsDouble(tl), min, max);
+		}
+		builder.pop();
 		return values;
 	}
 }

@@ -20,12 +20,6 @@ public final class ScalingState {
 	/** 预设档位 + 手动自由档；SRA 强制依赖 SR，故"仅 SRA"不存在。 */
 	public enum Tier { NONE, SR, SE, SR_APOCRYPHA, SE_SR, FULL, FREE }
 
-	/** 怪物护甲表（交接文档 §4）：索引 = TL，[0] = A，[1] = T */
-	private static final double[][] MONSTER_ARMOR = {
-			{0, 0}, {0, 0}, {1, 0}, {2, 0}, {3, 1}, {4, 2}, {5, 3}, {6, 4}, {8, 5}, {10, 6}, {12, 8},
-			{14, 10}, {16, 12}, {18, 14}, {20, 16}, {22, 18}, {25, 20}, {28, 22}, {31, 24}, {34, 26}, {38, 28}
-	};
-
 	private static boolean initialized;
 	private static Tier tier = Tier.NONE;
 	private static double rHp = 1.0D;
@@ -171,8 +165,18 @@ public final class ScalingState {
 		return scale(Config.HEALTH_MULTIPLIER_PER_TL[clampTl(tl)].get(), rHp());
 	}
 
+	/** 普通单位独立生命曲线，不改变卓越者、首领或 Boss 的共享基准。 */
+	public static double normalHealthMultiplier(int tl) {
+		return scale(Config.NORMAL_HEALTH_MULTIPLIER_PER_TL[clampTl(tl)].get(), rHp());
+	}
+
 	public static double attackMultiplier(int tl) {
 		return scale(Config.ATTACK_MULTIPLIER_PER_TL[clampTl(tl)].get(), rAtk());
+	}
+
+	/** 普通单位独立攻击曲线；固定技能的共享相对倍率仍读既有攻击基准。 */
+	public static double normalAttackMultiplier(int tl) {
+		return scale(Config.NORMAL_ATTACK_MULTIPLIER_PER_TL[clampTl(tl)].get(), rAtk());
 	}
 
 	/** 未叠加 r_atk 的原始 A(TL) 表值，供原型技能按文档公式单独计算。 */
@@ -192,10 +196,10 @@ public final class ScalingState {
 
 	/** 怪物护甲表值（未缩放——档位压缩在减伤计算里做，见 ArmorDamageFormula） */
 	public static double armorValue(int tl) {
-		return MONSTER_ARMOR[clampTl(tl)][0];
+		return Config.MONSTER_ARMOR_PER_TL[clampTl(tl)].get();
 	}
 
 	public static double toughnessValue(int tl) {
-		return MONSTER_ARMOR[clampTl(tl)][1];
+		return Config.MONSTER_TOUGHNESS_PER_TL[clampTl(tl)].get();
 	}
 }

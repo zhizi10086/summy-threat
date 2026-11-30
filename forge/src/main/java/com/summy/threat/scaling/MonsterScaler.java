@@ -579,8 +579,9 @@ public final class MonsterScaler {
 				boolean eximus = kind == Kind.EXIMUS;
 				armorTarget = ScalingState.armorValue(tl) + (eximus ? Config.EXIMUS_ARMOR_BONUS.get() : 0.0D);
 				toughnessTarget = ScalingState.toughnessValue(tl) + (eximus ? Config.EXIMUS_TOUGHNESS_BONUS.get() : 0.0D);
-				healthMultiplier = ScalingState.healthMultiplier(tl)
-						* (eximus ? ScalingState.eximusMultiplier(tl) : 1.0D);
+				healthMultiplier = eximus
+						? ScalingState.healthMultiplier(tl) * ScalingState.eximusMultiplier(tl)
+						: ScalingState.normalHealthMultiplier(tl);
 				if (!legacyHealth && kind == Kind.NORMAL && TwilightBossOrigin.isKnightEncounterMember(entity)) {
 					// 共同使用一份组战生命预算，不为每个成员分配首领护甲或技能。
 					double groupBase = healthWithoutThreatMultiplier(entity) * TwilightBossOrigin.KNIGHT_GROUP_SIZE;
@@ -656,8 +657,8 @@ public final class MonsterScaler {
 			case LEADER -> ScalingState.scale(regionalAttack(tl, leaderAttack(entity)), rAtk);
 			case BOSS -> ScalingState.scale(
 					bossTlCurve(tl, bossAttack(entity), Config.ATTACK_MULTIPLIER_PER_TL), rAtk);
-			default -> ScalingState.attackMultiplier(tl)
-					* (kind == Kind.EXIMUS ? Config.EXIMUS_DAMAGE_MULTIPLIER.get() : 1.0D);
+			case NORMAL -> ScalingState.normalAttackMultiplier(tl);
+			case EXIMUS -> ScalingState.attackMultiplier(tl) * Config.EXIMUS_DAMAGE_MULTIPLIER.get();
 		};
 	}
 
