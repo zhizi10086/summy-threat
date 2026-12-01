@@ -29,8 +29,11 @@ import net.minecraft.world.entity.monster.EnderMan;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.Potion;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraftforge.common.brewing.BrewingRecipeRegistry;
 import net.minecraftforge.common.util.FakePlayerFactory;
@@ -68,6 +71,7 @@ final class ThreatPotionServerDevCheck {
 		boolean registered = ids.stream().allMatch(id -> ForgeRegistries.POTIONS.containsKey(potionId(id)));
 		check(failures, registered, "次批六款药水已注册");
 		if (!registered) return;
+		secondBatchBrewing(level, failures);
 		for (String id : ids.subList(0, 5)) {
 			var normal = ForgeRegistries.POTIONS.getValue(potionId(id));
 			var extended = ForgeRegistries.POTIONS.getValue(potionId("long_" + id));
@@ -76,13 +80,6 @@ final class ThreatPotionServerDevCheck {
 					&& extended.getEffects().get(0).getDuration() > normal.getEffects().get(0).getDuration()
 					&& strong.getEffects().get(0).getDuration() < normal.getEffects().get(0).getDuration()
 					&& strong.getEffects().get(0).getAmplifier() == 1, id + " 普通、延长和强效档有效");
-			var drink = bottle(Items.POTION, normal);
-			var splash = brew(drink, Items.GUNPOWDER);
-			var cloud = brew(splash, Items.DRAGON_BREATH);
-			check(failures, splash.is(Items.SPLASH_POTION) && cloud.is(Items.LINGERING_POTION)
-					&& PotionUtils.getPotion(cloud) == normal, id + " 复用原版瓶型与效果");
-			check(failures, brew(drink, Items.REDSTONE).isEmpty() && brew(drink, Items.GLOWSTONE_DUST).isEmpty(),
-					id + " 本轮不注册延时或强效配方");
 		}
 		var oldMode = Config.ENVIRONMENT_TIER_MODE.get();
 		int oldTl = ScalingState.globalTl();
@@ -135,6 +132,85 @@ final class ThreatPotionServerDevCheck {
 			ScalingState.refresh();
 			ScalingState.setGlobalTl(oldTl);
 		}
+	}
+
+	private static void secondBatchBrewing(ServerLevel level, List<String> failures) {
+		var steadiness = ThreatPotions.STEADINESS;
+		var imbalance = ThreatPotions.IMBALANCE;
+		var vitality = ThreatPotions.VITALITY;
+		var withered = ThreatPotions.WITHERED_VITALITY;
+		var shieldBreak = ThreatPotions.SHIELD_BREAK;
+		var quietDomain = ThreatPotions.QUIET_DOMAIN.normal();
+		var unranked = ThreatPotions.UNRANKED.normal();
+		for (Item type : List.of(Items.POTION, Items.SPLASH_POTION, Items.LINGERING_POTION)) {
+			checkBrew(failures, type, Potions.AWKWARD, Items.BRICK, steadiness.normal(), "粗制＋砖块→定势");
+			checkBrew(failures, type, Potions.HEALING, Items.GOLDEN_CARROT, vitality.normal(), "治疗＋金胡萝卜→润生");
+			checkBrew(failures, type, Potions.AWKWARD, Items.PRISMARINE_SHARD, shieldBreak.normal(), "粗制＋海晶碎片→破卫");
+			for (var family : List.of(steadiness, imbalance, vitality, withered, shieldBreak)) {
+				checkBrew(failures, type, family.normal(), Items.REDSTONE, family.extended(), family.id() + " 红石延时");
+				checkBrew(failures, type, family.normal(), Items.GLOWSTONE_DUST, family.strong(), family.id() + " 萤石强效");
+			}
+			for (var pair : List.of(List.of(steadiness, imbalance), List.of(vitality, withered))) {
+				var from = pair.get(0);
+				var to = pair.get(1);
+				checkBrew(failures, type, from.normal(), Items.FERMENTED_SPIDER_EYE, to.normal(), to.id() + " 普通反转");
+				checkBrew(failures, type, from.extended(), Items.FERMENTED_SPIDER_EYE, to.extended(), to.id() + " 延时反转");
+				checkBrew(failures, type, from.strong(), Items.FERMENTED_SPIDER_EYE, to.strong(), to.id() + " 强效反转");
+			}
+		}
+		for (var family : List.of(steadiness, imbalance, vitality, withered, shieldBreak)) {
+			for (Potion variant : List.of(family.normal(), family.extended(), family.strong())) {
+				var splash = brew(bottle(Items.POTION, variant), Items.GUNPOWDER);
+				var lingering = brew(splash, Items.DRAGON_BREATH);
+				check(failures, splash.is(Items.SPLASH_POTION) && PotionUtils.getPotion(splash) == variant
+						&& lingering.is(Items.LINGERING_POTION) && PotionUtils.getPotion(lingering) == variant,
+						ForgeRegistries.POTIONS.getKey(variant) + " 原版瓶型转换保留药效和档位");
+			}
+		}
+		checkBrew(failures, Items.POTION, quietDomain, Items.CLOCK, unranked, "静域＋时钟→无阶");
+		check(failures, brew(bottle(Items.POTION, unranked), Items.REDSTONE).isEmpty()
+				&& brew(bottle(Items.POTION, unranked), Items.GLOWSTONE_DUST).isEmpty(), "无阶无延时与强效档");
+		for (Item type : List.of(Items.SPLASH_POTION, Items.LINGERING_POTION)) {
+			check(failures, brew(bottle(type, quietDomain), Items.CLOCK).isEmpty()
+					&& PotionUtils.getMobEffects(bottle(type, unranked)).isEmpty(), "无阶禁止投掷瓶型：" + type);
+		}
+		check(failures, brew(bottle(Items.SPLASH_POTION, unranked), Items.DRAGON_BREATH).isEmpty(), "无阶不支持龙息转换");
+		checkBrew(failures, Items.POTION, Potions.AWKWARD, Items.TURTLE_HELMET, Potions.TURTLE_MASTER, "原版神龟配方");
+		checkBrew(failures, Items.POTION, Potions.AWKWARD, Items.GLISTERING_MELON_SLICE, Potions.HEALING, "原版治疗配方");
+		checkBrew(failures, Items.POTION, Potions.AWKWARD, Items.GOLDEN_CARROT, Potions.NIGHT_VISION, "原版夜视配方");
+		checkBatchBrewStand(level, steadiness.normal(), failures);
+	}
+
+	private static void checkBatchBrewStand(ServerLevel level, Potion expected, List<String> failures) {
+		BlockPos pos = level.getSharedSpawnPos().above(5);
+		var saved = level.getBlockState(pos);
+		level.setBlockAndUpdate(pos, Blocks.BREWING_STAND.defaultBlockState());
+		try {
+			if (!(level.getBlockEntity(pos) instanceof BrewingStandBlockEntity stand)) {
+				check(failures, false, "测试世界放置真实酿造台");
+				return;
+			}
+			var types = List.of(Items.POTION, Items.SPLASH_POTION, Items.LINGERING_POTION);
+			for (int slot = 0; slot < types.size(); slot++) stand.setItem(slot, bottle(types.get(slot), Potions.AWKWARD));
+			stand.setItem(3, new ItemStack(Items.BRICK));
+			stand.setItem(4, new ItemStack(Items.BLAZE_POWDER));
+			for (int tick = 0; tick <= 400; tick++) {
+				BrewingStandBlockEntity.serverTick(level, pos, level.getBlockState(pos), stand);
+			}
+			for (int slot = 0; slot < types.size(); slot++) {
+				var output = stand.getItem(slot);
+				check(failures, output.is(types.get(slot)) && output.getCount() == 1 && PotionUtils.getPotion(output) == expected,
+						"真实酿造台产出一瓶定势：" + types.get(slot));
+			}
+			check(failures, stand.getItem(3).isEmpty(), "三槽定势恰好消耗一块砖");
+		} finally {
+			level.setBlockAndUpdate(pos, saved);
+		}
+	}
+
+	private static void checkBrew(List<String> failures, Item type, Potion from, Item ingredient, Potion to, String label) {
+		var output = brew(bottle(type, from), ingredient);
+		check(failures, output.is(type) && output.getCount() == 1 && PotionUtils.getPotion(output) == to, label + "：" + type);
 	}
 
 	private static void shieldBreak(ServerLevel level, ServerPlayer player, List<String> failures) {
@@ -488,7 +564,7 @@ final class ThreatPotionServerDevCheck {
 		return BrewingRecipeRegistry.getOutput(input, new ItemStack(ingredient));
 	}
 
-	private static ItemStack bottle(Item item, net.minecraft.world.item.alchemy.Potion potion) {
+	private static ItemStack bottle(Item item, Potion potion) {
 		return PotionUtils.setPotion(new ItemStack(item), potion);
 	}
 

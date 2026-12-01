@@ -59,19 +59,19 @@ public final class ThreatPotions {
 			480, 0, 0, null, 0);
 	public static final List<Family> FIRST_BATCH = List.of(STONESKIN, ARMOR_EROSION, SPELL_BARRIER,
 			SPELL_BREAK, ANCHORING, QUIET_DOMAIN);
-	public static final Family STEADINESS = family("steadiness", MobEffectCategory.BENEFICIAL, 0xC0A16A,
+	public static final Family STEADINESS = family("steadiness", MobEffectCategory.BENEFICIAL, 0xE9BF62,
 			180, 480, 90, Attributes.KNOCKBACK_RESISTANCE, "663aeb64-456a-4147-b0e2-3f2b07eedde3", 0.20D,
 			AttributeModifier.Operation.ADDITION);
-	public static final Family IMBALANCE = family("imbalance", MobEffectCategory.HARMFUL, 0xAF7756,
+	public static final Family IMBALANCE = family("imbalance", MobEffectCategory.HARMFUL, 0xC26850,
 			90, 240, 45, Attributes.KNOCKBACK_RESISTANCE, "08b9a39b-3ae0-4543-9d78-3bd1f8d6bb0c", -0.20D,
 			AttributeModifier.Operation.ADDITION);
-	public static final Family VITALITY = family("vitality", MobEffectCategory.BENEFICIAL, 0xE88D9D,
+	public static final Family VITALITY = family("vitality", MobEffectCategory.BENEFICIAL, 0xF18498,
 			180, 480, 90, null, 0);
-	public static final Family WITHERED_VITALITY = family("withered_vitality", MobEffectCategory.HARMFUL, 0x85699D,
+	public static final Family WITHERED_VITALITY = family("withered_vitality", MobEffectCategory.HARMFUL, 0xA381BC,
 			90, 240, 45, null, 0);
-	public static final Family SHIELD_BREAK = family("shield_break", MobEffectCategory.HARMFUL, 0xEC823B,
+	public static final Family SHIELD_BREAK = family("shield_break", MobEffectCategory.HARMFUL, 0x6D9AF4,
 			60, 180, 30, null, 0);
-	public static final Family UNRANKED = family("unranked", MobEffectCategory.BENEFICIAL, 0x95C9BD,
+	public static final Family UNRANKED = family("unranked", MobEffectCategory.BENEFICIAL, 0x8BCDD2,
 			180, 0, 0, null, 0);
 	private static final List<Family> FAMILIES = Stream.concat(FIRST_BATCH.stream(),
 			Stream.of(STEADINESS, IMBALANCE, VITALITY, WITHERED_VITALITY, SHIELD_BREAK, UNRANKED))
@@ -91,9 +91,15 @@ public final class ThreatPotions {
 			brew(Potions.AWKWARD, Items.AMETHYST_SHARD, SPELL_BARRIER.normal());
 			brew(Potions.AWKWARD, Items.CHORUS_FRUIT, ANCHORING.normal());
 			brew(Potions.AWKWARD, ModItems.EXIMUS_ESSENCE.get(), QUIET_DOMAIN.normal());
+			brew(Potions.AWKWARD, Items.BRICK, STEADINESS.normal());
+			brew(Potions.HEALING, Items.GOLDEN_CARROT, VITALITY.normal());
+			brew(Potions.AWKWARD, Items.PRISMARINE_SHARD, SHIELD_BREAK.normal());
+			brew(QUIET_DOMAIN.normal(), Items.CLOCK, UNRANKED.normal());
 			invert(STONESKIN, ARMOR_EROSION);
 			invert(SPELL_BARRIER, SPELL_BREAK);
-			for (Family family : FIRST_BATCH) {
+			invert(STEADINESS, IMBALANCE);
+			invert(VITALITY, WITHERED_VITALITY);
+			for (Family family : FAMILIES) {
 				if (family.extended() != null) brew(family.normal(), Items.REDSTONE, family.extended());
 				if (family.strong() != null) brew(family.normal(), Items.GLOWSTONE_DUST, family.strong());
 			}
@@ -109,7 +115,7 @@ public final class ThreatPotions {
 	private static void brew(Potion input, Item ingredient, Potion output) {
 		// 标准 Forge 配方可被 JEI 读取；严格匹配药水 NBT，避免跨药效或吞掉自定义效果。
 		addBottleRecipe(Items.POTION, input, ingredient, output);
-		if (output != QUIET_DOMAIN.normal()) {
+		if (!isDrinkOnly(input) && !isDrinkOnly(output)) {
 			addBottleRecipe(Items.SPLASH_POTION, input, ingredient, output);
 			addBottleRecipe(Items.LINGERING_POTION, input, ingredient, output);
 		}
@@ -125,7 +131,10 @@ public final class ThreatPotions {
 	}
 
 	public static boolean isDrinkOnly(ItemStack stack) {
-		Potion potion = PotionUtils.getPotion(stack.getTag());
+		return isDrinkOnly(PotionUtils.getPotion(stack.getTag()));
+	}
+
+	private static boolean isDrinkOnly(Potion potion) {
 		return potion == QUIET_DOMAIN.normal() || isUnranked(potion);
 	}
 
