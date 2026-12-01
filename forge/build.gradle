@@ -194,6 +194,9 @@ minecraft {
             if (project.hasProperty('threatpotionscheck')) {
                 property 'summy_threat.threatpotionscheck', 'true'
             }
+            if (project.hasProperty('rewardcheck')) {
+                property 'summy_threat.rewardcheck', 'true'
+            }
             if (project.hasProperty('devcheck') || project.hasProperty('equipmentcheck')
                     || project.hasProperty('weaponcheck') || project.hasProperty('compatcheck')
                     || project.hasProperty('legendarycheck')
@@ -569,7 +572,7 @@ tasks.register('verifyMixinTargets') {
             def keys = mappings["com/summy/threat/mixin/$cls"]?.keySet() ?: ([] as Set)
             def used = (text =~ /(?:method|target)\s*=\s*"([^"]+)"/).collect { it[1] } as Set
             used.each { s ->
-                if (s.startsWith('Lcom/') || s.startsWith('Lorg/')
+                if (s.startsWith('Ljava/') || s.startsWith('Lcom/') || s.startsWith('Lorg/')
                         || s.startsWith('Lslimeknights/')) {
                     return
                 }
@@ -645,6 +648,7 @@ jar {
     // refmap 既在 resources 里（供 dev 运行），又被 MixinGradle 加进 jar，去重即可
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     if (!project.hasProperty('devcheck') && !project.hasProperty('stormcheck')
+            && !project.hasProperty('rewardcheck')
             && !project.hasProperty('archetypecheck') && !project.hasProperty('rangecheck')
             && !project.hasProperty('leadercheck') && !project.hasProperty('weaponcheck')
             && !project.hasProperty('compatcheck')) {
@@ -670,6 +674,7 @@ jar {
 // JarJar 会重新打包主 jar；同样把 devcheck 排除在正式产物之外。
 tasks.named('jarJar') {
     if (!project.hasProperty('devcheck') && !project.hasProperty('stormcheck')
+            && !project.hasProperty('rewardcheck')
             && !project.hasProperty('archetypecheck') && !project.hasProperty('rangecheck')
             && !project.hasProperty('leadercheck') && !project.hasProperty('weaponcheck')
             && !project.hasProperty('compatcheck')) {
@@ -683,7 +688,7 @@ tasks.register('archiveReleaseJar') {
     dependsOn 'build', 'reobfJarJar'
     doLast {
         if (['devcheck', 'stormcheck', 'archetypecheck', 'rangecheck', 'leadercheck',
-             'weaponcheck', 'compatcheck', 'internalPreview'].any { project.hasProperty(it) }) {
+             'weaponcheck', 'compatcheck', 'rewardcheck', 'internalPreview'].any { project.hasProperty(it) }) {
             throw new GradleException('开发包不可归档为正式产物')
         }
         File root = project.hasProperty('releaseArchiveRoot') ? file(project.property('releaseArchiveRoot')) : null

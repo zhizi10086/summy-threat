@@ -124,7 +124,7 @@ public final class EquipmentDropHandler {
 		return random.nextDouble() * 100.0D < percent;
 	}
 
-	private static void spawnProtected(ServerLevel level, LivingEntity victim, Item item, int count) {
+	public static void spawnProtected(ServerLevel level, LivingEntity victim, Item item, int count) {
 		if (count <= 0) {
 			return;
 		}
@@ -132,6 +132,11 @@ public final class EquipmentDropHandler {
 				new ItemStack(item, count));
 		drop.setInvulnerable(true);
 		level.addFreshEntity(drop);
+	}
+
+	@Nullable
+	public static ServerPlayer creditedPlayer(DamageSource source) {
+		return credit(source).player();
 	}
 
 	private static Credit credit(DamageSource source) {

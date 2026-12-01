@@ -3,6 +3,7 @@ package com.summy.threat;
 import com.summy.threat.equipment.StarPrismAffixes;
 import com.summy.threat.equipment.StarPrismConfigDefinitions;
 import com.summy.threat.scaling.ThreatLevelTables;
+import com.summy.threat.reward.ThreatRewardRules;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.List;
@@ -231,6 +232,12 @@ public final class Config {
 
 	/** 卓越精华 / 星渊棱晶基础掉落。 */
 	public static final ForgeConfigSpec.BooleanValue EQUIPMENT_DROPS_ENABLE;
+	public static final ForgeConfigSpec.BooleanValue TL_REWARDS_ENABLED;
+	public static final ForgeConfigSpec.BooleanValue BATTLE_ORB_MERGE_ENABLED;
+	public static final ForgeConfigSpec.DoubleValue[] TL_MATERIAL_REWARD, TL_RARE_REWARD, TL_XP_REWARD;
+	public static final ForgeConfigSpec.BooleanValue ECHO_REWARDS_ENABLED;
+	public static final ForgeConfigSpec.IntValue ECHO_CREDIT_TL5, ECHO_CREDIT_TL10, ECHO_CREDIT_TL15, ECHO_CREDIT_TL20;
+	public static final ForgeConfigSpec.IntValue ECHO_LEADER, ECHO_LEADER_HIGH, ECHO_BOSS, ECHO_BOSS_HIGH;
 	public static final ForgeConfigSpec.BooleanValue EQUIPMENT_DROPS_REQUIRE_PLAYER_KILL;
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_ESSENCE_CHANCE_PERCENT;
 	public static final ForgeConfigSpec.DoubleValue LEADER_ESSENCE_CHANCE_PERCENT;
@@ -758,10 +765,10 @@ public final class Config {
 				.define("require_player_kill", true);
 		EXIMUS_ESSENCE_CHANCE_PERCENT = builder
 				.comment("卓越者掉落 1 个卓越精华的百分比")
-				.defineInRange("eximus_essence_chance_percent", 50.0D, 0.0D, 100.0D);
+				.defineInRange("eximus_essence_chance_percent", 25.0D, 0.0D, 100.0D);
 		LEADER_ESSENCE_CHANCE_PERCENT = builder
 				.comment("区域首领掉落 1 个卓越精华的百分比")
-				.defineInRange("leader_essence_chance_percent", 75.0D, 0.0D, 100.0D);
+				.defineInRange("leader_essence_chance_percent", 50.0D, 0.0D, 100.0D);
 		BOSS_ESSENCE_COUNT_LOW_TL = builder
 				.comment("Boss 低于共享阈值时固定掉落的卓越精华数量")
 				.defineInRange("boss_essence_count_low_tl", 1, 0, 16);
@@ -778,6 +785,30 @@ public final class Config {
 				.comment("Boss 精华数量与星渊棱晶档位的共享 TL 阈值")
 				.defineInRange("boss_prism_tl_threshold", 10, 0, 20);
 		builder.pop();
+
+		builder.comment("TL 战利品与战斗经验；仅对实际受 ST 强化的 TL1+ 实体应用倍数。")
+				.push("threat_rewards");
+		TL_REWARDS_ENABLED = builder.define("enable", true);
+		BATTLE_ORB_MERGE_ENABLED = builder.comment("仅聚合常规战斗同面值经验球；装有 Clumps 时自动退让。")
+				.define("merge_battle_orbs", true);
+		TL_MATERIAL_REWARD = defineFormulaTable(builder, "materials", "白名单材料总倍率。",
+				ThreatRewardRules::materialMultiplier, 1.0D, 64.0D);
+		TL_RARE_REWARD = defineFormulaTable(builder, "rare_chance", "已适配稀有池、含抢夺的概率倍率。",
+				ThreatRewardRules::experienceMultiplier, 1.0D, 64.0D);
+		TL_XP_REWARD = defineFormulaTable(builder, "experience", "战斗发放经验总倍率。",
+				ThreatRewardRules::experienceMultiplier, 1.0D, 64.0D);
+		builder.comment("独立掉落。监守者保底 1 枚，与 TL 产量取较高值。普通击杀每累计一万点发一枚。")
+				.push("echo_shard");
+		ECHO_REWARDS_ENABLED = builder.define("enable", true);
+		ECHO_CREDIT_TL5 = builder.defineInRange("ordinary_credit_tl5", ThreatRewardRules.echoCredit(5), 0, 10_000);
+		ECHO_CREDIT_TL10 = builder.defineInRange("ordinary_credit_tl10", ThreatRewardRules.echoCredit(10), 0, 10_000);
+		ECHO_CREDIT_TL15 = builder.defineInRange("ordinary_credit_tl15", ThreatRewardRules.echoCredit(15), 0, 10_000);
+		ECHO_CREDIT_TL20 = builder.defineInRange("ordinary_credit_tl20", ThreatRewardRules.echoCredit(20), 0, 10_000);
+		ECHO_LEADER = builder.defineInRange("leader_tl1", 1, 0, 64);
+		ECHO_LEADER_HIGH = builder.defineInRange("leader_tl15", 2, 0, 64);
+		ECHO_BOSS = builder.defineInRange("boss_tl1", 2, 0, 64);
+		ECHO_BOSS_HIGH = builder.defineInRange("boss_tl15", 3, 0, 64);
+		builder.pop(2);
 
 		builder.comment("B15 卓越装备：两段升级、四项盔甲固定能力与词条运行时数值。")
 				.push("eximus_equipment");

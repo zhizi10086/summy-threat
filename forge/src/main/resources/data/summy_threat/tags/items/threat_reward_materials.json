@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:arrow", "minecraft:bone", "minecraft:rotten_flesh", "minecraft:gunpowder",
+    "minecraft:string", "minecraft:spider_eye", "minecraft:blaze_rod", "minecraft:slime_ball",
+    "minecraft:magma_cream", "minecraft:ghast_tear", "minecraft:prismarine_shard",
+    "minecraft:prismarine_crystals", "minecraft:phantom_membrane", "minecraft:ender_pearl"
+  ]
+}

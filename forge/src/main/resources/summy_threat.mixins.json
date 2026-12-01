@@ -18,7 +18,10 @@
     "RangedAttributeAccessor",
     "RavagerMixin",
     "SmithingMenuMixin",
-    "SummonCommandMixin"
+    "SummonCommandMixin",
+    "ThreatLootPoolMixin",
+    "ExperienceOrbAccessor",
+    "ExperienceOrbMixin"
   ],
   "client": [
     "EnderDragonRendererMixin",

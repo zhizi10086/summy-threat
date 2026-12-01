@@ -10,6 +10,10 @@ import com.summy.threat.legendary.FrightfulPresenceService;
 import com.summy.threat.legendary.LegendaryDamageSettlement;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.summy.threat.reward.BattleExperienceOrbs;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.nbt.CompoundTag;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -37,6 +41,16 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityMixin {
+	@WrapOperation(method = "dropExperience()V", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/ExperienceOrb;award(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/phys/Vec3;I)V"))
+	private void summyThreat$groupBattleXp(ServerLevel level, Vec3 position, int amount, Operation<Void> original) {
+		if ((Object) this instanceof Player) {
+			original.call(level, position, amount);
+		} else {
+			BattleExperienceOrbs.award(level, position, amount, original);
+		}
+	}
+
 	@ModifyVariable(method = "hurt", at = @At("HEAD"), argsOnly = true)
 	private float summyThreat$scaleFixedAttack(float amount, DamageSource source) {
 		LivingEntity self = (LivingEntity) (Object) this;

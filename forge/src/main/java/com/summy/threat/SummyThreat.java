@@ -35,6 +35,9 @@ import com.summy.threat.legendary.LegendaryActionHandlers;
 import com.summy.threat.legendary.ModLegendaryEntities;
 import com.summy.threat.legendary.FrightfulPresenceService;
 import com.summy.threat.item.EquipmentDropHandler;
+import com.summy.threat.reward.ThreatMaterialLoot;
+import com.summy.threat.reward.ThreatRareLoot;
+import com.summy.threat.reward.ThreatRewards;
 import com.summy.threat.network.ModNetwork;
 import com.summy.threat.pcf.CdfManager;
 import com.summy.threat.pcf.PcfManager;
@@ -85,6 +88,7 @@ public class SummyThreat {
 		ModItems.ITEMS.register(modBus);
 		ThreatPotions.register(modBus);
 		ModRecipes.SERIALIZERS.register(modBus);
+		ThreatMaterialLoot.SERIALIZERS.register(modBus);
 		ModLegendaryEntities.ENTITY_TYPES.register(modBus);
 		LegendaryActionHandlers.registerAll();
 		// 创造页注入：BuildCreativeModeTabContentsEvent 是 **模组总线** 事件（IModBusEvent），
@@ -132,6 +136,8 @@ public class SummyThreat {
 		MinecraftForge.EVENT_BUS.register(com.summy.threat.legendary.LegendaryDamageSettlement.class);
 		MinecraftForge.EVENT_BUS.register(FrightfulPresenceService.class);
 		MinecraftForge.EVENT_BUS.register(EquipmentDropHandler.class);
+		MinecraftForge.EVENT_BUS.register(ThreatRareLoot.class);
+		MinecraftForge.EVENT_BUS.register(ThreatRewards.class);
 		MinecraftForge.EVENT_BUS.register(PcfManager.class);
 		MinecraftForge.EVENT_BUS.register(CdfManager.class);
 		MinecraftForge.EVENT_BUS.register(SpawnRegion.class);
