@@ -12,7 +12,4 @@ public interface ExperienceOrbAccessor {
 	@Accessor("count")
 	void summyThreat$setCount(int count);
 
-	@Accessor("age")
-	void summyThreat$setAge(int age);
-
 }

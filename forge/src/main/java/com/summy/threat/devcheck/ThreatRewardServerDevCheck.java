@@ -5,6 +5,10 @@ import com.summy.threat.SummyThreat;
 import com.summy.threat.mixin.ExperienceOrbAccessor;
 import com.summy.threat.reward.BattleExperienceOrbs;
 import com.mojang.authlib.GameProfile;
+import io.netty.buffer.Unpooled;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.protocol.game.ClientboundAddExperienceOrbPacket;
 import com.summy.threat.pcf.SpawnRegion;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
@@ -16,12 +20,14 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.dimension.end.EndDragonFight;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
@@ -37,15 +43,37 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 专服探针使用真实战利品表、Forge 事件和原版经验拾取。 */
 @Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID, value = net.minecraftforge.api.distmarker.Dist.DEDICATED_SERVER)
 public final class ThreatRewardServerDevCheck {
+	private static RegistryObject<Item> repairRatioProbe;
+
 	private ThreatRewardServerDevCheck() {}
+
+	@Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID, value = net.minecraftforge.api.distmarker.Dist.DEDICATED_SERVER,
+			bus = Mod.EventBusSubscriber.Bus.MOD)
+	public static final class Fixtures {
+		private Fixtures() {}
+
+		@SubscribeEvent
+		public static void register(net.minecraftforge.registries.RegisterEvent event) {
+			if (!Boolean.getBoolean("summy_threat.rewardcheck") || !event.getRegistryKey().equals(net.minecraft.core.registries.Registries.ITEM)) return;
+			var key = new ResourceLocation(SummyThreat.MOD_ID, "repair_ratio_probe");
+			event.register(net.minecraft.core.registries.Registries.ITEM, key,
+					() -> new Item(new Item.Properties().durability(100)) {
+						@Override
+						public float getXpRepairRatio(ItemStack stack) { return 4F; }
+					});
+			repairRatioProbe = RegistryObject.create(key, ForgeRegistries.ITEMS);
+		}
+	}
 
 	@SubscribeEvent
 	public static void start(ServerStartedEvent event) {
@@ -198,7 +226,8 @@ public final class ThreatRewardServerDevCheck {
 			List<ExperienceOrb> orbs = orbsAt(level, pos);
 			require(!orbs.isEmpty() && orbs.stream().allMatch(orb ->
 					orb.getPersistentData().getBoolean(BattleExperienceOrbs.TAG_BATTLE) != clumps), "Clumps 退让／战斗标记异常");
-			if (!clumps) require(orbs.size() == 2 && orbSum(orbs) == 120, "同刻战斗球未按面值减至两颗");
+			if (!clumps) require(orbs.size() == 8 && orbs.stream().allMatch(orb -> orb.getValue() == 15)
+					&& orbSum(orbs) == 120, "每只怪物应各发一颗 15 XP 球，实际 " + orbs.size() + " 颗");
 			int[] cursor = {0};
 			collect(orbs, cursor, player, second);
 			int firstReceived = player.totalExperience - firstXp;
@@ -220,6 +249,18 @@ public final class ThreatRewardServerDevCheck {
 					"修补应消耗 6 XP 修 12 耐久，剩余经验=" + (player.totalExperience - startXp));
 			player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
 			SummyThreat.LOGGER.info("[REWARD_CHECK] mending repaired=12 remainingXp=9");
+			if (!clumps) {
+				verifyMendingBudget(level, player, pos);
+				verifyOrbLimit(level, pos);
+				verifyDragonWaves(level, pos, false);
+				verifyDragonWaves(level, pos, true);
+				level.getGameRules().getRule(GameRules.RULE_DOMOBLOOT).set(false, level.getServer());
+				try {
+					verifyDragonWaves(level, pos, false);
+				} finally {
+					level.getGameRules().getRule(GameRules.RULE_DOMOBLOOT).set(true, level.getServer());
+				}
+			}
 
 			if (ModList.get().isLoaded("summy_enchantment")) {
 				var enchantment = ForgeRegistries.ENCHANTMENTS.getValue(new ResourceLocation("summy_enchantment", "scholar"));
@@ -234,12 +275,111 @@ public final class ThreatRewardServerDevCheck {
 				collect(orbsAt(level, pos), new int[]{0}, player);
 				int scholar = player.totalExperience - startXp;
 				SummyThreat.LOGGER.info("[REWARD_CHECK] SE scholar clumps={} picked={}", clumps, scholar);
-				require(scholar == (clumps ? 15 : 19), "经验学者与当前装载组合的预期不符 " + scholar);
+				require(scholar == 19, "经验学者 III 应把 15 XP 提到 19，实收 " + scholar);
+				mending.setDamageValue(12);
+				player.setItemSlot(EquipmentSlot.MAINHAND, mending);
+				killSkeleton(level, player, pos);
+				startXp = player.totalExperience;
+				collect(orbsAt(level, pos), new int[]{0}, player);
+				require(mending.getDamageValue() == 0 && player.totalExperience - startXp == 11,
+						"经验学者只能给修补剩余的 9 XP 加成一次，实收 " + (player.totalExperience - startXp));
+				SummyThreat.LOGGER.info("[REWARD_CHECK] scholar after mending clumps={} remainingXp=9 picked=11", clumps);
+				player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+				startXp = player.totalExperience;
+				player.giveExperiencePoints(15);
+				require(player.totalExperience - startXp == 15, "直接发经验不应触发经验学者");
 				player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
 			}
 		} finally {
 			Config.TL_XP_REWARD[20].set(oldMultiplier);
 		}
+	}
+
+	private static void verifyMendingBudget(ServerLevel level, ServerPlayer player, Vec3 pos) {
+		ItemStack one = new ItemStack(Items.DIAMOND_SWORD);
+		ItemStack two = new ItemStack(Items.DIAMOND_BOOTS);
+		one.enchant(Enchantments.MENDING, 1);
+		two.enchant(Enchantments.MENDING, 1);
+		one.setDamageValue(20);
+		two.setDamageValue(20);
+		player.setItemSlot(EquipmentSlot.MAINHAND, one);
+		player.setItemSlot(EquipmentSlot.FEET, two);
+		killSkeleton(level, player, pos);
+		int startXp = player.totalExperience;
+		collect(orbsAt(level, pos), new int[]{0}, player);
+		int repaired = 40 - one.getDamageValue() - two.getDamageValue();
+		require(repaired == 30 && player.totalExperience == startXp, "15 XP 的修补预算为 30，实际 " + repaired);
+		one.setDamageValue(1);
+		two.setDamageValue(1);
+		killSkeleton(level, player, pos);
+		startXp = player.totalExperience;
+		collect(orbsAt(level, pos), new int[]{0}, player);
+		require(one.getDamageValue() == 0 && two.getDamageValue() == 0 && player.totalExperience - startXp == 13,
+				"两件装备各修 1 耐久应各消耗 1 XP");
+		ItemStack custom = new ItemStack(repairRatioProbe.get());
+		custom.enchant(Enchantments.MENDING, 1);
+		custom.setDamageValue(20);
+		player.setItemSlot(EquipmentSlot.MAINHAND, custom);
+		killSkeleton(level, player, pos);
+		startXp = player.totalExperience;
+		collect(orbsAt(level, pos), new int[]{0}, player);
+		require(custom.getDamageValue() == 0 && player.totalExperience - startXp == 10,
+				"4 耐久/点的装备修 20 耐久应只消耗 5 XP");
+		player.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+		player.setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
+		SummyThreat.LOGGER.info("[REWARD_CHECK] whole orb mending repaired={} remainingXp=0, odd=13, ratio4=10", repaired);
+	}
+
+	private static void verifyOrbLimit(ServerLevel level, Vec3 pos) {
+		BattleExperienceOrbs.award(level, pos, 65_535, args -> { throw new AssertionError("超限战斗球走了原版拆分"); });
+		var orbs = orbsAt(level, pos);
+		require(orbs.size() == 2 && orbSum(orbs) == 65_535, "超上限拆分不守恒");
+		var full = orbs.stream().filter(orb -> orb.getValue() == 32_767).findFirst().orElseThrow();
+		require(full.getIcon() == 10 && ((ExperienceOrbAccessor) full).summyThreat$getCount() == 2,
+				"上限面值应保留两个拾取单位和最大外观档");
+		var saved = new CompoundTag();
+		full.saveWithoutId(saved);
+		var reloaded = new ExperienceOrb(level, pos.x, pos.y, pos.z, 1);
+		reloaded.load(saved);
+		require(reloaded.getValue() == 32_767 && ((ExperienceOrbAccessor) reloaded).summyThreat$getCount() == 2
+				&& BattleExperienceOrbs.owns(reloaded), "整额球重载丢失面值、数量或标记");
+		var buffer = new FriendlyByteBuf(Unpooled.buffer());
+		try {
+			new ClientboundAddExperienceOrbPacket(full).write(buffer);
+			require(new ClientboundAddExperienceOrbPacket(buffer).getValue() == 32_767, "经验球发包上限溢出");
+		} finally {
+			buffer.release();
+		}
+		orbs.forEach(ExperienceOrb::discard);
+		SummyThreat.LOGGER.info("[REWARD_CHECK] 65535 splits as 32767 x 2 + 1; NBT and packet preserved");
+	}
+
+	private static void verifyDragonWaves(ServerLevel level, Vec3 pos, boolean previouslyKilled) {
+		class DragonProbe extends EnderDragon {
+			DragonProbe() { super(EntityType.ENDER_DRAGON, level); }
+			void stepDeath() { super.tickDeath(); }
+		}
+		var dragon = new DragonProbe();
+		var data = new EndDragonFight.Data(false, false, previouslyKilled, false,
+				Optional.empty(), Optional.empty(), Optional.empty());
+		dragon.setDragonFight(new EndDragonFight(level, 0, data));
+		Vec3 origin = pos.add(0, 30, 0);
+		dragon.setPos(origin);
+		dragon.dragonDeathTime = 150;
+		AABB area = AABB.ofSize(origin, 8, 16, 8);
+		List<Integer> pulses = new ArrayList<>();
+		boolean loot = level.getGameRules().getBoolean(GameRules.RULE_DOMOBLOOT);
+		for (int tick = 151; tick <= 200; tick++) {
+			dragon.stepDeath();
+			var balls = level.getEntitiesOfClass(ExperienceOrb.class, area);
+			if (loot && tick % 5 == 0) pulses.add(previouslyKilled ? 40 : 960);
+			if (loot && tick == 200) pulses.add(previouslyKilled ? 100 : 2400);
+			var actual = balls.stream().map(ExperienceOrb::getValue).sorted().toList();
+			require(actual.equals(pulses) && orbSum(balls) == pulses.stream().mapToInt(Integer::intValue).sum(),
+					"末影龙在死亡刻 " + tick + " 的分波错误: " + actual + "，应为 " + pulses);
+		}
+		level.getEntitiesOfClass(ExperienceOrb.class, area).forEach(ExperienceOrb::discard);
+		SummyThreat.LOGGER.info("[REWARD_CHECK] dragon previouslyKilled={} doMobLoot={} waves={}", previouslyKilled, loot, pulses);
 	}
 
 	private static void bundle(ServerLevel level, ServerPlayer player) throws Exception {

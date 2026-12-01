@@ -789,7 +789,7 @@ public final class Config {
 		builder.comment("TL 战利品与战斗经验；仅对实际受 ST 强化的 TL1+ 实体应用倍数。")
 				.push("threat_rewards");
 		TL_REWARDS_ENABLED = builder.define("enable", true);
-		BATTLE_ORB_MERGE_ENABLED = builder.comment("仅聚合常规战斗同面值经验球；装有 Clumps 时自动退让。")
+		BATTLE_ORB_MERGE_ENABLED = builder.comment("战斗经验在每次发放内使用整额球，末影龙保留原版分波；装有 Clumps 时自动退让。")
 				.define("merge_battle_orbs", true);
 		TL_MATERIAL_REWARD = defineFormulaTable(builder, "materials", "白名单材料总倍率。",
 				ThreatRewardRules::materialMultiplier, 1.0D, 64.0D);

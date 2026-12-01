@@ -34,7 +34,7 @@ public final class ThreatRewards {
 	@SubscribeEvent(priority = EventPriority.NORMAL)
 	public static void onExperience(LivingExperienceDropEvent event) {
 		LivingEntity victim = event.getEntity();
-		// 末影龙在死亡动画中分批发放，不经过常规战斗经验路径。
+		// 末影龙在死亡动画中分批发放，保留原版经验量，不套 TL 经验倍率。
 		if (victim instanceof Player || victim.getType() == EntityType.ENDER_DRAGON
 				|| !(victim.level() instanceof ServerLevel) || event.getDroppedExperience() <= 0) return;
 		int tl = effectiveTl(victim);

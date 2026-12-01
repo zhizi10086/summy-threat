@@ -1,10 +1,14 @@
 package com.summy.threat.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.summy.threat.boss.BossResistanceUpgrades;
+import com.summy.threat.reward.BattleExperienceOrbs;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.boss.EnderDragonPart;
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.phys.Vec3;
@@ -15,6 +19,14 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(EnderDragon.class)
 abstract class EnderDragonMixin {
+	// 两个调用点分别负责定时发放和收尾发放；保留原版死亡刻与 Forge 经验事件。
+	@WrapOperation(method = "tickDeath()V", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/world/entity/ExperienceOrb;award(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/phys/Vec3;I)V"),
+			require = 2, allow = 2)
+	private void summyThreat$awardDragonExperienceWave(ServerLevel level, Vec3 position, int amount, Operation<Void> original) {
+		BattleExperienceOrbs.award(level, position, amount, original);
+	}
+
 	// 只跳过阶段判定后的部位折算，保留实际部件、伤害来源和后续结算。
 	@ModifyExpressionValue(method = "hurt(Lnet/minecraft/world/entity/boss/EnderDragonPart;Lnet/minecraft/world/damagesource/DamageSource;F)Z",
 			at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,
