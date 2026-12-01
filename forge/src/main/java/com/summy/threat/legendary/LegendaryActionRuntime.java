@@ -1,6 +1,8 @@
 package com.summy.threat.legendary;
 
 import com.summy.threat.SummyThreat;
+import com.summy.threat.combat.SkillHostility;
+import com.summy.threat.leader.LeaderTargeting;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.server.MinecraftServer;
@@ -46,6 +48,10 @@ public final class LegendaryActionRuntime {
 		if (player == null || target == null || action == null || !TEST_TRACKER.begin(
 				player.getUUID(), action)) {
 			return TestStartResult.DUPLICATE;
+		}
+		if (SkillHostility.excludedPlayer(target)) {
+			TEST_TRACKER.finish(player.getUUID(), action);
+			return TestStartResult.NO_ACTION_INSTANCE;
 		}
 		Vec3 center = player.position();
 		LegendaryActionContext context = new LegendaryActionContext(
@@ -117,7 +123,7 @@ public final class LegendaryActionRuntime {
 
 	public static boolean startReactive(LivingEntity owner, LivingEntity target,
 			LegendaryActionId expected, long now) {
-		if (!validPlayer(owner, target) || !canStartReactive(owner, expected, now)) {
+		if (!validTarget(owner, target) || !canStartReactive(owner, expected, now)) {
 			return false;
 		}
 		return startBossAction(owner, target, expected, now);
@@ -135,7 +141,7 @@ public final class LegendaryActionRuntime {
 	private static boolean startBossAction(LivingEntity owner, LivingEntity target,
 			LegendaryActionId action, long now) {
 		LegendaryActionHandler handler = HANDLERS.handler(action).orElse(null);
-		if (handler == null || !(owner.level() instanceof ServerLevel level)) {
+		if (handler == null || !(owner.level() instanceof ServerLevel level) || !validTarget(owner, target)) {
 			return false;
 		}
 		LegendaryActionContext context = new LegendaryActionContext(
@@ -157,17 +163,13 @@ public final class LegendaryActionRuntime {
 	}
 
 	private static LivingEntity combatTarget(LivingEntity owner) {
-		LivingEntity current = com.summy.threat.leader.LeaderTargeting.currentTarget(owner);
-		if (validPlayer(owner, current)) {
+		LivingEntity current = LeaderTargeting.currentTarget(owner);
+		if (validTarget(owner, current)) {
 			return current;
 		}
-		if (!(owner.level() instanceof ServerLevel level)) {
-			return null;
-		}
-		return level.getPlayers(player -> validPlayer(owner, player)
-						&& player.distanceToSqr(owner) <= 32.0D * 32.0D)
-				.stream()
-				.min(Comparator.comparingDouble(player -> player.distanceToSqr(owner)))
+		return LeaderTargeting.offensiveTargets(owner, 32.0D).stream()
+				.filter(target -> validTarget(owner, target))
+				.min(Comparator.comparingDouble(target -> target.distanceToSqr(owner)))
 				.orElse(null);
 	}
 
@@ -191,9 +193,9 @@ public final class LegendaryActionRuntime {
 				? selected : null;
 	}
 
-	static boolean validPlayer(LivingEntity owner, LivingEntity target) {
-		return owner != null && target instanceof ServerPlayer player && player.isAlive()
-				&& player.level() == owner.level() && !player.isCreative() && !player.isSpectator();
+	static boolean validTarget(LivingEntity owner, LivingEntity target) {
+		return SkillHostility.enabled() ? SkillHostility.hates(owner, target)
+				: target instanceof ServerPlayer && SkillHostility.eligible(owner, target);
 	}
 
 	// 伤害事件可在动作 tick 内同步回调，先移除会话，待 tick 返回时清理。

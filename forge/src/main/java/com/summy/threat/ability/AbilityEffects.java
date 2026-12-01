@@ -1,5 +1,7 @@
 package com.summy.threat.ability;
 
+import com.summy.threat.combat.SkillHostility;
+
 import com.summy.threat.Config;
 import com.summy.threat.api.event.ThreatAbilityChangedEvent;
 import com.summy.threat.combat.ArmorShred;
@@ -352,7 +354,8 @@ public final class AbilityEffects {
 
 		// —— 攻击方触发：吸血 / 熔火 / 腐蚀（追加段不连锁）——
 		if (extraDepth == 0 && nominal > 0.0F && sourceEntity instanceof LivingEntity attacker
-				&& attacker != victim && isAttackConnected(event.getSource(), attacker)) {
+				&& SkillHostility.eligible(attacker, victim) && isAttackConnected(event.getSource(), attacker)
+				&& (!SkillHostility.enabled() || SkillHostility.hates(attacker, victim))) {
 			if (has(attacker, AbilityId.LIFESTEAL)) {
 				// 至少回复自身最大生命的 0.5%，避免高血量单位（尤其 Boss）几乎不可见
 				attacker.heal(Math.max(nominal * 0.15F, attacker.getMaxHealth() * 0.005F));
@@ -368,7 +371,8 @@ public final class AbilityEffects {
 
 		// —— 荆棘：TL20 反弹名义承伤的 10%，较低 TL 沿攻击表成长（追加段不连锁）——
 		if (extraDepth == 0 && nominal > 0.0F && sourceEntity instanceof LivingEntity attacker
-				&& attacker != victim && has(victim, AbilityId.THORNS)) {
+				&& SkillHostility.eligible(victim, attacker) && has(victim, AbilityId.THORNS)
+				&& (!SkillHostility.enabled() || SkillHostility.hates(victim, attacker))) {
 			// 按攻击者全局冷却 0.25 秒（5 tick），防止 SRA 高频攻击瞬间反死玩家
 			long now = victim.level().getGameTime();
 			if (now >= THORNS_COOLDOWN.getOrDefault(attacker.getUUID(), 0L)) {
@@ -418,7 +422,8 @@ public final class AbilityEffects {
 			DamageSource burst = victim.damageSources().indirectMagic(victim, victim);
 			AABB box = victim.getBoundingBox().inflate(3.0D);
 			for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box,
-					e -> e != victim && e.isAlive())) {
+					e -> SkillHostility.eligible(victim, e)
+							&& (!SkillHostility.enabled() || SkillHostility.hates(victim, e)))) {
 				float amount = base;
 				if (target instanceof Player player) {
 					// 对玩家的原始伤害上限 = 玩家最大生命的 85%（附魔保护 / 抗性 / 吸收仍继续结算）

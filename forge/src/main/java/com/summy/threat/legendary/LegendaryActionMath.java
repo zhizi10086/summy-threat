@@ -20,6 +20,11 @@ public final class LegendaryActionMath {
 		return Math.min(12, 1 << Math.min(4, previousHits));
 	}
 
+	public static int jadeMultiplier(int previousHits, boolean playerSide) {
+		// 一次施法最多结算十六次；位移量上限只防整数溢出。
+		return playerSide ? jadeMultiplier(previousHits) : 1 << Math.max(0, Math.min(30, previousHits));
+	}
+
 	public static double jadeContactAnchorY(double feetY, double height) {
 		return feetY + height + 0.35D;
 	}

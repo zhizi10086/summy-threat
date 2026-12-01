@@ -1,9 +1,9 @@
 package com.summy.threat.leader;
 
+import com.summy.threat.combat.SkillHostility;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
@@ -12,7 +12,7 @@ import net.minecraft.world.phys.AABB;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 区域首领技能统一目标域：玩家、玩家友军、施法者当前攻击目标。 */
+/** 区域首领与 Boss 共用的目标和友军判定。 */
 public final class LeaderTargeting {
 	private static final String BETRAYAL_TARGET = "summy_reliquary:betrayal_target";
 
@@ -24,7 +24,7 @@ public final class LeaderTargeting {
 	}
 
 	public static LivingEntity currentTarget(LivingEntity owner) {
-		return owner instanceof Mob mob ? mob.getTarget() : null;
+		return SkillHostility.currentTarget(owner);
 	}
 
 	public static boolean isPlayerSide(LivingEntity target) {
@@ -54,10 +54,11 @@ public final class LeaderTargeting {
 	}
 
 	public static boolean isTarget(LivingEntity owner, LivingEntity target) {
-		if (target == owner || target.isDeadOrDying()) {
-			return false;
-		}
-		if (target instanceof Player player && (player.isCreative() || player.isSpectator())) {
+		return SkillHostility.enabled() ? SkillHostility.hates(owner, target) : isLegacyTarget(owner, target);
+	}
+
+	private static boolean isLegacyTarget(LivingEntity owner, LivingEntity target) {
+		if (!SkillHostility.eligible(owner, target)) {
 			return false;
 		}
 		if (isPlayerSide(target)) {
@@ -67,10 +68,9 @@ public final class LeaderTargeting {
 	}
 
 	public static boolean isMonsterAlly(LivingEntity owner, LivingEntity target) {
-		return target != owner && !target.isDeadOrDying()
-				&& target instanceof Enemy
-				&& target != currentTarget(owner)
-				&& !isBetrayalTarget(target)
+		return SkillHostility.eligible(owner, target) && target instanceof Enemy
+				&& (SkillHostility.enabled() ? !SkillHostility.hates(owner, target)
+						: target != currentTarget(owner) && !isBetrayalTarget(target))
 				&& !isPlayerSide(target);
 	}
 

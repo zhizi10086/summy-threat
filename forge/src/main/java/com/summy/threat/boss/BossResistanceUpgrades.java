@@ -4,6 +4,7 @@ import com.summy.threat.Config;
 import com.summy.threat.combat.MagicResistance;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.leader.LeaderTargeting;
+import com.summy.threat.combat.SkillHostility;
 import com.summy.threat.legendary.BossDefenseVisualState;
 import com.summy.threat.legendary.DragonBossPolicy;
 import com.summy.threat.legendary.LegendaryActionCombat;
@@ -301,7 +302,8 @@ public final class BossResistanceUpgrades {
 			}
 			case RENEWAL -> renew(owner, state, now, healthBefore);
 			case BLADEBREAK -> {
-				if (closeMelee(owner, source, NEAR) && source.getEntity() instanceof LivingEntity attacker) {
+				if (closeMelee(owner, source, NEAR) && source.getEntity() instanceof LivingEntity attacker
+						&& canDebuff(owner, attacker)) {
 					long deadline = now + bladebreak.slowDuration().get();
 					putSlow(state, attacker, deadline);
 					saveState(owner, id, state);
@@ -521,7 +523,7 @@ public final class BossResistanceUpgrades {
 
 	private static void qualifyCrownAttacker(LivingEntity owner, DamageSource source, CompoundTag state, long now) {
 		if (!closeMelee(owner, source, 8) || !(source.getEntity() instanceof LivingEntity attacker)
-				|| !attacker.isAlive() || !LeaderTargeting.isPlayerSide(attacker)) {
+				|| !canDebuff(owner, attacker) || !SkillHostility.enabled() && !LeaderTargeting.isPlayerSide(attacker)) {
 			return;
 		}
 		var attackers = state.getCompound("attackers");
@@ -540,6 +542,10 @@ public final class BossResistanceUpgrades {
 		state.putLong("scan_at", state.contains("scan_at") ? state.getLong("scan_at") : now + HIT_SPACING);
 		state.putInt("withered", countCrown(attackers));
 		saveState(owner, CROWN, state);
+	}
+
+	private static boolean canDebuff(LivingEntity owner, LivingEntity target) {
+		return SkillHostility.eligible(owner, target) && (!SkillHostility.enabled() || SkillHostility.hates(owner, target));
 	}
 
 	private static int countCrown(CompoundTag attackers) {
@@ -561,7 +567,8 @@ public final class BossResistanceUpgrades {
 			var saved = attackers.getCompound(key);
 			Entity entity = level.getEntity(UUID.fromString(key));
 			boolean active = saved.getBoolean("withered") && entity instanceof LivingEntity target && target.isAlive()
-					&& LeaderTargeting.isPlayerSide(target) && target.hasEffect(MobEffects.WITHER);
+					&& canDebuff(owner, target) && (SkillHostility.enabled() || LeaderTargeting.isPlayerSide(target))
+					&& target.hasEffect(MobEffects.WITHER);
 			if (active || now < saved.getLong(READY_AT)) {
 				saved.putBoolean("withered", active);
 			} else {
@@ -599,7 +606,7 @@ public final class BossResistanceUpgrades {
 		state.putLong(READY_AT, now + Math.max(resonance.cooldown().get(), resonance.duration().get()));
 		if (resonance.slowDuration().get() > 0) {
 			for (LivingEntity target : LeaderTargeting.offensiveTargets(owner, NEAR)) {
-				if (LeaderTargeting.isPlayerSide(target)) {
+				if (SkillHostility.enabled() || LeaderTargeting.isPlayerSide(target)) {
 					long deadline = now + resonance.slowDuration().get();
 					putSlow(state, target, deadline);
 					BossResistanceSlows.apply(owner, target, resonance.slow().get(), deadline);

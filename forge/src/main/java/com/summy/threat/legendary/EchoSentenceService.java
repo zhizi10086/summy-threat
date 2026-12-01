@@ -1,6 +1,5 @@
 package com.summy.threat.legendary;
 
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -32,8 +31,8 @@ public final class EchoSentenceService {
 		EchoSentenceAction.Instance instance = ACTIVE.get(owner.getUUID());
 		net.minecraft.world.entity.Entity direct = source.getDirectEntity();
 		if (instance == null
-				|| !(source.getEntity() instanceof ServerPlayer player)
-				|| !LegendaryActionRuntime.validPlayer(owner, player)
+				|| !(source.getEntity() instanceof LivingEntity player)
+				|| !instance.accepts(owner, player)
 				|| !(direct == player || direct instanceof net.minecraft.world.entity.projectile.Projectile)) {
 			return;
 		}

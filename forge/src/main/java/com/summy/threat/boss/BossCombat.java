@@ -299,8 +299,9 @@ public final class BossCombat {
 				&& inRange.test(current)) {
 			return current;
 		}
-		return level.getPlayers(player -> LeaderTargeting.isTarget(owner, player) && inRange.test(player))
-				.stream().min(Comparator.comparingDouble(player -> player.distanceToSqr(origin))).orElse(null);
+		return level.getEntitiesOfClass(LivingEntity.class, new AABB(origin, origin).inflate(Math.max(SEEK_RANGE, BossAbilityId.WING_GALE.radius)),
+				enemy -> LeaderTargeting.isTarget(owner, enemy) && inRange.test(enemy))
+				.stream().min(Comparator.comparingDouble(enemy -> enemy.distanceToSqr(origin))).orElse(null);
 	}
 
 	private static Config.BossCastValues castValues(BossAbilityId ability) {

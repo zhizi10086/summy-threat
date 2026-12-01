@@ -52,8 +52,11 @@ final class MirrorStepAction implements LegendaryActionHandler {
 			ServerLevel level = context.level();
 			LivingEntity target = level.getEntity(targetId) instanceof LivingEntity living
 					? living : null;
+			if (age <= WARNING_TICKS && !LegendaryActionCombat.canAffect(context, target)) {
+				return false;
+			}
 			if (age < WARNING_TICKS) {
-				Vec3 shown = target == null ? context.target().position() : target.position();
+				Vec3 shown = target.position();
 				if (visual != null && !visual.isRemoved()) {
 					visual.setPos(shown.x, shown.y, shown.z);
 					visual.update(ThreatVisualEntity.WARNING, age / (float) WARNING_TICKS,

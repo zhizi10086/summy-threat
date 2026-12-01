@@ -1,6 +1,5 @@
 package com.summy.threat.legendary;
 
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -19,12 +18,12 @@ public final class LegendaryRiposteService {
 	}
 
 	static void onSettledDamage(LivingEntity owner, DamageSource source, float amount) {
-		if (amount <= 0.0F || !(source.getEntity() instanceof ServerPlayer player)
+		if (amount <= 0.0F || !(source.getEntity() instanceof LivingEntity attacker)
 				|| LegendaryActionState.selection(owner) != LegendaryActionId.LEGENDARY_RIPOSTE) {
 			return;
 		}
 		long now = owner.level().getGameTime();
-		if (!LegendaryActionRuntime.validPlayer(owner, player)
+		if (!LegendaryActionRuntime.validTarget(owner, attacker)
 				|| !LegendaryActionRuntime.canStartReactive(owner, LegendaryActionId.LEGENDARY_RIPOSTE, now)) {
 			DAMAGE.remove(owner.getUUID());
 			return;
@@ -37,7 +36,7 @@ public final class LegendaryRiposteService {
 		window.addLast(new DamageEntry(now, amount));
 		double total = window.stream().mapToDouble(DamageEntry::amount).sum();
 		if (total >= owner.getMaxHealth() * 0.12D
-				&& LegendaryActionRuntime.startReactive(owner, player,
+				&& LegendaryActionRuntime.startReactive(owner, attacker,
 						LegendaryActionId.LEGENDARY_RIPOSTE, now)) {
 			window.clear();
 		}

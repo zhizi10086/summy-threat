@@ -2,6 +2,7 @@ package com.summy.threat.leader;
 
 import com.summy.threat.combat.ArmorPenetration;
 import com.summy.threat.combat.ArmorShred;
+import com.summy.threat.combat.SkillHostility;
 import com.summy.threat.equipment.ArmorAffixEffects;
 import com.summy.threat.equipment.ThreatCategory;
 import com.summy.threat.equipment.ThreatHitContext;
@@ -194,7 +195,7 @@ public final class LeaderActiveEffects {
 				return false;
 			}
 			Entity source = level.getEntity(pull.owner());
-			if (!(source instanceof LivingEntity owner) || !owner.isAlive()) {
+			if (!(source instanceof LivingEntity owner) || !owner.isAlive() || !LeaderTargeting.isTarget(owner, pull.target())) {
 				return true;
 			}
 			Vec3 diff = owner.position().subtract(pull.target().position());
@@ -214,7 +215,9 @@ public final class LeaderActiveEffects {
 			if (slow == null || slow.target().level() != level) {
 				continue;
 			}
-			if (slow.until() <= now || !slow.target().isAlive()) {
+			if (slow.until() <= now || !slow.target().isAlive() || SkillHostility.excludedPlayer(slow.target())
+					|| SkillHostility.enabled() && (!(level.getEntity(slow.source()) instanceof LivingEntity owner)
+							|| !LeaderTargeting.isTarget(owner, slow.target()))) {
 				SLOWS.remove(id);
 				if (slow != null) {
 					removeModifier(slow.target(), Attributes.MOVEMENT_SPEED, slow.modifier());
@@ -335,11 +338,10 @@ public final class LeaderActiveEffects {
 			}
 			return;
 		}
-		if (ready(owner, LeaderAbilityId.TECTONIC_RUPTURE) > now
-				|| LeaderTargeting.currentTarget(owner) == null) {
+		LivingEntity target = LeaderTargeting.currentTarget(owner);
+		if (ready(owner, LeaderAbilityId.TECTONIC_RUPTURE) > now || !canTrack(owner, target)) {
 			return;
 		}
-		LivingEntity target = LeaderTargeting.currentTarget(owner);
 		Vec3 point = target.position();
 		TECTONIC.put(owner.getUUID(), new TectonicCast(now + TECTONIC_WARNING_TICKS, target, point));
 		READY.put(cooldownKey(owner, LeaderAbilityId.TECTONIC_RUPTURE), now + 160L);
@@ -353,14 +355,12 @@ public final class LeaderActiveEffects {
 		ArmorCast cast = ARMOR.get(owner.getUUID());
 		if (cast != null) {
 			long elapsed = now - (cast.triggerTick() - 16L);
-			if (now < cast.triggerTick() && cast.target().isAlive()
-					&& cast.target().level() == owner.level()) {
+			if (now < cast.triggerTick() && canTrack(owner, cast.target())) {
 				LeaderVisuals.armorWarning(owner, cast.target(), elapsed);
 			}
 			if (now >= cast.triggerTick()) {
 				LivingEntity target = cast.target();
-				if (target.isAlive() && target.level() == owner.level()
-						&& owner.distanceTo(target) <= 5.0D) {
+				if (canTrack(owner, target) && owner.distanceTo(target) <= 5.0D) {
 					target.invulnerableTime = 0;
 					DamageSource source = owner.damageSources().mobAttack(owner);
 					float amount = skillDamage(owner, target, 120.0D);
@@ -386,7 +386,7 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		LivingEntity target = LeaderTargeting.currentTarget(owner);
-		if (ready(owner, LeaderAbilityId.ARMOR_BREAKER) > now || target == null
+		if (ready(owner, LeaderAbilityId.ARMOR_BREAKER) > now || !canTrack(owner, target)
 				|| owner.distanceTo(target) > 5.0D) {
 			return;
 		}
@@ -421,7 +421,7 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		LivingEntity target = LeaderTargeting.currentTarget(owner);
-		if (ready(owner, LeaderAbilityId.HUNT_RAY) > now || target == null
+		if (ready(owner, LeaderAbilityId.HUNT_RAY) > now || !canTrack(owner, target)
 				|| owner.distanceTo(target) > 20.0D) {
 			return;
 		}
@@ -485,7 +485,7 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		LivingEntity target = LeaderTargeting.currentTarget(owner);
-		if (ready(owner, LeaderAbilityId.PHASE_LUNGE) > now || target == null
+		if (ready(owner, LeaderAbilityId.PHASE_LUNGE) > now || !canTrack(owner, target)
 				|| owner.distanceTo(target) > 12.0D) {
 			return;
 		}
@@ -513,7 +513,7 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		LivingEntity target = LeaderTargeting.currentTarget(owner);
-		if (ready(owner, LeaderAbilityId.IRON_GUARD) > now || target == null
+		if (ready(owner, LeaderAbilityId.IRON_GUARD) > now || !canTrack(owner, target)
 				|| owner.distanceTo(target) > 8.0D) {
 			return;
 		}
@@ -529,7 +529,7 @@ public final class LeaderActiveEffects {
 		CollapseState state = COLLAPSE.get(owner.getUUID());
 		if (state == null) {
 			LivingEntity target = LeaderTargeting.currentTarget(owner);
-			if (ready(owner, LeaderAbilityId.COLLAPSE_FIELD) > now || target == null) {
+			if (ready(owner, LeaderAbilityId.COLLAPSE_FIELD) > now || !canTrack(owner, target)) {
 				return;
 			}
 			Vec3 point = target.position();
@@ -730,6 +730,9 @@ public final class LeaderActiveEffects {
 
 	private static boolean skillHurt(LivingEntity owner, LivingEntity target,
 			DamageSource source, BooleanSupplier action) {
+		if (!LeaderTargeting.isTarget(owner, target)) {
+			return false;
+		}
 		LeaderAbilityId active = activeAbility(owner);
 		String abilityId = active == null ? "leader_skill" : active.id();
 		PendingHit hit = new PendingHit(target, source);
@@ -800,6 +803,7 @@ public final class LeaderActiveEffects {
 
 	private static void control(LivingEntity target, String movementId, long expiresAt,
 			double x, double z, double y) {
+		if (SkillHostility.excludedPlayer(target)) return;
 		ThreatMovementContext.run(target, movementId, expiresAt, () -> {
 			if (target instanceof net.minecraft.server.level.ServerPlayer player
 					&& ArmorAffixEffects.blocksForcedMovement(player)) {

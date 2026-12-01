@@ -1,5 +1,8 @@
 package com.summy.threat.eximus;
 
+import com.summy.threat.combat.SkillHostility;
+import com.summy.threat.leader.LeaderTargeting;
+
 import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.mixin.PathNavigationAccessor;
@@ -29,7 +32,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.NeutralMob;
-import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -46,6 +48,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -69,7 +72,7 @@ import java.util.function.Predicate;
  *
  * <p>这里只处理“原型”层；TL 能力仍由 {@code AbilityEffects} 处理，卓越护盾由
  * {@link EximusShield} 处理。所有范围伤害统一走 {@link #isOffensiveTarget}：
- * 玩家、当前仇恨为卓越者的单位、以及背叛靶子。
+ * 默认按施法者自己的原生敌对关系筛选。
  */
 public final class EximusArchetypeEffects {
 	private static final UUID STORM_SPEED = UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000401");
@@ -112,7 +115,9 @@ public final class EximusArchetypeEffects {
 	private static final Map<UUID, FlameCast> FLAME = new HashMap<>();
 	private static final Map<UUID, Long> FLAME_READY = new HashMap<>();
 	private static final Map<UUID, FrostState> FROST_STATE = new HashMap<>();
-	private static final Map<UUID, Long> FROST_PENDING = new HashMap<>();
+	private record FrostGrant(UUID owner, UUID target) {
+	}
+	private static final Map<FrostGrant, Long> FROST_PENDING = new HashMap<>();
 	private static final Map<UUID, FrostShield> FROST_SHIELDS = new HashMap<>();
 	private static final Set<UUID> FROST_GRANTED = new HashSet<>();
 	private static final Map<UUID, Long> FROST_SLOW = new HashMap<>();
@@ -197,7 +202,7 @@ public final class EximusArchetypeEffects {
 		// 丢弃旧维度的场地与落点。已授予的冰盾随受益者保留。
 		FLAME.remove(id);
 		FROST_STATE.remove(id);
-		FROST_PENDING.remove(id);
+		FROST_PENDING.keySet().removeIf(grant -> grant.owner().equals(id) || grant.target().equals(id));
 		SHOCK.remove(id);
 		CLOUDS.remove(id);
 		if (STORM.containsKey(id)) {
@@ -237,20 +242,23 @@ public final class EximusArchetypeEffects {
 	}
 
 	private static LivingEntity currentTarget(LivingEntity owner) {
-		return owner instanceof Mob mob ? mob.getTarget() : null;
+		return SkillHostility.currentTarget(owner);
 	}
 
 	private static boolean currentTargetInRange(LivingEntity owner, double range) {
 		LivingEntity target = currentTarget(owner);
-		return target != null && owner.distanceTo(target) <= range;
+		return target != null && isOffensiveTarget(owner, target) && owner.distanceTo(target) <= range;
 	}
 
 	private static boolean isOffensiveTarget(LivingEntity owner, LivingEntity target) {
-		if (target == owner || target.isDeadOrDying()) {
+		if (SkillHostility.enabled()) {
+			return SkillHostility.hates(owner, target);
+		}
+		if (!SkillHostility.eligible(owner, target)) {
 			return false;
 		}
-		if (target instanceof Player player) {
-			return !player.isCreative() && !player.isSpectator();
+		if (target instanceof Player) {
+			return true;
 		}
 		// 卓越者自己正在追的目标始终是有效攻击目标（如僵尸追村民）。
 		if (owner instanceof Mob ownerMob && ownerMob.getTarget() == target) {
@@ -261,28 +269,14 @@ public final class EximusArchetypeEffects {
 
 	private static boolean isSupportTarget(LivingEntity owner, LivingEntity target) {
 		// 只把敌对生物视为“怪物友军”；村民、铁傀儡等非 Enemy 不再吃冰盾/守护。
-		return target != owner && !target.isDeadOrDying()
-				&& target instanceof Enemy
-				&& target != currentTarget(owner)
-				&& !isBetrayalTarget(target);
+		return SkillHostility.eligible(owner, target) && target instanceof Enemy
+				&& (SkillHostility.enabled() ? !SkillHostility.hates(owner, target)
+						: target != currentTarget(owner) && !isBetrayalTarget(target));
 	}
 
 	/** 玩家视角友军：玩家本人、玩家拥有/驯服单位、与任一在线玩家同队。 */
 	private static boolean isPlayerAlly(LivingEntity target) {
-		if (target instanceof Player) {
-			return true;
-		}
-		if (target instanceof OwnableEntity ownable && ownable.getOwner() instanceof Player) {
-			return true;
-		}
-		if (target.level() instanceof ServerLevel level) {
-			for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
-				if (target.isAlliedTo(player)) {
-					return true;
-				}
-			}
-		}
-		return false;
+		return LeaderTargeting.isPlayerSide(target);
 	}
 
 	private static List<LivingEntity> targets(LivingEntity owner, double radius, boolean offensive) {
@@ -339,6 +333,9 @@ public final class EximusArchetypeEffects {
 
 	private static boolean hurt(LivingEntity owner, LivingEntity target,
 			net.minecraft.world.damagesource.DamageSource source, float amount, String abilityId) {
+		if (!SkillHostility.eligible(owner, target) || SkillHostility.enabled() && !isOffensiveTarget(owner, target)) {
+			return false;
+		}
 		target.invulnerableTime = 0;
 		return ThreatHitContext.call(target, source, ThreatCategory.EXIMUS_ABILITY, abilityId,
 				() -> target.hurt(source, amount));
@@ -495,6 +492,7 @@ public final class EximusArchetypeEffects {
 				}
 				hurt(owner, target, owner.damageSources().mobAttack(owner),
 						skillDamage(owner, target, 70.0D), EximusArchetype.FLAME.id());
+				if (!isOffensiveTarget(owner, target)) continue;
 				target.setSecondsOnFire(FLAME_BURN_SECONDS);
 				Vec3 away = target.position().subtract(owner.position());
 				if (away.lengthSqr() > 1.0E-4D) {
@@ -552,14 +550,15 @@ public final class EximusArchetypeEffects {
 			Set<UUID> nearby = new HashSet<>();
 			for (LivingEntity target : candidates) {
 				nearby.add(target.getUUID());
+				FrostGrant grant = new FrostGrant(owner.getUUID(), target.getUUID());
 				if (frostGranted(target)) {
 					FROST_GRANTED.add(target.getUUID());
-					FROST_PENDING.remove(target.getUUID());
+					FROST_PENDING.remove(grant);
 					continue;
 				}
-				Long due = FROST_PENDING.get(target.getUUID());
+				Long due = FROST_PENDING.get(grant);
 				if (due == null) {
-					FROST_PENDING.put(target.getUUID(), now + 16L);
+					FROST_PENDING.put(grant, now + 16L);
 					if (owner.level() instanceof ServerLevel level) {
 						level.sendParticles(ParticleTypes.SNOWFLAKE, target.getX(),
 								target.getY() + target.getBbHeight() * 0.5D, target.getZ(),
@@ -571,11 +570,11 @@ public final class EximusArchetypeEffects {
 					continue;
 				}
 				grantFrostShield(target);
-				FROST_PENDING.remove(target.getUUID());
+				FROST_PENDING.remove(grant);
 			}
-			FROST_PENDING.keySet().removeIf(id -> !nearby.contains(id));
+			FROST_PENDING.keySet().removeIf(grant -> grant.owner().equals(owner.getUUID()) && !nearby.contains(grant.target()));
 		}
-		// 减速光环属于攻击效果，背叛靶子同样会被减速。
+		// 减速光环属于攻击效果，按施法者一侧的敌对关系筛选。
 		if (owner.tickCount % 10 == 0) {
 			for (LivingEntity target : targets(owner, 3.0D, true)) {
 				applyFrostSlow(target, now + 20L);
@@ -757,8 +756,9 @@ public final class EximusArchetypeEffects {
 		// 接战始终由生物自己的 AI 决定；不改仇恨或跟随距离。
 		LivingEntity combatTarget = currentTarget(owner);
 		boolean hasTarget = canStormTrack(owner, combatTarget);
-		// 主动追踪旁人仅对明确配置的主动敌对类型开放。未知类型和中立 AI 保守处理。
-		boolean extraTargets = !(owner instanceof NeutralMob) && owner.getType().is(STORM_MULTI_TARGET);
+		// 统一模式下可追踪其他已判定敌对的目标，旧模式沿用原数据包名单。
+		boolean extraTargets = SkillHostility.enabled()
+				|| !(owner instanceof NeutralMob) && owner.getType().is(STORM_MULTI_TARGET);
 		boolean paused = owner instanceof AbstractSkeleton skeleton
 				&& skeleton.isUsingItem() && skeleton.getUseItem().is(Items.BOW);
 
@@ -966,7 +966,8 @@ public final class EximusArchetypeEffects {
 				bolt.setVisualOnly(true);
 				level.addFreshEntity(bolt);
 			}
-			hit.addAll(allTargetsAtExcept(owner, point, STORM_STRIKE_RADIUS));
+			hit.addAll(SkillHostility.enabled() ? targetsAt(owner, point, STORM_STRIKE_RADIUS)
+					: allTargetsAtExcept(owner, point, STORM_STRIKE_RADIUS));
 		}
 		for (LivingEntity target : hit) {
 			if (!owner.isAlive() || !ScalingState.enabled() || STORM.get(owner.getUUID()) != state) {
@@ -1086,6 +1087,7 @@ public final class EximusArchetypeEffects {
 				}
 				hurt(owner, target, owner.damageSources().mobAttack(owner),
 						skillDamage(owner, target, 30.0D), EximusArchetype.SHOCK.id());
+				if (!isOffensiveTarget(owner, target)) continue;
 				Vec3 away = target.position().subtract(state.origin);
 				if (away.lengthSqr() > 1.0E-4D) {
 					Vec3 dir = away.normalize();
@@ -1259,7 +1261,8 @@ public final class EximusArchetypeEffects {
 	}
 
 	private static boolean pushTarget(LivingEntity target, double x, double y, double z) {
-		if (target instanceof ServerPlayer player && ArmorAffixEffects.blocksForcedMovement(player)) {
+		if (SkillHostility.excludedPlayer(target)
+				|| target instanceof ServerPlayer player && ArmorAffixEffects.blocksForcedMovement(player)) {
 			return false;
 		}
 		target.push(x, y, z);
@@ -1304,6 +1307,19 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
+	@SubscribeEvent(priority = EventPriority.MONITOR)
+	public static void onSupportTargetChange(LivingChangeTargetEvent event) {
+		LivingEntity owner = event.getEntity();
+		LivingEntity target = event.getNewTarget();
+		if (!event.isCanceled() && SkillHostility.enabled() && owner.level() instanceof ServerLevel
+				&& SkillHostility.eligible(owner, target) && !owner.isAlliedTo(target)) {
+			FROST_PENDING.remove(new FrostGrant(owner.getUUID(), target.getUUID()));
+			if (archetype(owner) == EximusArchetype.GUARDIAN) {
+				SkillVisuals.finish(owner, EximusArchetype.GUARDIAN.id(), "transfer_" + target.getUUID());
+			}
+		}
+	}
+
 	private static void tickGuardianVisual(LivingEntity owner) {
 		show(owner, EximusArchetype.GUARDIAN, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
 				owner.position(), 8.0D, 0.0F, 1.0F, Vec3.ZERO, 2);
@@ -1324,11 +1340,11 @@ public final class EximusArchetypeEffects {
 			event.setAmount(event.getAmount() * 0.6F);
 			return;
 		}
-		if (!(victim instanceof Enemy) || isBetrayalTarget(victim)) {
+		if (!(victim instanceof Enemy) || !SkillHostility.enabled() && isBetrayalTarget(victim)) {
 			return;
 		}
 		LivingEntity guardian = nearestGuardian(victim);
-		if (guardian == null || !isSupportTarget(guardian, victim)) {
+		if (guardian == null) {
 			return;
 		}
 		float original = event.getAmount();
@@ -1349,8 +1365,9 @@ public final class EximusArchetypeEffects {
 		double bestDistance = Double.MAX_VALUE;
 		for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class,
 				victim.getBoundingBox().inflate(8.0D))) {
-			if (!(candidate instanceof Mob) || candidate == victim || isBetrayalTarget(candidate)
-					|| archetype(candidate) != EximusArchetype.GUARDIAN) {
+			if (!(candidate instanceof Mob) || !candidate.isAlive() || candidate == victim
+					|| !SkillHostility.enabled() && isBetrayalTarget(candidate)
+					|| !isSupportTarget(candidate, victim) || archetype(candidate) != EximusArchetype.GUARDIAN) {
 				continue;
 			}
 			double distance = candidate.distanceToSqr(victim);
@@ -1402,7 +1419,7 @@ public final class EximusArchetypeEffects {
 		FLAME.remove(id);
 		FLAME_READY.remove(id);
 		FROST_STATE.remove(id);
-		FROST_PENDING.remove(id);
+		FROST_PENDING.keySet().removeIf(grant -> grant.owner().equals(id) || grant.target().equals(id));
 		SHOCK.remove(id);
 		SHOCK_READY.remove(id);
 		CLOUDS.remove(id);

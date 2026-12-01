@@ -1,5 +1,7 @@
 package com.summy.threat.legendary;
 
+import com.summy.threat.combat.SkillHostility;
+import com.summy.threat.leader.LeaderTargeting;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
@@ -27,14 +29,14 @@ final class JadeLightAction implements LegendaryActionHandler {
 
 	@Override
 	public LegendaryActionInstance start(LegendaryActionContext context) {
-		Map<UUID, Player> selected = selectTargets(context);
+		Map<UUID, LivingEntity> selected = selectTargets(context);
 		if (selected.isEmpty()) {
 			return null;
 		}
 		ServerLevel level = context.level();
 		long expiresAt = level.getGameTime() + WARNING_TICKS + ACTIVE_TICKS + 20L;
 		List<Beam> beams = new ArrayList<>();
-		for (Player target : selected.values()) {
+		for (LivingEntity target : selected.values()) {
 			ThreatVisualEntity visual = ModLegendaryEntities.THREAT_VISUAL.get().create(level);
 			if (visual != null) {
 				Vec3 feet = feet(target);
@@ -54,23 +56,25 @@ final class JadeLightAction implements LegendaryActionHandler {
 		return new Instance(beams);
 	}
 
-	private static Map<UUID, Player> selectTargets(LegendaryActionContext context) {
-		Map<UUID, Player> selected = new LinkedHashMap<>();
-		if (context.target() instanceof Player target
-				&& LegendaryActionRuntime.validPlayer(context.owner(), target)
-				&& (context.test() || target != context.owner())
-				&& target.distanceTo(context.owner()) <= 32.0D) {
-			selected.put(target.getUUID(), target);
+	private static Map<UUID, LivingEntity> selectTargets(LegendaryActionContext context) {
+		Map<UUID, LivingEntity> selected = new LinkedHashMap<>();
+		LivingEntity primary = context.target();
+		if (LegendaryActionCombat.canAffect(context, primary) && primary.distanceTo(context.owner()) <= 32.0D
+				&& (SkillHostility.enabled() || primary instanceof Player)) {
+			selected.put(primary.getUUID(), primary);
 		}
-		List<Player> nearby = LegendaryActionCombat.playerTargets(context,
-				context.owner().position(), 32.0D);
-		nearby.sort(java.util.Comparator.comparingDouble(
-				target -> target.distanceToSqr(context.owner())));
-		for (Player target : nearby) {
+		// 第二根沿用首要目标的阵营，避免玩家战斗自动分出一根追怪物。
+		boolean playerSide = primary != null && LeaderTargeting.isPlayerSide(primary);
+		List<LivingEntity> nearby = LegendaryActionCombat.defaultTargets(context, context.owner().position(), 32.0D, true);
+		nearby.sort(java.util.Comparator.comparingDouble(target -> target.distanceToSqr(context.owner())));
+		for (LivingEntity target : nearby) {
 			if (selected.size() >= 2) {
 				break;
 			}
-			selected.putIfAbsent(target.getUUID(), target);
+			if (LeaderTargeting.isPlayerSide(target) == playerSide
+					&& (SkillHostility.enabled() || target instanceof Player)) {
+				selected.putIfAbsent(target.getUUID(), target);
+			}
 		}
 		return selected;
 	}
@@ -97,7 +101,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 			ServerLevel level = context.level();
 			beams.removeIf(beam -> {
 				LivingEntity target = entity(level, beam.targetId);
-				boolean invalid = !LegendaryActionRuntime.validPlayer(context.owner(), target)
+				boolean invalid = !LegendaryActionCombat.canAffect(context, target)
 						|| target.level() != level
 						|| target.position().distanceTo(beam.contact) > 32.0D;
 				if (invalid) {
@@ -144,16 +148,16 @@ final class JadeLightAction implements LegendaryActionHandler {
 			for (Beam beam : beams) {
 				beam.impactTicks = Math.max(0, beam.impactTicks - 1);
 				if (damageTick) {
-					Player victim = chooseVictim(context, beam, hitThisCycle);
+					LivingEntity victim = chooseVictim(context, beam, hitThisCycle);
 					if (victim != null && hitThisCycle.add(victim.getUUID())) {
 						int previous = hitCounts.getOrDefault(victim.getUUID(), 0);
-						int multiplier = LegendaryActionMath.jadeMultiplier(previous);
+						int multiplier = LegendaryActionMath.jadeMultiplier(previous, LeaderTargeting.isPlayerSide(victim));
 						if (LegendaryActionCombat.hit(context, victim,
 								LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, 12.0D * multiplier)) {
 							hitCounts.put(victim.getUUID(), previous + 1);
 							victim.setSecondsOnFire(2);
 							beam.impactTicks = 5;
-							beam.intensity = multiplier / 12.0F;
+							beam.intensity = Math.min(1.0F, multiplier / 12.0F);
 						}
 					}
 				}
@@ -163,13 +167,13 @@ final class JadeLightAction implements LegendaryActionHandler {
 			return true;
 		}
 
-		private static Player chooseVictim(LegendaryActionContext context, Beam beam,
+		private static LivingEntity chooseVictim(LegendaryActionContext context, Beam beam,
 				Set<UUID> alreadyHit) {
-			List<Player> contacts = contacts(context.level(), beam);
+			List<LivingEntity> contacts = contacts(context, beam);
 			if (contacts.isEmpty()) {
 				return null;
 			}
-			for (Player player : contacts) {
+			for (LivingEntity player : contacts) {
 				if (player.getUUID().equals(beam.targetId)
 						&& !alreadyHit.contains(player.getUUID())) {
 					return player;
@@ -182,7 +186,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 					.orElse(null);
 		}
 
-		private static List<Player> contacts(ServerLevel level, Beam beam) {
+		private static List<LivingEntity> contacts(LegendaryActionContext context, Beam beam) {
 			AABB volume = new AABB(
 					beam.contact.x - CONTACT_RADIUS,
 					LegendaryActionMath.jadeContactMinY(
@@ -191,11 +195,10 @@ final class JadeLightAction implements LegendaryActionHandler {
 					beam.contact.x + CONTACT_RADIUS,
 					LegendaryActionMath.jadeContactMaxY(beam.contact.y),
 					beam.contact.z + CONTACT_RADIUS);
-			return level.getEntitiesOfClass(Player.class, volume.inflate(0.01D),
-					player -> player.isAlive()
-							&& !player.isCreative()
-							&& !player.isSpectator()
-							&& player.getBoundingBox().intersects(volume));
+			return context.level().getEntitiesOfClass(LivingEntity.class, volume.inflate(0.01D),
+					target -> LegendaryActionCombat.canAffect(context, target)
+							&& (SkillHostility.enabled() || target instanceof Player)
+							&& target.getBoundingBox().intersects(volume));
 		}
 
 		private static double horizontalDistanceSqr(Vec3 first, Vec3 second) {

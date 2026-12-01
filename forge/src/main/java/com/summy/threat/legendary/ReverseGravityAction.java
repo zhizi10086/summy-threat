@@ -88,7 +88,7 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 				return;
 			}
 			LivingEntity tracked = context.target();
-			boolean visible = tracked != null && tracked.isAlive() && tracked.level() == context.level();
+			boolean visible = LegendaryActionCombat.canAffect(context, tracked);
 			Vec3 offset = visible ? tracked.position().subtract(center) : Vec3.ZERO;
 			visible = visible && offset.horizontalDistanceSqr() <= RADIUS * RADIUS
 					&& offset.y >= -BELOW && offset.y <= ABOVE;

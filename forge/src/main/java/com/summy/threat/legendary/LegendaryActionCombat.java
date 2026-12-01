@@ -1,5 +1,6 @@
 package com.summy.threat.legendary;
 
+import com.summy.threat.combat.SkillHostility;
 import com.summy.threat.equipment.ThreatCategory;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.equipment.ThreatMovementContext;
@@ -37,7 +38,7 @@ public final class LegendaryActionCombat {
 	public static boolean hit(LegendaryActionContext context, LivingEntity target,
 			DamageKind kind, double base) {
 		LivingEntity owner = context.owner();
-		if (context.cancelled() || !target.isAlive()) {
+		if (!canAffect(context, target)) {
 			return false;
 		}
 		boolean landed = hitScaled(owner, target, kind, base, ThreatCategory.LEGENDARY_ACTION, context.action().id());
@@ -46,7 +47,8 @@ public final class LegendaryActionCombat {
 
 	public static boolean hitBossAbility(LivingEntity owner, LivingEntity target, String ability,
 			DamageKind kind, double base) {
-		return hitScaled(owner, target, kind, base, ThreatCategory.BOSS_ABILITY, ability);
+		return LeaderTargeting.isTarget(owner, target)
+				&& hitScaled(owner, target, kind, base, ThreatCategory.BOSS_ABILITY, ability);
 	}
 
 	private static boolean hitScaled(LivingEntity owner, LivingEntity target, DamageKind kind,
@@ -57,7 +59,8 @@ public final class LegendaryActionCombat {
 				: 20;
 		float amount = LegendaryActionMath.damage(base,
 				ScalingState.relativeAttackMultiplier(tl), ScalingState.rAtk(),
-				LeaderTargeting.isPlayerSide(target));
+				LeaderTargeting.isPlayerSide(target) || (SkillHostility.enabled() && category == ThreatCategory.LEGENDARY_ACTION
+						&& LegendaryActionId.JADE_LIGHT.id().equals(id)));
 		return LegendaryDamageSettlement.hit(target, source, () ->
 				ThreatHitContext.call(target, source, category, id, () -> target.hurt(source, amount)));
 	}
@@ -76,30 +79,37 @@ public final class LegendaryActionCombat {
 	public static List<LivingEntity> defaultTargets(LegendaryActionContext context,
 			Vec3 center, double radius, boolean includeTestTarget) {
 		return targets(context, center, radius, target ->
-				LeaderTargeting.isTarget(context.owner(), target)
-						|| (includeTestTarget && context.test() && target == context.target()));
+				canAffect(context, target, includeTestTarget));
 	}
 
 	public static List<LivingEntity> cylinderTargets(LegendaryActionContext context, Vec3 center,
 			double radius, double below, double above) {
 		return targets(context, center, radius, below, above, target ->
-				LeaderTargeting.isTarget(context.owner(), target)
-						|| (context.test() && target == context.target()), true);
+				canAffect(context, target), true);
 	}
 
 	public static List<Player> playerTargets(LegendaryActionContext context,
 			Vec3 center, double radius) {
 		List<Player> out = new ArrayList<>();
 		for (LivingEntity target : targets(context, center, radius,
-				entity -> entity instanceof Player)) {
+				entity -> entity instanceof Player && canAffect(context, entity))) {
 			out.add((Player) target);
 		}
 		return out;
 	}
 
-	public static List<LivingEntity> targetsAt(LegendaryActionContext context,
-			Vec3 center, double radius) {
-		return targets(context, center, radius, target -> true);
+	public static boolean canAffect(LegendaryActionContext context, LivingEntity target) {
+		return canAffect(context, target, true);
+	}
+
+	private static boolean canAffect(LegendaryActionContext context, LivingEntity target, boolean includeTestTarget) {
+		if (context.cancelled() || target == null || !target.isAlive() || target.isRemoved() || target.level() != context.level()
+				|| SkillHostility.excludedPlayer(target)) {
+			return false;
+		}
+		// 测试指令可显式指定对象；即便显式指定，也不作用于创造和旁观玩家。
+		return includeTestTarget && context.test() && target == context.target()
+				|| LeaderTargeting.isTarget(context.owner(), target);
 	}
 
 	public static LivingEntity nearestValidTarget(LegendaryActionContext context,
@@ -143,6 +153,7 @@ public final class LegendaryActionCombat {
 
 	public static void push(LivingEntity target, Vec3 from, double horizontal,
 			double vertical, String eventId, long expiresAt) {
+		if (SkillHostility.excludedPlayer(target)) return;
 		Vec3 delta = target.position().subtract(from);
 		Vec3 flat = new Vec3(delta.x, 0.0D, delta.z);
 		if (flat.lengthSqr() < 1.0E-6D) {
@@ -163,6 +174,7 @@ public final class LegendaryActionCombat {
 
 	public static void pull(LivingEntity target, Vec3 center, double horizontal,
 			String eventId, long expiresAt, boolean respectKnockbackResistance) {
+		if (SkillHostility.excludedPlayer(target)) return;
 		Vec3 delta = center.subtract(target.position());
 		Vec3 flat = new Vec3(delta.x, 0.0D, delta.z);
 		if (flat.lengthSqr() < 1.0E-6D) {
@@ -176,6 +188,7 @@ public final class LegendaryActionCombat {
 	}
 
 	public static void applyVelocity(LivingEntity target, Vec3 velocity) {
+		if (SkillHostility.excludedPlayer(target)) return;
 		target.setDeltaMovement(velocity);
 		target.hasImpulse = true;
 		syncVelocity(target);

@@ -1,5 +1,6 @@
 package com.summy.threat.legendary;
 
+import com.summy.threat.combat.SkillHostility;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
@@ -32,13 +33,14 @@ final class EchoSentenceAction implements LegendaryActionHandler {
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.ECHO_SENTENCE, context.owner().position(),
 				END_TICKS + 1, 8.0F, 0.0F, 0.0F);
-		Instance instance = new Instance(context.owner().getUUID(), visual);
+		Instance instance = new Instance(context.owner().getUUID(), context.test() ? context.target().getUUID() : null, visual);
 		EchoSentenceService.activate(context.owner().getUUID(), instance);
 		return instance;
 	}
 
 	static final class Instance implements LegendaryActionInstance {
 		private final UUID ownerId;
+		private final UUID testTarget;
 		private final ThreatVisualEntity visual;
 		private final List<PendingEcho> impacts = new ArrayList<>();
 		private int[] listeners = new int[0];
@@ -47,7 +49,8 @@ final class EchoSentenceAction implements LegendaryActionHandler {
 		private int age;
 		private boolean active = true;
 
-		private Instance(UUID ownerId, @javax.annotation.Nullable ThreatVisualEntity visual) {
+		private Instance(UUID ownerId, UUID testTarget, @javax.annotation.Nullable ThreatVisualEntity visual) {
+			this.testTarget = testTarget;
 			this.ownerId = ownerId;
 			this.visual = visual;
 		}
@@ -83,6 +86,13 @@ final class EchoSentenceAction implements LegendaryActionHandler {
 				return false;
 			}
 			return true;
+		}
+
+		boolean accepts(LivingEntity owner, LivingEntity attacker) {
+			return LegendaryActionRuntime.validTarget(owner, attacker)
+					|| testTarget != null && testTarget.equals(attacker.getUUID())
+							&& attacker.isAlive() && attacker.level() == owner.level()
+							&& !SkillHostility.excludedPlayer(attacker);
 		}
 
 		boolean canTrigger(UUID playerId, long now) {

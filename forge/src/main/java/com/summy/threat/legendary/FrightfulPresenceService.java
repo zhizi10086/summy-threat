@@ -1,258 +1,215 @@
 package com.summy.threat.legendary;
 
 import com.summy.threat.network.ModNetwork;
+import com.summy.threat.scaling.ScalingState;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
-import net.minecraftforge.event.entity.player.PlayerEvent;
-import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.event.server.ServerStoppedEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** 巨龙威仪的持续复查、输出削弱和短时免疫。 */
+/** 畏怖同样可作用于敌对生物；提示包只发给真实玩家。 */
 public final class FrightfulPresenceService {
 	private static final int DURATION_TICKS = 120;
 	private static final int IMMUNITY_TICKS = 600;
 	private static final Map<UUID, FearState> ACTIVE = new HashMap<>();
-	private static final Map<UUID, Map<UUID, Long>> IMMUNITY = new HashMap<>();
+	private static final Map<ImmunityKey, Long> IMMUNITY = new HashMap<>();
 
 	private FrightfulPresenceService() {
 	}
 
-	public static void apply(LivingEntity owner, List<Player> players, long now, boolean test) {
-		for (Player player : players) {
-			if (!(player instanceof ServerPlayer serverPlayer)) {
+	static void apply(LegendaryActionContext context, List<LivingEntity> targets, long now) {
+		for (LivingEntity target : targets) {
+			if (!LegendaryActionCombat.canAffect(context, target)
+					|| IMMUNITY.getOrDefault(new ImmunityKey(target.getUUID(), context.owner().getUUID()), 0L) > now) {
 				continue;
 			}
-			Long immuneUntil = immunityMap(player.getUUID()).get(owner.getUUID());
-			if (immuneUntil != null && immuneUntil > now) {
-				continue;
-			}
-			FearState state = ACTIVE.get(player.getUUID());
-			if (state != null && !state.ownerId.equals(owner.getUUID())) {
-				end(serverPlayer, state, false, now);
+			FearState state = ACTIVE.get(target.getUUID());
+			if (state != null && state.context.owner() != context.owner()) {
+				end(state, false, now);
 				state = null;
 			}
 			if (state == null) {
-				state = new FearState(owner.getUUID(), player.getUUID(),
-						now + DURATION_TICKS,
-						now, -1L, test);
-				ACTIVE.put(player.getUUID(), state);
-			} else {
-				state.endAt = now + DURATION_TICKS;
+				state = new FearState(context, target, now);
+				ACTIVE.put(target.getUUID(), state);
 			}
-			applySlow(serverPlayer, state);
-			ModNetwork.sendFrightfulPresence(serverPlayer, DURATION_TICKS, LegendaryVisuals.dragonColor(owner));
-			if (serverPlayer.level() instanceof ServerLevel level) {
-				level.sendParticles(LegendaryVisuals.dust(
-								LegendaryVisuals.dragonColor(owner), 1.2F),
-						player.getX(), player.getY() + player.getBbHeight() * 0.8D, player.getZ(),
-						12, 0.8D, 0.6D, 0.8D, 0.01D);
-			}
+			state.endAt = now + DURATION_TICKS;
+			applySlow(state);
+			notifyPlayer(target, DURATION_TICKS, LegendaryVisuals.dragonColor(context.owner()));
+			particles(context.level(), state, 12, 1.2F);
 		}
 	}
 
 	@SubscribeEvent
-	public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
-		if (event.phase != TickEvent.Phase.END
-				|| !(event.player instanceof ServerPlayer player)) {
+	public static void onServerTick(TickEvent.ServerTickEvent event) {
+		if (event.phase != TickEvent.Phase.END) {
 			return;
 		}
-		FearState state = ACTIVE.get(player.getUUID());
-		if (state == null) {
+		for (FearState state : List.copyOf(ACTIVE.values())) {
+			tick(state);
+		}
+		long now = event.getServer().overworld().getGameTime();
+		if (now % 200L == 0L) {
+			IMMUNITY.values().removeIf(until -> until <= now);
+		}
+	}
+
+	private static void tick(FearState state) {
+		LivingEntity owner = state.context.owner();
+		LivingEntity target = state.target;
+		long now = state.context.level().getGameTime();
+		if (!valid(state) || now >= state.endAt) {
+			end(state, true, now);
 			return;
 		}
-		long now = player.level().getGameTime();
-		LivingEntity owner = player.level().getEntitiesOfClass(LivingEntity.class,
-						player.getBoundingBox().inflate(64.0D),
-						entity -> entity.getUUID().equals(state.ownerId))
-				.stream().findFirst().orElse(null);
-		if (owner == null || !owner.isAlive() || !LegendaryActionRuntime.validPlayer(owner, player)) {
-			end(player, state, true, now);
-			return;
-		}
-		if (now >= state.endAt) {
-			end(player, state, true, now);
-			return;
-		}
-		if (owner.distanceTo(player) > 20.0D) {
-			removeSlow(player, state);
+		double distance = owner.distanceTo(target);
+		if (distance <= 20.0D) {
+			applySlow(state);
 		} else {
-			applySlow(player, state);
+			removeSlow(state);
 		}
-		if (LegendaryActionCombat.hasLineOfSight(owner, player)) {
+		if (LegendaryActionCombat.hasLineOfSight(owner, target)) {
 			state.lastVisibleAt = now;
 		} else if (now - state.lastVisibleAt >= 20L) {
-			end(player, state, true, now);
+			end(state, true, now);
 			return;
 		}
-		if (owner.distanceTo(player) > 28.0D) {
-			if (state.lastFarAt < 0L) {
-				state.lastFarAt = now;
-			} else if (now - state.lastFarAt >= 20L) {
-				end(player, state, true, now);
+		if (distance > 28.0D) {
+			if (state.lastFarAt < 0L) state.lastFarAt = now;
+			else if (now - state.lastFarAt >= 20L) {
+				end(state, true, now);
 				return;
 			}
 		} else {
 			state.lastFarAt = -1L;
 		}
-		if (now % 10L == 0L && player.level() instanceof ServerLevel level) {
-			level.sendParticles(LegendaryVisuals.dust(
-							LegendaryVisuals.dragonColor(owner), 1.0F),
-					player.getX(), player.getY() + player.getBbHeight() * 0.85D, player.getZ(),
-					6, 0.55D, 0.25D, 0.55D, 0.01D);
+		if (now % 10L == 0L) {
+			particles(state.context.level(), state, 6, 1.0F);
 		}
 	}
 
-	public static float modifyPreAbsorptionDamage(LivingEntity dragon,
-			DamageSource source, float amount) {
-		if (!(source.getEntity() instanceof ServerPlayer player)) {
-			return amount;
-		}
-		FearState state = ACTIVE.get(player.getUUID());
-		if (state != null && state.ownerId.equals(dragon.getUUID())
-				&& (state.test || com.summy.threat.scaling.ScalingState.enabled())) {
-			return amount * 0.8F;
+	public static float modifyPreAbsorptionDamage(LivingEntity dragon, DamageSource source, float amount) {
+		if (source.getEntity() instanceof LivingEntity attacker) {
+			FearState state = ACTIVE.get(attacker.getUUID());
+			if (state != null && state.context.owner() == dragon && valid(state)
+					&& state.endAt > state.context.level().getGameTime()) {
+				return amount * 0.8F;
+			}
 		}
 		return amount;
 	}
 
+	private static boolean valid(FearState state) {
+		LivingEntity owner = state.context.owner();
+		// 正常结束只结束施法会话，已施加的畏怖仍按自己的时长计时。
+		return owner.isAlive() && owner.level() == state.target.level()
+				&& (state.context.test() || ScalingState.enabled())
+				&& (state.context.test() && state.context.target() == state.target
+						? state.target.isAlive() && !com.summy.threat.combat.SkillHostility.excludedPlayer(state.target)
+						: LegendaryActionRuntime.validTarget(owner, state.target));
+	}
+
 	@SubscribeEvent(priority = EventPriority.MONITOR)
 	public static void onDeath(LivingDeathEvent event) {
-		if (!event.isCanceled() && event.getEntity() instanceof ServerPlayer player) {
-			clearPlayer(player);
-		}
+		if (!event.isCanceled()) clearTarget(event.getEntity());
 	}
 
 	@SubscribeEvent
-	public static void onDimensionChange(PlayerEvent.PlayerChangedDimensionEvent event) {
-		if (event.getEntity() instanceof ServerPlayer player) {
-			clearPlayer(player);
+	public static void onLeave(EntityLeaveLevelEvent event) {
+		if (event.getLevel() instanceof ServerLevel && event.getEntity() instanceof LivingEntity living) {
+			clearTarget(living);
 		}
 	}
 
-	@SubscribeEvent
-	public static void onLogout(PlayerEvent.PlayerLoggedOutEvent event) {
-		if (event.getEntity() instanceof ServerPlayer player) {
-			clearPlayer(player);
-		}
-	}
-
-	private static void clearPlayer(ServerPlayer player) {
-		FearState state = ACTIVE.get(player.getUUID());
-		if (state != null) {
-			end(player, state, false, player.level().getGameTime());
-		}
+	private static void clearTarget(LivingEntity target) {
+		FearState state = ACTIVE.get(target.getUUID());
+		if (state != null) end(state, false, target.level().getGameTime());
 	}
 
 	@SubscribeEvent
 	public static void onServerStopped(ServerStoppedEvent event) {
-		for (UUID playerId : new ArrayList<>(ACTIVE.keySet())) {
-			ServerPlayer player = event.getServer().getPlayerList().getPlayer(playerId);
-			if (player != null) {
-				FearState state = ACTIVE.get(playerId);
-				if (state != null) {
-					removeSlow(player, state);
-				}
-			}
-		}
+		ACTIVE.values().forEach(FrightfulPresenceService::removeSlow);
 		ACTIVE.clear();
 		IMMUNITY.clear();
 	}
 
 	static void clearFormal(net.minecraft.server.MinecraftServer server) {
-		for (var entry : List.copyOf(ACTIVE.entrySet())) {
-			if (!entry.getValue().test) {
-				clear(server, entry.getKey(), entry.getValue());
-			}
+		for (FearState state : List.copyOf(ACTIVE.values())) {
+			if (!state.context.test()) end(state, false, state.context.level().getGameTime());
 		}
 	}
 
 	static void clearOwner(UUID ownerId, ServerLevel level) {
-		for (var entry : List.copyOf(ACTIVE.entrySet())) {
-			if (entry.getValue().ownerId.equals(ownerId)) {
-				clear(level.getServer(), entry.getKey(), entry.getValue());
-			}
+		for (FearState state : List.copyOf(ACTIVE.values())) {
+			if (state.context.owner().getUUID().equals(ownerId)) end(state, false, level.getGameTime());
 		}
 	}
 
-	private static void clear(net.minecraft.server.MinecraftServer server, UUID playerId, FearState state) {
-		ServerPlayer player = server.getPlayerList().getPlayer(playerId);
-		if (player != null) {
-			end(player, state, false, player.level().getGameTime());
-		} else {
-			ACTIVE.remove(playerId, state);
-		}
-	}
-
-	private static void end(ServerPlayer player, FearState state, boolean grantImmunity,
-			long now) {
-		ACTIVE.remove(player.getUUID());
-		removeSlow(player, state);
-		if (player.connection != null && player.connection.isAcceptingMessages()) {
-			ModNetwork.sendFrightfulPresence(player, 0, 0);
-		}
+	private static void end(FearState state, boolean grantImmunity, long now) {
+		ACTIVE.remove(state.target.getUUID(), state);
+		removeSlow(state);
+		notifyPlayer(state.target, 0, 0);
 		if (grantImmunity) {
-			immunityMap(player.getUUID()).put(state.ownerId, now + IMMUNITY_TICKS);
+			IMMUNITY.put(new ImmunityKey(state.target.getUUID(), state.context.owner().getUUID()), now + IMMUNITY_TICKS);
 		}
 	}
 
-	private static void applySlow(ServerPlayer player, FearState state) {
-		AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-		if (speed == null || speed.getModifier(state.modifierId) != null) {
-			return;
-		}
-		speed.addTransientModifier(new AttributeModifier(state.modifierId,
-				"summy_threat:frightful_presence", -0.15D,
-				AttributeModifier.Operation.MULTIPLY_TOTAL));
-	}
-
-	private static void removeSlow(ServerPlayer player, FearState state) {
-		AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-		if (speed != null) {
-			speed.removeModifier(state.modifierId);
+	private static void notifyPlayer(LivingEntity target, int ticks, int color) {
+		if (target instanceof ServerPlayer player && player.connection != null && player.connection.isAcceptingMessages()) {
+			ModNetwork.sendFrightfulPresence(player, ticks, color);
 		}
 	}
 
-	private static Map<UUID, Long> immunityMap(UUID playerId) {
-		return IMMUNITY.computeIfAbsent(playerId, ignored -> new HashMap<>());
+	private static void particles(ServerLevel level, FearState state, int count, float size) {
+		LivingEntity target = state.target;
+		level.sendParticles(LegendaryVisuals.dust(LegendaryVisuals.dragonColor(state.context.owner()), size),
+				target.getX(), target.getY() + target.getBbHeight() * 0.8D, target.getZ(),
+				count, 0.65D, 0.4D, 0.65D, 0.01D);
 	}
 
-	private static UUID modifierId(UUID playerId, UUID ownerId) {
-		return UUID.nameUUIDFromBytes(("summy_threat:frightful_presence:"
-				+ playerId + ":" + ownerId).getBytes(StandardCharsets.UTF_8));
+	private static void applySlow(FearState state) {
+		var speed = state.target.getAttribute(Attributes.MOVEMENT_SPEED);
+		if (speed != null && speed.getModifier(state.modifierId) == null) {
+			speed.addTransientModifier(new AttributeModifier(state.modifierId,
+					"summy_threat:frightful_presence", -0.15D, AttributeModifier.Operation.MULTIPLY_TOTAL));
+		}
+	}
+
+	private static void removeSlow(FearState state) {
+		var speed = state.target.getAttribute(Attributes.MOVEMENT_SPEED);
+		if (speed != null) speed.removeModifier(state.modifierId);
+	}
+
+	private record ImmunityKey(UUID target, UUID owner) {
 	}
 
 	private static final class FearState {
-		private final UUID ownerId;
+		private final LegendaryActionContext context;
+		private final LivingEntity target;
 		private final UUID modifierId;
-		private final boolean test;
 		private long endAt;
 		private long lastVisibleAt;
-		private long lastFarAt;
+		private long lastFarAt = -1L;
 
-		private FearState(UUID ownerId, UUID playerId, long endAt, long lastVisibleAt,
-				long lastFarAt, boolean test) {
-			this.ownerId = ownerId;
-			this.test = test;
-			this.modifierId = modifierId(playerId, ownerId);
-			this.endAt = endAt;
-			this.lastVisibleAt = lastVisibleAt;
-			this.lastFarAt = lastFarAt;
+		private FearState(LegendaryActionContext context, LivingEntity target, long now) {
+			this.context = context;
+			this.target = target;
+			this.lastVisibleAt = now;
+			this.modifierId = UUID.nameUUIDFromBytes(("summy_threat:frightful_presence:"
+					+ target.getUUID() + ":" + context.owner().getUUID()).getBytes(StandardCharsets.UTF_8));
 		}
 	}
 }

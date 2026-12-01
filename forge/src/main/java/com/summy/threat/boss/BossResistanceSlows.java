@@ -1,6 +1,7 @@
 package com.summy.threat.boss;
 
 import com.summy.threat.SummyThreat;
+import com.summy.threat.combat.SkillHostility;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
@@ -22,7 +23,8 @@ public final class BossResistanceSlows {
 	}
 
 	static void apply(LivingEntity owner, LivingEntity target, double multiplier, long expiresAt) {
-		if (expiresAt <= target.level().getGameTime() || multiplier >= 1.0D) {
+		if (expiresAt <= target.level().getGameTime() || multiplier >= 1.0D
+				|| !SkillHostility.eligible(owner, target) || SkillHostility.enabled() && !SkillHostility.hates(owner, target)) {
 			var sources = ACTIVE.get(target);
 			if (sources != null && sources.remove(owner) != null) {
 				update(target, sources);
@@ -75,7 +77,9 @@ public final class BossResistanceSlows {
 			return;
 		}
 		long now = target.level().getGameTime();
-		if (sources.values().removeIf(slow -> slow.expiresAt() <= now)) {
+		if (sources.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= now
+				|| !SkillHostility.eligible(entry.getKey(), target)
+				|| SkillHostility.enabled() && !SkillHostility.hates(entry.getKey(), target))) {
 			update(target, sources);
 		}
 		if (sources.isEmpty()) {

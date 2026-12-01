@@ -1,11 +1,12 @@
 package com.summy.threat.legendary;
 
+import com.summy.threat.combat.SkillHostility;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.LivingEntity;
 
 import java.util.List;
 
@@ -25,8 +26,11 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 		return new Instance(visual);
 	}
 
-	private static List<Player> visiblePlayers(LegendaryActionContext context) {
-		return LegendaryActionCombat.playerTargets(context, context.owner().position(), RADIUS).stream()
+	private static List<LivingEntity> visibleTargets(LegendaryActionContext context) {
+		List<? extends LivingEntity> targets = SkillHostility.enabled()
+				? LegendaryActionCombat.defaultTargets(context, context.owner().position(), RADIUS, true)
+				: LegendaryActionCombat.playerTargets(context, context.owner().position(), RADIUS);
+		return targets.stream().map(LivingEntity.class::cast)
 				.filter(player -> LegendaryActionCombat.hasLineOfSight(context.owner(), player))
 				.toList();
 	}
@@ -43,7 +47,7 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 						age / (float) WARNING_TICKS, RADIUS, 0.0F, sky, 0, Vec3.ZERO);
 				if (age % 5 == 0) {
 					int[] ids = age == WARNING_TICKS ? new int[0]
-							: visiblePlayers(context).stream().mapToInt(Entity::getId).sorted().toArray();
+							: visibleTargets(context).stream().mapToInt(Entity::getId).sorted().toArray();
 					visual.updateDetails(ids, new ListTag());
 				}
 			}
@@ -56,8 +60,7 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 				return true;
 			}
 			if (age == WARNING_TICKS) {
-				FrightfulPresenceService.apply(context.owner(), visiblePlayers(context),
-						level.getGameTime(), context.test());
+				FrightfulPresenceService.apply(context, visibleTargets(context), level.getGameTime());
 				LegendaryVisuals.sound(level, context.center(),
 						SoundEvents.ENDER_DRAGON_GROWL, 1.0F, 0.55F);
 			}

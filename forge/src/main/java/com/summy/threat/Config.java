@@ -420,10 +420,13 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue[] EXIMUS_MAGIC_RESISTANCE_PER_TL;
 	public static final ForgeConfigSpec.DoubleValue[] LEADER_BOSS_MAGIC_RESISTANCE_PER_TL;
 
+	public static final ForgeConfigSpec.BooleanValue DIRECTIONAL_SKILL_HOSTILITY;
 	public static final ForgeConfigSpec SPEC;
 
 	static {
 		ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
+		DIRECTIONAL_SKILL_HOSTILITY = builder.comment("启用后，怪物技能只伤害施法者敌对的目标，支援不再作用于敌对目标。创造和旁观始终排除。")
+				.define("directional_skill_hostility", true);
 
 		builder.comment(
 				"属性上限抬升：只抬上限、不动下限；关闭开关会把上限写回原版值。",

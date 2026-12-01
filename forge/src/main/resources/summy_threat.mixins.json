@@ -7,6 +7,9 @@
   "mixins": [
     "AttributeInstanceMixin",
     "EnderDragonMixin",
+    "DragonStrafeTargetAccessor",
+    "NearestTargetGoalAccessor",
+    "RevengeGoalAccessor",
     "ItemStackMixin",
     "PotionItemMixin",
     "PotionBrewingMixin",

@@ -1,5 +1,6 @@
 package com.summy.threat.leader;
 
+import com.summy.threat.combat.SkillHostility;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import net.minecraft.resources.ResourceKey;
@@ -15,6 +16,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityLeaveLevelEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingEvent;
@@ -50,7 +52,9 @@ public final class LeaderAuraEffects {
 	private static final Set<ThreatVisualEntity> PENDING_VISUAL_REMOVALS = new HashSet<>();
 	private static final Map<Source, Map<UUID, Long>> MEMBERS = new HashMap<>();
 	private static final Map<Source, ResourceKey<Level>> SOURCE_LEVELS = new HashMap<>();
-	private static final Map<Kind, Set<UUID>> APPLIED = new HashMap<>();
+	private record AppliedKind(ResourceKey<Level> dimension, Kind kind) {
+	}
+	private static final Map<AppliedKind, Set<UUID>> APPLIED = new HashMap<>();
 	private static final Map<UUID, Boolean> BLOODLUST_ACTIVE = new HashMap<>();
 	private static final UUID COMMAND_ATTACK =
 			UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000511");
@@ -138,7 +142,7 @@ public final class LeaderAuraEffects {
 				|| event.getAmount() <= 0.0F) {
 			return;
 		}
-		if (covered(Kind.BASTION, event.getEntity().getUUID(), event.getEntity().level().getGameTime())) {
+		if (covered(Kind.BASTION, event.getEntity(), null, event.getEntity().level().getGameTime())) {
 			event.setAmount(event.getAmount() * 0.90F);
 		}
 	}
@@ -201,6 +205,11 @@ public final class LeaderAuraEffects {
 	@SubscribeEvent
 	public static void onEntityLeave(EntityLeaveLevelEvent event) {
 		if (event.getLevel() instanceof ServerLevel && event.getEntity() instanceof LivingEntity living) {
+			// 过维度或卸载时，移除受援方旧维度上的暂态属性。
+			for (Kind kind : Kind.values()) {
+				Set<UUID> applied = APPLIED.get(new AppliedKind(living.level().dimension(), kind));
+				if (applied != null && applied.remove(living.getUUID())) removeModifiers(living, kind);
+			}
 			// 区块卸载会在遍历实体时发出离开事件，等本刻结束再移除代理。
 			for (Kind kind : Kind.values()) {
 				Source source = new Source(living.getUUID(), kind);
@@ -215,10 +224,51 @@ public final class LeaderAuraEffects {
 
 	@SubscribeEvent
 	public static void onServerTick(TickEvent.ServerTickEvent event) {
-		if (event.phase == TickEvent.Phase.END && !PENDING_VISUAL_REMOVALS.isEmpty()) {
-			PENDING_VISUAL_REMOVALS.forEach(ThreatVisualEntity::discard);
-			PENDING_VISUAL_REMOVALS.clear();
+		if (event.phase != TickEvent.Phase.END) return;
+		PENDING_VISUAL_REMOVALS.forEach(ThreatVisualEntity::discard);
+		PENDING_VISUAL_REMOVALS.clear();
+		if (!SkillHostility.enabled() || MEMBERS.isEmpty()) return;
+		for (var entry : MEMBERS.entrySet()) {
+			ResourceKey<Level> dimension = SOURCE_LEVELS.get(entry.getKey());
+			ServerLevel level = dimension == null ? null : event.getServer().getLevel(dimension);
+			if (level == null) continue;
+			LivingEntity leader = livingById(level, entry.getKey().owner());
+			if (leader == null) continue;
+			Kind kind = entry.getKey().kind();
+			entry.getValue().keySet().removeIf(id -> {
+				LivingEntity target = livingById(level, id);
+				if (target == null) return false;
+				if (target == leader) return false;
+				boolean invalid = support(kind) ? !LeaderTargeting.isMonsterAlly(leader, target)
+						: !LeaderTargeting.isTarget(leader, target);
+				if (invalid && !covered(kind, target, entry.getKey(), level.getGameTime())) {
+					removeModifiers(target, kind);
+				}
+				return invalid;
+			});
 		}
+	}
+
+	@SubscribeEvent(priority = EventPriority.MONITOR)
+	public static void onTargetChange(LivingChangeTargetEvent event) {
+		LivingEntity owner = event.getEntity();
+		LivingEntity target = event.getNewTarget();
+		if (event.isCanceled() || !SkillHostility.enabled() || owner.level().isClientSide()
+				|| !SkillHostility.eligible(owner, target) || owner.isAlliedTo(target)) return;
+		long now = owner.level().getGameTime();
+		// Forge 在写入新目标前通知；只撤销这一个施法来源。
+		for (Kind kind : Kind.values()) {
+			if (!support(kind)) continue;
+			Source source = new Source(owner.getUUID(), kind);
+			Map<UUID, Long> members = MEMBERS.get(source);
+			if (members != null && members.remove(target.getUUID()) != null && !covered(kind, target, source, now)) {
+				removeModifiers(target, kind);
+			}
+		}
+	}
+
+	private static boolean support(Kind kind) {
+		return kind != Kind.INTIMIDATION && kind != Kind.SUPPRESSION;
 	}
 
 	public static void cleanupLeader(LivingEntity leader) {
@@ -277,11 +327,16 @@ public final class LeaderAuraEffects {
 				leader.level() instanceof ServerLevel level ? level : null);
 	}
 
-	private static boolean covered(Kind kind, UUID target, long now) {
+	private static boolean covered(Kind kind, LivingEntity target, Source excluded, long now) {
 		for (Map.Entry<Source, Map<UUID, Long>> entry : MEMBERS.entrySet()) {
-			if (entry.getKey().kind() == kind && entry.getValue().getOrDefault(target, 0L) > now) {
-				return true;
-			}
+			Source source = entry.getKey();
+			if (source.equals(excluded) || source.kind() != kind
+					|| entry.getValue().getOrDefault(target.getUUID(), 0L) <= now) continue;
+			if (!SkillHostility.enabled()) return true;
+			LivingEntity leader = living(target, source.owner());
+			if (leader == null || !leader.isAlive()) continue;
+			if (support(kind) ? leader == target || LeaderTargeting.isMonsterAlly(leader, target)
+					: LeaderTargeting.isTarget(leader, target)) return true;
 		}
 		return false;
 	}
@@ -292,15 +347,18 @@ public final class LeaderAuraEffects {
 		}
 		Set<UUID> active = new HashSet<>();
 		for (Map.Entry<Source, Map<UUID, Long>> entry : MEMBERS.entrySet()) {
-			if (entry.getKey().kind() != kind) {
+			if (entry.getKey().kind() != kind || !level.dimension().equals(SOURCE_LEVELS.get(entry.getKey()))) {
 				continue;
 			}
 			entry.getValue().entrySet().removeIf(target -> target.getValue() <= now);
 			entry.getValue().keySet().forEach(active::add);
 		}
-		MEMBERS.entrySet().removeIf(entry -> entry.getKey().kind() == kind
-				&& entry.getValue().isEmpty());
-		Set<UUID> previously = APPLIED.computeIfAbsent(kind, ignored -> new HashSet<>());
+		MEMBERS.entrySet().removeIf(entry -> {
+			if (entry.getKey().kind() != kind || !entry.getValue().isEmpty()) return false;
+			SOURCE_LEVELS.remove(entry.getKey());
+			return true;
+		});
+		Set<UUID> previously = APPLIED.computeIfAbsent(new AppliedKind(level.dimension(), kind), ignored -> new HashSet<>());
 		for (UUID id : new HashSet<>(previously)) {
 			if (!active.contains(id)) {
 				LivingEntity target = livingById(level, id);
