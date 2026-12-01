@@ -2,6 +2,7 @@ package com.summy.threat.pcf;
 
 import com.google.common.collect.Multimap;
 import com.summy.threat.Config;
+import com.summy.threat.potion.ThreatPotions;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
@@ -84,6 +85,10 @@ public final class PcfManager {
 
 	/** 当前选中 PCF：普通怪加权、卓越者中值、首领/Boss 取最高。 */
 	public static double selectedPcf(ServerLevel level, Vec3 pos, MonsterScaler.Kind kind) {
+		return selectedPcf(level, pos, kind, false);
+	}
+
+	static double selectedPcf(ServerLevel level, Vec3 pos, MonsterScaler.Kind kind, boolean automaticSpawn) {
 		int radius = intCfg(Config.MULTIPLAYER_PLAYER_DETECTION_RADIUS, 128);
 		double r2 = (double) radius * radius;
 		List<ServerPlayer> players = level.getPlayers(player -> player.distanceToSqr(pos) <= r2);
@@ -93,7 +98,7 @@ public final class PcfManager {
 		double min = 20.0D;
 		double max = 0.0D;
 		for (ServerPlayer player : players) {
-			double pcf = value(player);
+			double pcf = automaticSpawn && player.hasEffect(ThreatPotions.UNRANKED.effect()) ? 0.0D : value(player);
 			min = Math.min(min, pcf);
 			max = Math.max(max, pcf);
 		}

@@ -1,6 +1,7 @@
 package com.summy.threat.eximus;
 
 import com.summy.threat.Config;
+import com.summy.threat.potion.ThreatPotions;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.ability.AbilityEffects;
 import com.summy.threat.legendary.SkillVisuals;
@@ -275,7 +276,8 @@ public final class EximusShield {
 		if (current <= 0.0D || amount <= 0.0F) {
 			return;
 		}
-		double absorbed = Math.min(current, amount);
+		// 破卫只增加这层护盾承受的伤害，不改下游的生命伤害基数。
+		double absorbed = Math.min(current, amount * ThreatPotions.shieldDamageMultiplier(victim));
 		double left = current - absorbed;
 		double healthDamage = Math.max(0.0D, amount - Math.min(current, amount));
 		victim.getPersistentData().putDouble(TAG_SHIELD, left);
@@ -299,7 +301,8 @@ public final class EximusShield {
 
 	@SubscribeEvent
 	public static void onEffectApplicable(MobEffectEvent.Applicable event) {
-		if (isActive(event.getEntity()) && !event.getEffectInstance().getEffect().isBeneficial()) {
+		var effect = event.getEffectInstance().getEffect();
+		if (isActive(event.getEntity()) && !effect.isBeneficial() && effect != ThreatPotions.SHIELD_BREAK.effect()) {
 			event.setResult(Event.Result.DENY);
 		}
 	}

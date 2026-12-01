@@ -32,7 +32,7 @@ public final class ThreatPotionModels {
 	@SubscribeEvent
 	public static void register(ModelEvent.RegisterAdditional event) {
 		for (String bottle : BOTTLES) {
-			for (var family : ThreatPotions.FAMILIES) {
+			for (var family : ThreatPotions.FIRST_BATCH) {
 				if (hasModel(bottle, family)) event.register(modelId(bottle, family));
 			}
 		}
@@ -43,7 +43,7 @@ public final class ThreatPotionModels {
 		for (String bottle : BOTTLES) {
 			var normalModel = new ModelResourceLocation(ResourceLocation.withDefaultNamespace(bottle), "inventory");
 			Map<Potion, BakedModel> alternatives = new HashMap<>();
-			for (var family : ThreatPotions.FAMILIES) {
+			for (var family : ThreatPotions.FIRST_BATCH) {
 				if (!hasModel(bottle, family)) continue;
 				BakedModel model = event.getModels().get(modelId(bottle, family));
 				if (model == null) continue;

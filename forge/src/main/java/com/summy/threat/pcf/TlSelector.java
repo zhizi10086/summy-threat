@@ -15,21 +15,26 @@ public final class TlSelector {
 	}
 
 	public static int select(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind) {
-		return QuietDomain.blocksAutomatic(level, entity) ? 0 : selectExisting(level, entity, kind);
+		return select(level, entity, kind, SpawnRegion.recordedSpawnType(entity));
 	}
 
 	public static int selectExisting(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind) {
-		return selectFromRegion(level, entity, kind, SpawnRegion.forEntity(level, entity));
+		return selectFromRegion(level, entity, kind, SpawnRegion.forEntity(level, entity), false);
 	}
 
 	public static int select(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind,
 			MobSpawnType spawnType) {
 		return QuietDomain.blocksAutomatic(level, entity, spawnType) ? 0 : selectFromRegion(level, entity, kind,
-				SpawnRegion.detect(level, entity.position(), spawnType));
+				SpawnRegion.detect(level, entity.position(), spawnType), isAutomaticSpawn(spawnType));
+	}
+
+	private static boolean isAutomaticSpawn(MobSpawnType spawnType) {
+		return spawnType != MobSpawnType.COMMAND && spawnType != MobSpawnType.SPAWN_EGG
+				&& spawnType != MobSpawnType.DISPENSER;
 	}
 
 	private static int selectFromRegion(ServerLevel level, LivingEntity entity, MonsterScaler.Kind kind,
-			SpawnRegion region) {
+			SpawnRegion region, boolean automaticSpawn) {
 		int manual = ScalingState.globalTl();
 		if (manual >= 0) {
 			return manual;
@@ -37,7 +42,7 @@ public final class TlSelector {
 		if (!ScalingState.enabled()) {
 			return 0;
 		}
-		double pcf = PcfManager.selectedPcf(level, entity.position(), kind);
+		double pcf = PcfManager.selectedPcf(level, entity.position(), kind, automaticSpawn);
 		double cdf = CdfManager.current(level, entity.blockPosition());
 		double value = Math.min(pcf, cdf) * region.multiplier()
 				+ (level.random.nextDouble() * 2.0D - 1.0D);

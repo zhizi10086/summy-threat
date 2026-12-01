@@ -10,6 +10,7 @@ import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.Item;
@@ -23,6 +24,7 @@ import net.minecraftforge.common.brewing.BrewingRecipeRegistry;
 import net.minecraftforge.common.crafting.StrictNBTIngredient;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.event.entity.EntityTeleportEvent;
+import net.minecraftforge.event.entity.living.LivingHealEvent;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -31,6 +33,7 @@ import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.RegistryObject;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /** 复用原版药瓶、状态同步、效果替换及投掷衰减。 */
 public final class ThreatPotions {
@@ -38,6 +41,8 @@ public final class ThreatPotions {
 	private static final DeferredRegister<Potion> POTIONS = DeferredRegister.create(Registries.POTION, SummyThreat.MOD_ID);
 	private static final double ARMOR_STEP = 0.20D;
 	private static final int MAGIC_STEP = 15;
+	private static final int VITALITY_STEP = 20;
+	private static final int SHIELD_BREAK_STEP = 15;
 	private static final String MAIL_UP = "11df819b-6d26-4cef-a9d0-94a4c4c432c3";
 	private static final String MAIL_DOWN = "6d7741e8-3ea0-4d15-be60-f09339bd67e4";
 	public static final Family STONESKIN = family("stoneskin", MobEffectCategory.BENEFICIAL, 0xD3A56C,
@@ -52,8 +57,25 @@ public final class ThreatPotions {
 			480, 960, 0, null, 0);
 	public static final Family QUIET_DOMAIN = family("quiet_domain", MobEffectCategory.BENEFICIAL, 0x6EC49C,
 			480, 0, 0, null, 0);
-	public static final List<Family> FAMILIES = List.of(STONESKIN, ARMOR_EROSION, SPELL_BARRIER,
+	public static final List<Family> FIRST_BATCH = List.of(STONESKIN, ARMOR_EROSION, SPELL_BARRIER,
 			SPELL_BREAK, ANCHORING, QUIET_DOMAIN);
+	public static final Family STEADINESS = family("steadiness", MobEffectCategory.BENEFICIAL, 0xC0A16A,
+			180, 480, 90, Attributes.KNOCKBACK_RESISTANCE, "663aeb64-456a-4147-b0e2-3f2b07eedde3", 0.20D,
+			AttributeModifier.Operation.ADDITION);
+	public static final Family IMBALANCE = family("imbalance", MobEffectCategory.HARMFUL, 0xAF7756,
+			90, 240, 45, Attributes.KNOCKBACK_RESISTANCE, "08b9a39b-3ae0-4543-9d78-3bd1f8d6bb0c", -0.20D,
+			AttributeModifier.Operation.ADDITION);
+	public static final Family VITALITY = family("vitality", MobEffectCategory.BENEFICIAL, 0xE88D9D,
+			180, 480, 90, null, 0);
+	public static final Family WITHERED_VITALITY = family("withered_vitality", MobEffectCategory.HARMFUL, 0x85699D,
+			90, 240, 45, null, 0);
+	public static final Family SHIELD_BREAK = family("shield_break", MobEffectCategory.HARMFUL, 0xEC823B,
+			60, 180, 30, null, 0);
+	public static final Family UNRANKED = family("unranked", MobEffectCategory.BENEFICIAL, 0x95C9BD,
+			180, 0, 0, null, 0);
+	private static final List<Family> FAMILIES = Stream.concat(FIRST_BATCH.stream(),
+			Stream.of(STEADINESS, IMBALANCE, VITALITY, WITHERED_VITALITY, SHIELD_BREAK, UNRANKED))
+			.toList();
 
 	private ThreatPotions() {}
 
@@ -71,7 +93,7 @@ public final class ThreatPotions {
 			brew(Potions.AWKWARD, ModItems.EXIMUS_ESSENCE.get(), QUIET_DOMAIN.normal());
 			invert(STONESKIN, ARMOR_EROSION);
 			invert(SPELL_BARRIER, SPELL_BREAK);
-			for (Family family : FAMILIES) {
+			for (Family family : FIRST_BATCH) {
 				if (family.extended() != null) brew(family.normal(), Items.REDSTONE, family.extended());
 				if (family.strong() != null) brew(family.normal(), Items.GLOWSTONE_DUST, family.strong());
 			}
@@ -102,9 +124,19 @@ public final class ThreatPotions {
 		return QUIET_DOMAIN.normal() == PotionUtils.getPotion(stack);
 	}
 
-	public static void hideQuietDomainThrowableVariants(BuildCreativeModeTabContentsEvent event) {
+	public static boolean isDrinkOnly(ItemStack stack) {
+		Potion potion = PotionUtils.getPotion(stack.getTag());
+		return potion == QUIET_DOMAIN.normal() || isUnranked(potion);
+	}
+
+	public static boolean isUnranked(Potion potion) {
+		return UNRANKED.normalEntry().isPresent() && potion == UNRANKED.normal();
+	}
+
+	public static void hideDrinkOnlyThrowableVariants(BuildCreativeModeTabContentsEvent event) {
 		for (Item item : List.of(Items.SPLASH_POTION, Items.LINGERING_POTION, Items.TIPPED_ARROW)) {
 			event.getEntries().remove(PotionUtils.setPotion(new ItemStack(item), QUIET_DOMAIN.normal()));
+			event.getEntries().remove(PotionUtils.setPotion(new ItemStack(item), UNRANKED.normal()));
 		}
 	}
 
@@ -124,7 +156,11 @@ public final class ThreatPotions {
 			if (family == SPELL_BARRIER || family == SPELL_BREAK) {
 				event.getToolTip().add(Component.translatable(key, MAGIC_STEP * (potion == family.strong() ? 2 : 1))
 						.withStyle(ChatFormatting.GRAY));
-			} else if (family == ANCHORING || family == QUIET_DOMAIN) {
+			} else if (family == VITALITY || family == WITHERED_VITALITY || family == SHIELD_BREAK) {
+				int step = family == SHIELD_BREAK ? SHIELD_BREAK_STEP : VITALITY_STEP;
+				event.getToolTip().add(Component.translatable(key, step * (potion == family.strong() ? 2 : 1))
+						.withStyle(ChatFormatting.GRAY));
+			} else if (family == ANCHORING || family == QUIET_DOMAIN || family == UNRANKED) {
 				event.getToolTip().add(Component.translatable(key).withStyle(ChatFormatting.GRAY));
 			}
 			return;
@@ -144,6 +180,19 @@ public final class ThreatPotions {
 		return MAGIC_STEP * (effectLevel(target, SPELL_BARRIER) - effectLevel(target, SPELL_BREAK));
 	}
 
+	public static double shieldDamageMultiplier(LivingEntity target) {
+		return 1.0D + SHIELD_BREAK_STEP * effectLevel(target, SHIELD_BREAK) / 100.0D;
+	}
+
+	@SubscribeEvent
+	public static void onLivingHeal(LivingHealEvent event) {
+		LivingEntity target = event.getEntity();
+		if (target.level().isClientSide()) return;
+		// 同组先按百分比相抵，再乘当前事件量，和其它减疗各自结算。
+		int netLevel = effectLevel(target, VITALITY) - effectLevel(target, WITHERED_VITALITY);
+		if (netLevel != 0) event.setAmount((float) (event.getAmount() * (1.0D + VITALITY_STEP * netLevel / 100.0D)));
+	}
+
 	private static int effectLevel(LivingEntity entity, Family family) {
 		MobEffectInstance effect = entity.getEffect(family.effect());
 		return effect == null ? 0 : Math.min(2, 1 + effect.getAmplifier());
@@ -151,11 +200,18 @@ public final class ThreatPotions {
 
 	private static Family family(String id, MobEffectCategory category, int color, int normalSeconds,
 			int extendedSeconds, int strongSeconds, String armorId, double armorStep) {
+		return family(id, category, color, normalSeconds, extendedSeconds, strongSeconds,
+				Attributes.ARMOR, armorId, armorStep, AttributeModifier.Operation.MULTIPLY_BASE);
+	}
+
+	private static Family family(String id, MobEffectCategory category, int color, int normalSeconds,
+			int extendedSeconds, int strongSeconds, Attribute attribute, String modifierId, double step,
+			AttributeModifier.Operation operation) {
 		RegistryObject<MobEffect> effect = EFFECTS.register(id, () -> {
 			MobEffect result = new ThreatEffect(category, color);
-			if (armorId != null) {
+			if (modifierId != null) {
 				// 同一组的正负百分比相加；等级替换与移除由原版处理。
-				result.addAttributeModifier(Attributes.ARMOR, armorId, armorStep, AttributeModifier.Operation.MULTIPLY_BASE);
+				result.addAttributeModifier(attribute, modifierId, step, operation);
 			}
 			return result;
 		});

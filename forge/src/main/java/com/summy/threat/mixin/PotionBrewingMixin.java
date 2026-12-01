@@ -9,24 +9,24 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** 原版瓶型转换默认接受所有药水；只排除静域。 */
+/** 原版瓶型转换默认接受所有药水；排除仅饮用的品种。 */
 @Mixin(PotionBrewing.class)
 public abstract class PotionBrewingMixin {
 	@Inject(method = "hasContainerMix", at = @At("HEAD"), cancellable = true)
-	private static void summyThreat$quietDomainHasNoThrowableForm(ItemStack input, ItemStack ingredient,
+	private static void summyThreat$drinkOnlyHasNoThrowableForm(ItemStack input, ItemStack ingredient,
 			CallbackInfoReturnable<Boolean> cir) {
-		if (summyThreat$isQuietDomainBottling(input, ingredient)) cir.setReturnValue(false);
+		if (summyThreat$isDrinkOnlyBottling(input, ingredient)) cir.setReturnValue(false);
 	}
 
 	@Inject(method = "mix", at = @At("HEAD"), cancellable = true)
-	private static void summyThreat$keepQuietDomainDrinkable(ItemStack ingredient, ItemStack input,
+	private static void summyThreat$keepDrinkOnlyPotionDrinkable(ItemStack ingredient, ItemStack input,
 			CallbackInfoReturnable<ItemStack> cir) {
-		if (summyThreat$isQuietDomainBottling(input, ingredient)) cir.setReturnValue(input);
+		if (summyThreat$isDrinkOnlyBottling(input, ingredient)) cir.setReturnValue(input);
 	}
 
 	@org.spongepowered.asm.mixin.Unique
-	private static boolean summyThreat$isQuietDomainBottling(ItemStack input, ItemStack ingredient) {
+	private static boolean summyThreat$isDrinkOnlyBottling(ItemStack input, ItemStack ingredient) {
 		return (ingredient.is(Items.GUNPOWDER) || ingredient.is(Items.DRAGON_BREATH))
-				&& ThreatPotions.isQuietDomain(input);
+				&& ThreatPotions.isDrinkOnly(input);
 	}
 }

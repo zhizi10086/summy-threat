@@ -201,7 +201,7 @@ public final class MonsterScaler {
 			}
 		} else {
 			int tl = !event.loadedFromDisk() && QuietDomain.blocksAutomatic(level, mob) ? 0
-					: TwilightBossOrigin.knightEncounterTl(level, mob, () -> TlSelector.selectExisting(level, mob, kind));
+					: TwilightBossOrigin.knightEncounterTl(level, mob, () -> selectJoinTl(level, mob, kind, event.loadedFromDisk()));
 			scaleNow(mob, tl, kind);
 		}
 		auditJoin(mob, level);

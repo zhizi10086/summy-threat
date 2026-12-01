@@ -255,7 +255,7 @@ public class SummyThreat {
 
 	/** 把 B15 材料放入原版材料创造页。 */
 	public static void onBuildCreativeTabContents(BuildCreativeModeTabContentsEvent event) {
-		ThreatPotions.hideQuietDomainThrowableVariants(event);
+		ThreatPotions.hideDrinkOnlyThrowableVariants(event);
 		if (event.getTabKey() == CreativeModeTabs.INGREDIENTS) {
 			event.accept(ModItems.EXIMUS_ESSENCE.get());
 			event.accept(ModItems.ABYSSAL_STAR_PRISM.get());
