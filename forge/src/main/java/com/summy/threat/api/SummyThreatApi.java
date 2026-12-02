@@ -63,7 +63,7 @@ public final class SummyThreatApi {
 		if (tl < -2 || tl > 20) {
 			throw new IllegalArgumentException("globalTl 必须在 -2~20");
 		}
-		ThreatConfigApi.set("scaling_debug.global_tl", tl);
+		ThreatConfigApi.set("threat_level.global_tl", tl);
 		ScalingState.setGlobalTl(tl);
 		return tl;
 	}

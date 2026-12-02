@@ -1,0 +1,181 @@
+package com.summy.threat;
+
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.file.CommentedFileConfig;
+import com.electronwill.nightconfig.core.file.FileWatcher;
+import com.electronwill.nightconfig.core.io.ParsingException;
+import com.electronwill.nightconfig.core.io.ParsingMode;
+import com.electronwill.nightconfig.core.utils.CommentedConfigWrapper;
+import com.electronwill.nightconfig.toml.TomlFormat;
+import com.electronwill.nightconfig.toml.TomlWriter;
+import net.minecraftforge.fml.ModContainer;
+import net.minecraftforge.fml.config.ConfigFileTypeHandler;
+import net.minecraftforge.fml.config.IConfigEvent;
+import net.minecraftforge.fml.config.ModConfig;
+import net.minecraftforge.fml.loading.FMLConfig;
+import net.minecraftforge.fml.loading.FMLPaths;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.function.Function;
+
+/** 仅给 ST 的 SERVER 配置接入迁移；仍由 Forge 管理装载、同步和卸载。 */
+final class ServerConfigFile extends ModConfig {
+	private final ConfigFileTypeHandler handler;
+
+	ServerConfigFile(ModContainer container) {
+		super(Type.SERVER, Config.SPEC, container);
+		handler = new ConfigFileTypeHandler() {
+			@Override
+			public Function<ModConfig, CommentedFileConfig> reader(Path directory) {
+				return modConfig -> open(directory.resolve(modConfig.getFileName()), container);
+			}
+		};
+	}
+
+	@Override
+	public ConfigFileTypeHandler getHandler() {
+		return handler;
+	}
+
+	private CommentedFileConfig open(Path path, ModContainer container) {
+		// 监听与 Forge 的卸载使用相同的路径写法。
+		path = path.toAbsolutePath();
+		var file = new OrderedFile(path);
+		try {
+			Files.createDirectories(path.getParent());
+			if (Files.notExists(path)) {
+				Path template = FMLPaths.GAMEDIR.get().resolve(FMLConfig.defaultConfigPath()).resolve(getFileName());
+				if (Files.exists(template)) {
+					Files.copy(template, path);
+				}
+			}
+			file.load();
+			FileWatcher.defaultInstance().setWatch(path, () -> {
+				try {
+					if (getConfigData() == file && file.reload()) {
+						Config.SPEC.afterReload();
+						container.dispatchConfigEvent(IConfigEvent.reloading(this));
+					}
+				} catch (ParsingException | UncheckedIOException e) {
+					SummyThreat.LOGGER.warn("[Summy Threat] 未能重载 {}，继续使用上一次有效配置", file.getNioPath(), e);
+				}
+			});
+			return file;
+		} catch (IOException e) {
+			throw new UncheckedIOException("无法加载 ST 服务端配置：" + path, e);
+		}
+	}
+
+	static final class OrderedFile extends CommentedConfigWrapper<CommentedConfig> implements CommentedFileConfig {
+		private final Path path;
+		private String lastWritten;
+
+		OrderedFile(Path path) {
+			super(newConfig());
+			this.path = path;
+		}
+
+		private static CommentedConfig newConfig() {
+			return TomlFormat.instance().createConfig(LinkedHashMap::new);
+		}
+
+		@Override
+		public synchronized void load() {
+			reload();
+		}
+
+		synchronized boolean reload() {
+			try {
+				boolean exists = Files.exists(path);
+				String source = exists ? Files.readString(path) : "";
+				if (source.equals(lastWritten)) {
+					return false;
+				}
+				var edited = newConfig();
+				TomlFormat.instance().createParser().parse(source, edited, ParsingMode.REPLACE);
+				if (ServerConfigLayout.normalize(edited, Config.SPEC)) {
+					if (exists && !source.isBlank() && lastWritten == null) {
+						// 首次迁移前保留原文件，供管理员核对或回退。
+						Path backup = path.resolveSibling(path.getFileName() + ".before-layout.bak");
+						if (Files.notExists(backup)) {
+							Files.copy(path, backup);
+						}
+					}
+					write(new TomlWriter().writeToString(edited));
+				} else {
+					lastWritten = source;
+				}
+				config.valueMap().clear();
+				config.valueMap().putAll(edited.valueMap());
+				config.commentMap().clear();
+				config.commentMap().putAll(edited.commentMap());
+				return true;
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
+
+		@Override
+		public synchronized <T> T getRaw(List<String> key) {
+			return super.getRaw(key);
+		}
+
+		@Override
+		public synchronized <T> T set(List<String> key, Object value) {
+			T previous = super.set(key, value);
+			save();
+			return previous;
+		}
+
+		@Override
+		public synchronized void save() {
+			String serialized = new TomlWriter().writeToString(config);
+			if (!serialized.equals(lastWritten)) {
+				try {
+					write(serialized);
+				} catch (IOException e) {
+					throw new UncheckedIOException(e);
+				}
+			}
+		}
+
+		private void write(String serialized) throws IOException {
+			// 完整 TOML 写完再替换；监听器和其他读者看不到中途截断的文件。
+			Path temporary = Files.createTempFile(path.getParent(), "summy-threat-config-", ".tmp");
+			try {
+				Files.writeString(temporary, serialized);
+				try {
+					Files.move(temporary, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+				} catch (AtomicMoveNotSupportedException e) {
+					Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+				}
+				lastWritten = serialized;
+			} finally {
+				Files.deleteIfExists(temporary);
+			}
+		}
+
+		@Override
+		public Path getNioPath() {
+			return path;
+		}
+
+		@Override
+		public File getFile() {
+			return path.toFile();
+		}
+
+		@Override
+		public void close() {
+			// 所有读写均为同步操作，不保留文件句柄。
+		}
+	}
+}

@@ -51,7 +51,6 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.event.config.ModConfigEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -81,7 +80,7 @@ public class SummyThreat {
 	 */
 	public SummyThreat(FMLJavaModLoadingContext context) {
 		// SERVER 档配置：文件生成在存档的 serverconfig/summy_threat-server.toml
-		context.registerConfig(ModConfig.Type.SERVER, Config.SPEC);
+		context.getContainer().addConfig(new ServerConfigFile(context.getContainer()));
 
 		IEventBus modBus = context.getModEventBus();
 		// B15 材料注册。

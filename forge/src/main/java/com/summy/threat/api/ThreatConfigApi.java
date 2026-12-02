@@ -1,14 +1,14 @@
 package com.summy.threat.api;
 
 import com.summy.threat.Config;
+import com.summy.threat.ServerConfigLayout;
 import com.summy.threat.api.event.ThreatConfigChangedEvent;
 import com.summy.threat.SummyThreat;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import net.minecraftforge.server.ServerLifecycleHooks;
 import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.common.MinecraftForge;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -27,12 +27,12 @@ public final class ThreatConfigApi {
 	private static final Map<String, String> FIXED_MODES = Map.of(
 			"multiplayer.normal_pcf_mode", "weighted", "multiplayer.boss_anchor", "highest");
 
-	private record Key(String path, String group, ForgeConfigSpec.ConfigValue<?> value,
+	private record Key(String path, ForgeConfigSpec.ConfigValue<?> value,
 			ForgeConfigSpec.ValueSpec spec, String type) {
 	}
 
 	static {
-		scan();
+		scan(Config.SPEC.getSpec());
 	}
 
 	private ThreatConfigApi() {
@@ -43,11 +43,16 @@ public final class ThreatConfigApi {
 	}
 
 	public static List<String> keys(String group) {
-		List<String> keys = GROUPS.get(group);
+		String canonical = ServerConfigLayout.canonicalGroup(group);
+		List<String> keys = GROUPS.get(canonical);
+		if ("directional_skill_hostility".equals(group)) {
+			return List.of(group);
+		}
 		if (keys == null) {
 			throw new IllegalArgumentException("未知配置分组：" + group);
 		}
-		return List.copyOf(keys);
+		return canonical.equals(group) ? List.copyOf(keys)
+				: keys.stream().map(path -> group + path.substring(canonical.length())).toList();
 	}
 
 	public static String type(String path) {
@@ -90,25 +95,34 @@ public final class ThreatConfigApi {
 		if (EVENT_WRITE.get()) {
 			throw new IllegalStateException("禁止在 SummyThreatEvents.config.changed 内递归写配置");
 		}
+		Map<String, Key> requested = new LinkedHashMap<>();
 		Map<String, Parsed> parsed = new LinkedHashMap<>();
 		for (Map.Entry<String, ?> entry : values.entrySet()) {
-			Key key = require(entry.getKey());
+			String path = entry.getKey();
+			Key key = require(path);
 			if (FIXED_MODES.containsKey(key.path())) {
 				throw new IllegalArgumentException("配置为只读兼容项：" + key.path());
 			}
-			parsed.put(key.path(), new Parsed(key, parse(key, entry.getValue())));
+			Parsed change = new Parsed(key, parse(key, entry.getValue()));
+			requested.put(path, key);
+			// 同一批同时传入新旧路径时，沿用 TOML 的新键优先规则。
+			if (key.path().equals(path.trim())) {
+				parsed.put(key.path(), change);
+			} else {
+				parsed.putIfAbsent(key.path(), change);
+			}
 		}
 		if (parsed.isEmpty()) {
 			return Map.of();
 		}
 		Map<String, Object> oldValues = new LinkedHashMap<>();
-		Map<String, Object> newValues = new LinkedHashMap<>();
 		for (Parsed change : parsed.values()) {
 			oldValues.put(change.key().path(), jsValue(change.key().value().get()));
-			newValues.put(change.key().path(), jsValue(change.value()));
 		}
 		writeAll(parsed.values(), oldValues, "api");
-		return newValues;
+		Map<String, Object> result = new LinkedHashMap<>();
+		requested.forEach((path, key) -> result.put(path, jsValue(parsed.get(key.path()).value())));
+		return result;
 	}
 
 	public static Object reset(String path) {
@@ -205,7 +219,7 @@ public final class ThreatConfigApi {
 	}
 
 	private static Key require(String path) {
-		Key key = KEYS.get(path == null ? "" : path.trim());
+		Key key = KEYS.get(ServerConfigLayout.canonicalPath(path == null ? "" : path.trim()));
 		if (key == null) {
 			throw new IllegalArgumentException("未知配置键：" + path);
 		}
@@ -313,36 +327,25 @@ public final class ThreatConfigApi {
 		return value;
 	}
 
-	private static void scan() {
-		try {
-			for (Field field : Config.class.getFields()) {
-				if (!Modifier.isStatic(field.getModifiers())) {
-					continue;
-				}
-				Object value = field.get(null);
-				if (value instanceof ForgeConfigSpec.ConfigValue<?> configValue) {
-					add(configValue);
-				} else if (value instanceof ForgeConfigSpec.ConfigValue<?>[] values) {
-					for (ForgeConfigSpec.ConfigValue<?> configValue : values) {
-						add(configValue);
-					}
-				}
-			}
-		} catch (ReflectiveOperationException exception) {
-			throw new ExceptionInInitializerError(exception);
-		}
+	private static void scan(UnmodifiableConfig spec) {
+		// 直接沿完整规范的顺序扫描，包含由记录和帮助方法注册的技能子表。
+		scan(spec, List.of());
 	}
 
-	private static void add(ForgeConfigSpec.ConfigValue<?> value) {
-		String path = String.join(".", value.getPath());
-		Object spec = Config.SPEC.getSpec().get(value.getPath());
-		if (!(spec instanceof ForgeConfigSpec.ValueSpec valueSpec)) {
-			throw new IllegalStateException("配置缺少 ValueSpec：" + path);
+	private static void scan(UnmodifiableConfig spec, List<String> parent) {
+		for (var entry : spec.valueMap().entrySet()) {
+			var segments = new ArrayList<>(parent);
+			segments.add(entry.getKey());
+			if (entry.getValue() instanceof UnmodifiableConfig child) {
+				scan(child, segments);
+			} else if (entry.getValue() instanceof ForgeConfigSpec.ValueSpec valueSpec) {
+				ForgeConfigSpec.ConfigValue<?> value = Config.SPEC.getValues().get(segments);
+				String path = String.join(".", segments);
+				String group = segments.get(0);
+				KEYS.put(path, new Key(path, value, valueSpec, typeOf(value.getDefault())));
+				GROUPS.computeIfAbsent(group, ignored -> new ArrayList<>()).add(path);
+			}
 		}
-		String group = value.getPath().get(0);
-		Key key = new Key(path, group, value, valueSpec, typeOf(value.getDefault()));
-		KEYS.put(path, key);
-		GROUPS.computeIfAbsent(group, ignored -> new ArrayList<>()).add(path);
 	}
 
 	private static String typeOf(Object value) {

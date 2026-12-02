@@ -188,18 +188,18 @@ Forge 原生 **SERVER 档**（不是自研 JSON），由 Forge 自动同步给�
 | `eximus.damage_multiplier` / `speed_bonus` / `xp_multiplier` | double | `1.25` / `0.05` / `2.0` | 见配置文件 |
 | `eximus.eximus_shield_tl20_ratio` | double | `0.75`（TL20 卓越护盾占最大生命） | 0.0 ~ 10.0 |
 | `eximus.natural_spawn_chance` | double | `0.05`（自然卓越者概率） | 0.0 ~ 1.0 |
-| `regional_boss_health.leader_zombie` / `piglin_brute` / `elder_guardian` | double | `1050` / `420` / `263` | 1.0 ~ 10000.0 |
-| `regional_boss_health.*_attack` | double | `21.93` / `9.40` / `8.0`（含古守硬编码攻击接管） | 0.0 ~ 10000.0 |
-| `regional_boss_health.pcf_base_factor` / `pcf_scale_divisor` | double | `0.3` / `28.0` | 见配置文件 |
-| `boss_health.warden` / `ender_dragon` / `wither` | double | `70` / `175` / `117` | 1.0 ~ 10000.0 |
-| `boss_health.warden_melee_attack` / `ender_dragon_attack` / `wither_attack` | double | `3.29` / `4.0` / `3.0`（龙 / 凋灵的硬编码攻击已接管） | 0.0 ~ 1000.0 |
-| `boss_health.auto_calculate_mod_boss` | boolean | `true`（自动读取 `mod_boss_ids`） | 无 |
-| `boss_health.default_effective_dps` | double | `700.0` | 1.0 ~ 100000.0 |
-| `boss_health.default_target_ttk` | double | `50.0` | 1.0 ~ 10000.0 |
-| `boss_health.default_mod_boss_attack` | double | `3.0`（Mod Boss 的 TL20 攻击锚点） | 0.0 ~ 1000.0 |
+| `regional_boss_scaling.leader_zombie` / `piglin_brute` / `elder_guardian` | double | `1050` / `420` / `263` | 1.0 ~ 10000.0 |
+| `regional_boss_scaling.*_attack` | double | `21.93` / `9.40` / `8.0`（含古守硬编码攻击接管） | 0.0 ~ 10000.0 |
+| `regional_boss_scaling.pcf_base_factor` / `pcf_scale_divisor` | double | `0.3` / `28.0` | 见配置文件 |
+| `boss_scaling.warden` / `ender_dragon` / `wither` | double | `70` / `175` / `117` | 1.0 ~ 10000.0 |
+| `boss_scaling.warden_melee_attack` / `ender_dragon_attack` / `wither_attack` | double | `3.29` / `4.0` / `3.0`（龙 / 凋灵的硬编码攻击已接管） | 0.0 ~ 1000.0 |
+| `boss_scaling.auto_calculate_mod_boss` | boolean | `true`（自动读取 `mod_boss_ids`） | 无 |
+| `boss_scaling.default_effective_dps` | double | `700.0` | 1.0 ~ 100000.0 |
+| `boss_scaling.default_target_ttk` | double | `50.0` | 1.0 ~ 10000.0 |
+| `boss_scaling.default_mod_boss_attack` | double | `3.0`（Mod Boss 的 TL20 攻击锚点） | 0.0 ~ 1000.0 |
 | `environment_tier.mode` | enum | `auto` | auto / none / sr / se / sr_apocrypha / se_sr / full / free |
 | `environment_tier.hp_scale_*` / `atk_scale_*` | double | `0.35` / `0.55` / `0.55`(**攻击 0.35**) / `0.75` / `1.00` / **free 0.50** | 预设 0.0 ~ 1.0；free 0.0 ~ 2.0 |
-| `scaling_debug.global_tl` | int | `-1`（自动 PCF/CDF） | -2 ~ 20 |
+| `threat_level.global_tl` | int | `-1`（自动 PCF/CDF） | -2 ~ 20 |
 | `player_challenge_factor.*` | double/list | 四因子权重、装备/Boss/探索/资源分、`mod_boss_ids`、`mod_material_ids` | 见配置文件 |
 | `chunk_difficulty_factor.*` | double | 上升/衰减/击杀/死亡参数 | 见配置文件 |
 | `multiplayer.*` | double/string/int | PCF 选取与 128 格检测 | 见配置文件 |

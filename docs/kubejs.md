@@ -174,6 +174,8 @@ SummyThreatConfig.setMany(changes)
 
 - 脚本加载阶段只能读取配置默认值；写配置必须放在 `ServerEvents.loaded` 之后。
 - `setMany` 先验证全部键，成功后才写入并保存。
+- 配置路径使用 `threat_level.global_tl`、`regional_boss_scaling.*`、`boss_scaling.*` 和 `skill_targeting.directional_skill_hostility`。旧路径 `scaling_debug.global_tl`、`regional_boss_health.*`、`boss_health.*` 与根级 `directional_skill_hostility` 仍可读写；旧组名仍可传给 `keys()`。
+- `groups()`、`snapshot()` 和 `configChanged` 事件使用新路径。`setMany` 同时收到同一项的新旧路径时采用新路径的值，返回值按传入的键索引。
 - 配置立即作用于之后的生成和计算，不回溯已有实体。
 - `configChanged` 内再次写配置会被拒绝，防止递归。
 
