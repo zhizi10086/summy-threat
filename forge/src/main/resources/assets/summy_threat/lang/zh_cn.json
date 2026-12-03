@@ -60,7 +60,7 @@
   "tooltip.summy_threat.potion.anchoring": "阻止深渊烧灼与部分敌人的瞬移",
   "effect.summy_threat.quiet_domain": "静域",
   "item.minecraft.potion.effect.summy_threat.quiet_domain": "静域药水",
-  "tooltip.summy_threat.potion.quiet_domain": "在饮用处布下静域：5×5×5 子区块内新生敌人的自动 TL 为 0",
+  "tooltip.summy_threat.potion.quiet_domain": "在饮用处布下 5×5×5 子区块的静域，区域内新生敌人的自动 TL 为 0",
   "item.summy_threat.eximus_essence": "卓越者精华",
   "item.summy_threat.abyssal_star_prism": "星渊棱晶",
   "config.jade.plugin_summy_threat.entity_status": "Summy Threat",

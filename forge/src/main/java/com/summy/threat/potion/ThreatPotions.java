@@ -134,12 +134,9 @@ public final class ThreatPotions {
 		return isDrinkOnly(PotionUtils.getPotion(stack.getTag()));
 	}
 
-	private static boolean isDrinkOnly(Potion potion) {
-		return potion == QUIET_DOMAIN.normal() || isUnranked(potion);
-	}
-
-	public static boolean isUnranked(Potion potion) {
-		return UNRANKED.normalEntry().isPresent() && potion == UNRANKED.normal();
+	public static boolean isDrinkOnly(Potion potion) {
+		return QUIET_DOMAIN.normalEntry().isPresent() && potion == QUIET_DOMAIN.normal()
+				|| UNRANKED.normalEntry().isPresent() && potion == UNRANKED.normal();
 	}
 
 	public static void hideDrinkOnlyThrowableVariants(BuildCreativeModeTabContentsEvent event) {

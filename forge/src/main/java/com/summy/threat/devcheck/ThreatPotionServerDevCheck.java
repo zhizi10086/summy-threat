@@ -61,9 +61,40 @@ final class ThreatPotionServerDevCheck {
 		check(failures, recipeIs(rock, "stoneskin"), "粗制＋铁锭酿成岩肤");
 		brewing(awkward, failures);
 		armorAndMagic(level, player, failures);
+		mixedLevels(level, failures);
 		quietDomain(level, player, failures);
 		anchoring(level, player, failures);
 		secondBatch(level, player, failures);
+	}
+
+	private static void mixedLevels(ServerLevel level, List<String> failures) {
+		var mob = EntityType.ZOMBIE.create(level);
+		mob.getAttribute(Attributes.ARMOR).setBaseValue(20);
+		mob.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(0.5D);
+		for (int sign : new int[]{-1, 1}) {
+			String positive = sign > 0 ? "strong_" : "";
+			String negative = sign < 0 ? "strong_" : "";
+			String label = sign > 0 ? "II＋I" : "I＋II";
+			applyPotion(mob, positive + "stoneskin");
+			applyPotion(mob, negative + "armor_erosion");
+			applyPotion(mob, positive + "spell_barrier");
+			applyPotion(mob, negative + "spell_break");
+			applyPotion(mob, positive + "steadiness");
+			applyPotion(mob, negative + "imbalance");
+			applyPotion(mob, positive + "vitality");
+			applyPotion(mob, negative + "withered_vitality");
+			double armor = mob.getAttributeValue(Attributes.ARMOR);
+			int magic = ThreatPotions.magicResistanceDelta(mob);
+			double knockback = mob.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE);
+			double healed = heal(mob, 10);
+			check(failures, near(armor, 20 + 4 * sign), "岩肤／蚀甲 " + label);
+			check(failures, magic == 15 * sign, "法障／破法 " + label);
+			check(failures, near(knockback, 0.5D + 0.2D * sign), "定势／失衡 " + label);
+			check(failures, near(healed, 10 + 2 * sign), "润生／枯生 " + label);
+			com.summy.threat.SummyThreat.LOGGER.info(
+					"[POTION-MIXED] {} 护甲={} 法抗修正={} 击退抗性={} 实际治疗={}", label, armor, magic, knockback, healed);
+			mob.removeAllEffects();
+		}
 	}
 
 	private static void secondBatch(ServerLevel level, ServerPlayer player, List<String> failures) {
@@ -352,6 +383,10 @@ final class ThreatPotionServerDevCheck {
 						"静域即使被指令造为喷溅瓶也无法酿滞留瓶");
 				check(failures, PotionUtils.getPotion(brew(awkward, ModItems.EXIMUS_ESSENCE.get())) == family.normal(),
 						"粗制＋卓越者精华得到静域");
+				for (Item type : List.of(Items.SPLASH_POTION, Items.LINGERING_POTION, Items.TIPPED_ARROW)) {
+					check(failures, PotionUtils.getMobEffects(bottle(type, family.normal())).isEmpty(),
+							"异常瓶型不携带静域效果：" + type);
+				}
 				continue;
 			}
 			check(failures, splash.is(Items.SPLASH_POTION) && PotionUtils.getPotion(splash) == family.normal(),
@@ -452,8 +487,8 @@ final class ThreatPotionServerDevCheck {
 			level.addFreshEntity(existing);
 			ItemStack drink = bottle(Items.POTION, ThreatPotions.QUIET_DOMAIN.normal());
 			ItemStack empty = drink.getItem().finishUsingItem(drink, level, player);
-			check(failures, empty.is(Items.GLASS_BOTTLE) && player.hasEffect(ThreatPotions.QUIET_DOMAIN.effect())
-					&& QuietDomain.activeAt(level, joinPos), "饮用静域返瓶、图标和区域即时生效");
+			check(failures, empty.is(Items.GLASS_BOTTLE) && !player.hasEffect(ThreatPotions.QUIET_DOMAIN.effect())
+					&& QuietDomain.activeAt(level, joinPos), "饮用静域返瓶并即时布场，玩家没有静域状态");
 			check(failures, QuietDomain.activeAt(level, new BlockPos(-48, 48, -48))
 					&& QuietDomain.activeAt(level, new BlockPos(31, 127, 31))
 					&& !QuietDomain.activeAt(level, new BlockPos(32, 80, 0))

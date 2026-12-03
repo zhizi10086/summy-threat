@@ -60,7 +60,7 @@
   "tooltip.summy_threat.potion.anchoring": "Stops Abyssal Burn and certain enemy teleports",
   "effect.summy_threat.quiet_domain": "Quiet Domain",
   "item.minecraft.potion.effect.summy_threat.quiet_domain": "Potion of Quiet Domain",
-  "tooltip.summy_threat.potion.quiet_domain": "Creates a fixed 5×5×5 section field: new enemies spawn at automatic TL 0",
+  "tooltip.summy_threat.potion.quiet_domain": "Creates a fixed 5×5×5 section field where new enemies spawn at automatic TL 0",
   "item.summy_threat.eximus_essence": "Eximus Essence",
   "item.summy_threat.abyssal_star_prism": "Abyssal Star Prism",
   "config.jade.plugin_summy_threat.entity_status": "Summy Threat",
