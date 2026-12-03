@@ -45,6 +45,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation SECTOR = texture("sector");
 	private static final ResourceLocation WING_GALE_STREAK = texture("wing_gale_streak");
 	private static final ResourceLocation WARD_PLATE = texture("ward_plate");
+	private static final ResourceLocation FROST_PLATE = texture("frost_shield");
 	private static final ResourceLocation RUNE = texture("rune");
 	private static final ResourceLocation RING = texture("ring");
 	private static final ResourceLocation SHELL = texture("shell");
@@ -1315,8 +1316,69 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 	}
 
+	private static void drawFrostShield(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
+			float partialTick, float fade) {
+		FrostShieldVisualState state = entity.frostShield();
+		if (state == null) {
+			return;
+		}
+		Vec3 origin = entity.getPosition(partialTick);
+		float time = entity.moteTime(partialTick);
+		if (state.count() > 0) {
+			var orbit = entity.frostShieldOrbit(partialTick);
+			var plates = buffers.getBuffer(RenderType.entityTranslucentEmissive(FROST_PLATE));
+			float alpha = fade * (0.88F + 0.12F * state.flash(time));
+			for (int slot = 0; slot < state.count(); slot++) {
+				pose.pushPose();
+				frostShieldPlane(pose, origin, orbit, slot, time, 0.0F);
+				drawLocalToken(plates, pose.last(), 0.0F, 0.0F, orbit.halfPlate(), WHITE, alpha);
+				pose.popPose();
+			}
+		}
+		for (int slot = 0; slot < 3; slot++) {
+			var shard = state.shatter(slot);
+			if (shard == null) {
+				continue;
+			}
+			float travel = (entity.tickCount + partialTick - shard.tick()) / FrostShieldVisualState.SHATTER_TICKS;
+			if (travel >= 1.0F) {
+				continue;
+			}
+			var orbit = shard.orbit();
+			float size = orbit.halfPlate();
+			var shards = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHARD));
+			pose.pushPose();
+			frostShieldPlane(pose, origin, orbit, slot, shard.tick(), travel * (0.16F + size * 0.37F));
+			for (int bit = 0; bit < 4; bit++) {
+				int side = bit % 2 == 0 ? -1 : 1;
+				int lift = bit < 2 ? 1 : -1;
+				pose.pushPose();
+				pose.translate(side * size * (0.27F + travel * 0.43F),
+						lift * size * (0.28F + travel * 0.28F) - travel * travel * 0.13F, 0.0F);
+				pose.mulPose(Axis.ZP.rotationDegrees(side * (15.0F + bit * 18.0F + travel * 55.0F)));
+				drawLocalToken(shards, pose.last(), 0.0F, 0.0F, size * (0.32F - travel * 0.09F),
+						bit == 0 ? 0xF2FBFF : 0xB8E0FF, fade * (1.0F - travel) * 0.95F);
+				pose.popPose();
+			}
+			pose.popPose();
+		}
+	}
+
+	private static void frostShieldPlane(PoseStack pose, Vec3 origin, FrostShieldVisualState.Orbit orbit,
+			int slot, float time, float outward) {
+		Vec3 local = orbit.center().subtract(origin);
+		pose.translate(local.x, local.y, local.z);
+		// 沿用防护环的绕轴再外移绘法，只绕竖轴，盾面始终竖直向外。
+		pose.mulPose(Axis.YP.rotationDegrees(FrostShieldVisualState.angle(slot, time)));
+		pose.translate(0.0F, 0.0F, orbit.radius() + outward);
+	}
+
 	private void drawEximusSkill(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
 			float partialTick, int color, float fade) {
+		if (entity.isFrostShield()) {
+			drawFrostShield(entity, pose, buffers, partialTick, fade);
+			return;
+		}
 		if (DragonSurfaceRules.layer(entity.category(), entity.role(), entity.visualId()) != null
 				&& DragonScaleSurface.hasModelLayer(entity)) {
 			return;
@@ -1330,11 +1392,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		var offset = entity.interpolatedOffset(partialTick);
 		if (entity.role() == ThreatVisualEntity.AURA) {
 			float strength = impact ? 1.0F : 0.30F + 0.55F * Mth.clamp(entity.intensity(), 0.0F, 1.0F);
-			float layer = "frost".equals(entity.visualId()) ? 0.86F : 1.0F;
 			pose.pushPose();
-			float height = offset.y() > 0.0F ? offset.y() * 1.12F * layer : 2.0F * radius * layer;
-			pose.scale(1.0F, height / Math.max(0.01F, 2.0F * radius * layer), 1.0F);
-			drawAura(pose, buffers, radius * layer, color, fade * strength);
+			float height = offset.y() > 0.0F ? offset.y() * 1.12F : 2.0F * radius;
+			pose.scale(1.0F, height / Math.max(0.01F, 2.0F * radius), 1.0F);
+			drawAura(pose, buffers, radius, color, fade * strength);
 			pose.popPose();
 			if (impact) {
 				drawAuraRim(pose, buffers, radius * 2.0F, 0.065F, time, 0, color, fade);

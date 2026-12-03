@@ -606,9 +606,16 @@ public final class EximusArchetypeEffects {
 		double amount = data.getDouble(TAG_FROST_SHIELD);
 		if (amount > 0.0D) {
 			double max = Math.max(amount, data.getDouble(TAG_FROST_SHIELD_MAX));
-			showShield(target, EximusArchetype.FROST.id(), EximusArchetype.FROST.color(), "shield",
-					ThreatVisualEntity.ACTIVE, (float) (amount / max), 2);
+			showFrostShield(target, ThreatVisualEntity.ACTIVE, (float) (amount / max), 2);
 		}
+	}
+
+	private static void showFrostShield(LivingEntity target, byte phase, float amount, int lifetime) {
+		// 既有代理额外同步受益者 ID，客户端可以跟随其插值位置和躯干。
+		SkillVisuals.show(target, ThreatVisualEntity.EXIMUS, EximusArchetype.FROST.id(),
+				EximusArchetype.FROST.color(), "shield", ThreatVisualEntity.AURA, phase, target.position(),
+				Math.max(0.45F, target.getBbWidth() * 0.7F), 0.0F, amount, 0,
+				new Vec3(0.0D, target.getBbHeight(), 0.0D), lifetime, target.getId());
 	}
 
 	private static FrostShield frostShieldOf(LivingEntity target) {
@@ -631,12 +638,11 @@ public final class EximusArchetypeEffects {
 		FROST_SHIELDS.remove(target.getUUID());
 		target.getPersistentData().remove(TAG_FROST_SHIELD);
 		target.getPersistentData().remove(TAG_FROST_SHIELD_MAX);
-		showShield(target, EximusArchetype.FROST.id(), EximusArchetype.FROST.color(), "shield",
-				ThreatVisualEntity.IMPACT, 1.0F, 6);
+		showFrostShield(target, ThreatVisualEntity.IMPACT, 0.0F, 12);
 		if (target.level() instanceof ServerLevel level) {
 			level.sendParticles(ParticleTypes.SNOWFLAKE, target.getX(),
 					target.getY() + target.getBbHeight() * 0.5D, target.getZ(),
-					16, 1.0D, 0.6D, 1.0D, 0.02D);
+					6, 1.0D, 0.6D, 1.0D, 0.02D);
 		}
 	}
 

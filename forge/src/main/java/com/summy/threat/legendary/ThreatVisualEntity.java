@@ -10,6 +10,7 @@ import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -250,6 +251,29 @@ public final class ThreatVisualEntity extends Entity {
 	}
 
 	private StormSprintTrail stormTrail;
+	private FrostShieldVisualState frostShield;
+
+	boolean isFrostShield() {
+		return category() == EXIMUS && role() == AURA && "frost".equals(visualId());
+	}
+
+	FrostShieldVisualState frostShield() { return frostShield; }
+
+	FrostShieldVisualState.Orbit frostShieldOrbit(float partialTick) {
+		Entity target = level().getEntity(skillTargetId());
+		if (target instanceof EnderDragon dragon) {
+			DragonBodyShell body = DragonBodyShell.of(dragon, 0, partialTick);
+			if (body != null) {
+				return new FrostShieldVisualState.Orbit(body.center(), body.radius() + 0.18F,
+						Mth.clamp(body.halfHeight() * 0.55F, 0.32F, 0.95F));
+			}
+		}
+		Vec3 origin = target == null ? getPosition(partialTick) : target.getPosition(partialTick);
+		float height = target == null ? interpolatedOffset(partialTick).y() : target.getBbHeight();
+		float radius = target == null ? radius() : Math.max(0.45F, target.getBbWidth() * 0.7F);
+		return new FrostShieldVisualState.Orbit(origin.add(0.0D, height * 0.58D, 0.0D), radius + 0.18F,
+				Mth.clamp(height * 0.26F, 0.20F, 0.95F));
+	}
 
 	StormSprintTrail stormTrail() {
 		return stormTrail;
@@ -292,6 +316,11 @@ public final class ThreatVisualEntity extends Entity {
 			previousOffset = offset();
 			if (category() == EXIMUS && role() == PRIMARY && "storm".equals(visualId())) {
 				tickStormTrail();
+			} else if (isFrostShield() && phase() != FADING) {
+				if (frostShield == null) {
+					frostShield = new FrostShieldVisualState();
+				}
+				frostShield.sample(intensity(), frostShieldOrbit(1.0F), tickCount);
 			}
 		} else if (skillOwner != null && (!skillOwner.isAlive() || skillOwner.level() != level()
 				|| !com.summy.threat.scaling.ScalingState.enabled())) {
@@ -390,6 +419,10 @@ public final class ThreatVisualEntity extends Entity {
 		if (category() == EXIMUS && role() == PRIMARY && "flame".equals(visualId())) {
 			// 球壳与地圈同心，上下半球都必须参与裁剪。
 			return new AABB(position(), position()).inflate(radius() + 0.25D);
+		}
+		if (isFrostShield()) {
+			AABB bounds = frostShieldOrbit(1.0F).bounds();
+			return frostShield == null ? bounds : frostShield.includeShards(bounds);
 		}
 		if (role() == PRIMARY && LegendaryActionId.COLLAPSING_HORIZON.id().equals(visualId())) {
 			// 同步半径是安全圈，裁剪仍须覆盖固定外圈。
