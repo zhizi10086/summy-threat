@@ -33,7 +33,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class QuietDomain extends SavedData {
 	private static final String DATA_NAME = "summy_threat_quiet_domains";
 	private static final int SECTION_RADIUS = 2;
-	private static final DustParticleOptions DUST = new DustParticleOptions(new Vector3f(0.43F, 0.77F, 0.61F), 0.85F);
+	private static final int DUST_SAMPLES_PER_PLAYER = 8;
+	private static final DustParticleOptions DUST = new DustParticleOptions(new Vector3f(0.70F, 1.0F, 0.92F), 1.05F);
 	private static final Map<ServerLevel, QuietDomain> LEVELS = new ConcurrentHashMap<>();
 	private final Map<UUID, Field> fields = new HashMap<>();
 	private long nextExpiry = Long.MAX_VALUE;
@@ -69,11 +70,11 @@ public final class QuietDomain extends SavedData {
 		domain.prune(now);
 		if (domain.fields.isEmpty()) return;
 
-		// 每半秒为每名在场玩家最多取四个点，重叠场地也共用这份预算。
+		// 每半秒按在场玩家分配采样预算，重叠场地不额外增加数量。
 		var random = level.getRandom();
 		for (ServerPlayer player : level.players()) {
 			if (!domain.activeAt(player.blockPosition(), now, false)) continue;
-			for (int i = 0; i < 4; i++) {
+			for (int i = 0; i < DUST_SAMPLES_PER_PLAYER; i++) {
 				double x = player.getX() + (random.nextDouble() - 0.5D) * 12;
 				double y = player.getY() + random.nextDouble() * 2;
 				double z = player.getZ() + (random.nextDouble() - 0.5D) * 12;
