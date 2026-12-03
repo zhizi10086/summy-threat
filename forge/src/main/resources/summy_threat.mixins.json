@@ -28,6 +28,7 @@
     "ExperienceOrbMixin"
   ],
   "client": [
+    "EquipmentAttributeTooltipMixin",
     "EnderDragonRendererMixin",
     "GameRendererMixin",
     "LevelRendererMixin"

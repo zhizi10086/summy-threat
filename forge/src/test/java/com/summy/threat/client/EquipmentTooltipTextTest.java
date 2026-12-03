@@ -1,7 +1,10 @@
 package com.summy.threat.client;
 
 import com.summy.threat.equipment.EquipmentCategory;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -10,23 +13,37 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class EquipmentTooltipTextTest {
 	@Test
-	void fixedAttributeKeysCoverAllEquipmentCategories() {
-		assertEquals("summy_threat.tooltip.fixed.armor",
-				EquipmentTooltipHandler.fixedAttributeKey(EquipmentCategory.ARMOR));
-		assertEquals("summy_threat.tooltip.fixed.melee",
-				EquipmentTooltipHandler.fixedAttributeKey(EquipmentCategory.MELEE));
-		assertEquals("summy_threat.tooltip.fixed.ranged",
-				EquipmentTooltipHandler.fixedAttributeKey(EquipmentCategory.RANGED));
+	void armorSummaryAddsThirdPartyModifiersAndKeepsMultipliersSeparate() {
+		var base = new AttributeModifier("base", 5, AttributeModifier.Operation.ADDITION);
+		var upgrade = new AttributeModifier("upgrade", 2, AttributeModifier.Operation.ADDITION);
+		var other = new AttributeModifier("other", 3, AttributeModifier.Operation.ADDITION);
+		var multiplier = new AttributeModifier("multiplier", 0.2, AttributeModifier.Operation.MULTIPLY_TOTAL);
+		var source = List.of(base, upgrade, other, multiplier);
+		var summary = EquipmentAttributeTooltip.combineAdditions(source);
+		assertEquals(2, summary.size());
+		assertEquals(10, summary.get(0).getAmount());
+		assertEquals(AttributeModifier.Operation.ADDITION, summary.get(0).getOperation());
+		assertEquals(multiplier, summary.get(1));
+		assertEquals(5, source.get(0).getAmount());
 	}
 
 	@Test
-	void fixedAttributeArgumentsMatchImplementedEffects() {
-		assertEquals(List.of("2", "1.5", "0.05"),
-				EquipmentTooltipHandler.fixedAttributeArguments(EquipmentCategory.ARMOR));
-		assertEquals(List.of("10", "10"),
-				EquipmentTooltipHandler.fixedAttributeArguments(EquipmentCategory.MELEE));
-		assertEquals(List.of("10", "10"),
-				EquipmentTooltipHandler.fixedAttributeArguments(EquipmentCategory.RANGED));
+	void weaponBonusesAddOnlyTheLinesMissingFromVanilla() {
+		assertEquals(List.of(), EquipmentTooltipHandler.fixedWeaponLines(EquipmentCategory.ARMOR));
+		assertEquals(List.of("melee_damage"), weaponBonusKeys(EquipmentCategory.MELEE));
+		assertEquals(List.of("arrow_damage", "arrow_speed"), weaponBonusKeys(EquipmentCategory.RANGED));
+	}
+
+	private static List<String> weaponBonusKeys(EquipmentCategory category) {
+		return EquipmentTooltipHandler.fixedWeaponLines(category).stream().map(line -> {
+			assertEquals(ChatFormatting.BLUE.getColor(), line.getStyle().getColor().getValue());
+			var modifier = (TranslatableContents) line.getContents();
+			assertEquals("attribute.modifier.plus.1", modifier.getKey());
+			assertEquals("10", modifier.getArgs()[0]);
+			var label = (net.minecraft.network.chat.Component) modifier.getArgs()[1];
+			return ((TranslatableContents) label.getContents()).getKey()
+					.replace("summy_threat.tooltip.attribute.", "");
+		}).toList();
 	}
 
 	@Test

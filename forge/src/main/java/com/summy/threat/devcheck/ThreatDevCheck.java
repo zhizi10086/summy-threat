@@ -343,8 +343,8 @@ public final class ThreatDevCheck {
 		check("武器检查：近战显示槽位 1/2 与固定内容",
 				(weaponText.contains("槽位 1") || weaponText.contains("Slot 1"))
 						&& (weaponText.contains("槽位 2") || weaponText.contains("Slot 2"))
-						&& (weaponText.contains("近战最终伤害")
-								|| weaponText.contains("final melee damage"))
+						&& (weaponText.contains("近战伤害")
+								|| weaponText.contains("Melee Damage"))
 						&& (weaponText.contains("星痕刻印")
 								|| weaponText.contains("Star Brand"))
 						&& !weaponText.contains("同步拆卸")
@@ -356,10 +356,10 @@ public final class ThreatDevCheck {
 				new ItemStack(Items.BOW), 2);
 		String bowText = tooltip(client, bow);
 		check("武器检查：远程显示固定伤害、初速与固定能力",
-				(bowText.contains("投射物最终伤害")
-						|| bowText.contains("final projectile damage"))
+				(bowText.contains("箭矢伤害")
+						|| bowText.contains("Arrow Damage"))
 						&& (bowText.contains("初始箭速")
-								|| bowText.contains("initial arrow velocity"))
+						|| bowText.contains("Initial Arrow Velocity"))
 						&& (bowText.contains("远星标定")
 								|| bowText.contains("Far Star Mark")),
 				bowText);

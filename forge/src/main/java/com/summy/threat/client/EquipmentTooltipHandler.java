@@ -3,7 +3,6 @@ package com.summy.threat.client;
 import com.summy.threat.equipment.EquipmentCategory;
 import com.summy.threat.equipment.EquipmentClientConfig;
 import com.summy.threat.equipment.EquipmentTypeResolver;
-import com.summy.threat.equipment.EximusArmorAttributes;
 import com.summy.threat.equipment.EximusEquipmentData;
 import com.summy.threat.equipment.EximusUpgradeValues;
 import com.summy.threat.equipment.StarPrismAffix;
@@ -12,12 +11,18 @@ import com.summy.threat.equipment.StarPrismData;
 import com.summy.threat.item.ModItems;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.nbt.Tag;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.contents.LiteralContents;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.event.entity.player.ItemTooltipEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.loading.FMLLoader;
 
@@ -31,7 +36,7 @@ public final class EquipmentTooltipHandler {
 	private EquipmentTooltipHandler() {
 	}
 
-	@SubscribeEvent
+	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onItemTooltip(ItemTooltipEvent event) {
 		ItemStack stack = event.getItemStack();
 		if (stack.is(ModItems.ABYSSAL_STAR_PRISM.get())) {
@@ -92,7 +97,8 @@ public final class EquipmentTooltipHandler {
 		}
 		int level = EximusEquipmentData.upgradeLevel(stack);
 		EquipmentCategory category = EquipmentTypeResolver.category(stack);
-		addFixedUpgradeLines(tooltip, stack, category, level);
+		addWeaponAttributeLines(tooltip, stack, category);
+		addFixedAbilityLines(tooltip, stack, category, level);
 		for (int slot = 0; slot < EximusEquipmentData.SLOT_COUNT; slot++) {
 			MutableComponent line = Component.translatable("summy_threat.tooltip.slot." + (slot + 1))
 					.withStyle(ChatFormatting.GRAY);
@@ -263,33 +269,69 @@ public final class EquipmentTooltipHandler {
 		return Component.translatable(key).withStyle(color);
 	}
 
-	static String fixedAttributeKey(EquipmentCategory category) {
-		if (category == null) {
-			return null;
-		}
-		return switch (category) {
-			case ARMOR -> "summy_threat.tooltip.fixed.armor";
-			case MELEE -> "summy_threat.tooltip.fixed.melee";
-			case RANGED -> "summy_threat.tooltip.fixed.ranged";
-		};
-	}
-
-	static List<String> fixedAttributeArguments(EquipmentCategory category) {
+	static List<Component> fixedWeaponLines(EquipmentCategory category) {
 		if (category == null) {
 			return List.of();
 		}
 		return switch (category) {
-			case ARMOR -> List.of(
-					plain(EximusArmorAttributes.ARMOR_BONUS),
-					plain(EximusArmorAttributes.TOUGHNESS_BONUS),
-					plain(EximusArmorAttributes.KNOCKBACK_BONUS));
-			case MELEE -> List.of(
-					percentBonus(EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER),
-					plainPercent(EximusUpgradeValues.MELEE_ATTACK_SPEED_BONUS));
+			case ARMOR -> List.of();
+			// 攻速有真正的装备属性，由原版或属性提示模组显示。
+			case MELEE -> List.of(weaponBonus("melee_damage", EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER));
 			case RANGED -> List.of(
-					percentBonus(EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER),
-					percentBonus(EximusUpgradeValues.RANGED_VELOCITY_MULTIPLIER));
+					weaponBonus("arrow_damage", EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER),
+					weaponBonus("arrow_speed", EximusUpgradeValues.RANGED_VELOCITY_MULTIPLIER));
 		};
+	}
+
+	private static Component weaponBonus(String key, double multiplier) {
+		return Component.translatable("attribute.modifier.plus.1", percentBonus(multiplier),
+				Component.translatable("summy_threat.tooltip.attribute." + key)).withStyle(ChatFormatting.BLUE);
+	}
+
+	private static void addWeaponAttributeLines(List<Component> tooltip, ItemStack stack,
+			EquipmentCategory category) {
+		List<Component> lines = fixedWeaponLines(category);
+		if (lines.isEmpty()) {
+			return;
+		}
+		var tag = stack.getTag();
+		int flags = tag != null && tag.contains("HideFlags", Tag.TAG_ANY_NUMERIC)
+				? tag.getInt("HideFlags") : stack.getItem().getDefaultTooltipHideFlags(stack);
+		if ((flags & ItemStack.TooltipPart.MODIFIERS.getMask()) != 0) {
+			return;
+		}
+		// 置于属性区末尾；用翻译键定位，不依赖语言或渲染后的文字。
+		int index = tooltip.size();
+		for (int i = 1; i < tooltip.size(); i++) {
+			if (!(tooltip.get(i).getContents() instanceof TranslatableContents text)) {
+				continue;
+			}
+			if (category == EquipmentCategory.MELEE && text.getKey().equals("attribute.modifier.plus.2")
+					&& text.getArgs().length == 2
+					&& text.getArgs()[1] instanceof Component label
+					&& label.getContents() instanceof TranslatableContents attribute
+					&& attribute.getKey().equals(Attributes.ATTACK_SPEED.getDescriptionId())) {
+				index = i;
+				break;
+			}
+			if (switch (text.getKey()) {
+						case "item.unbreakable", "item.canBreak", "item.canPlace",
+								"item.durability", "item.nbt_tags" -> true;
+						default -> false;
+					}) {
+				index = i;
+				if (i > 1 && tooltip.get(i - 1).equals(CommonComponents.EMPTY)) {
+					index--;
+				}
+				if (i > 1 && text.getKey().equals("item.nbt_tags")
+						&& tooltip.get(i - 1).getContents() instanceof LiteralContents id
+						&& id.text().equals(EquipmentTypeResolver.itemId(stack))) {
+					index--;
+				}
+				break;
+			}
+		}
+		tooltip.addAll(index, lines);
 	}
 
 	static String fixedAbilityNameKey(EquipmentCategory category,
@@ -312,14 +354,8 @@ public final class EquipmentTooltipHandler {
 		};
 	}
 
-	private static void addFixedUpgradeLines(List<Component> tooltip, ItemStack stack,
+	private static void addFixedAbilityLines(List<Component> tooltip, ItemStack stack,
 			EquipmentCategory category, int level) {
-		String attributeKey = fixedAttributeKey(category);
-		if (level >= 1 && attributeKey != null) {
-			tooltip.add(Component.translatable(attributeKey,
-							fixedAttributeArguments(category).toArray())
-					.withStyle(ChatFormatting.GRAY));
-		}
 		if (level < 2 || category == null) {
 			return;
 		}
@@ -387,10 +423,6 @@ public final class EquipmentTooltipHandler {
 
 	private static String percentBonus(double multiplier) {
 		return plain((multiplier - 1.0D) * 100.0D);
-	}
-
-	private static String plainPercent(double bonus) {
-		return plain(bonus * 100.0D);
 	}
 
 	private static String plain(double value) {
