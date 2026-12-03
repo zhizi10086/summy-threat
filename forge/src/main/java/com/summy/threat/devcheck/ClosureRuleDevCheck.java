@@ -33,8 +33,6 @@ final class ClosureRuleDevCheck {
 		boolean originalAuto = Config.AUTO_CALCULATE_MOD_BOSS.get();
 		double originalGlobalRegen = Config.REGENERATION_PERCENT_PER_SECOND.get();
 		double originalReducedRegen = Config.REDUCED_REGENERATION_PERCENT_PER_SECOND.get();
-		double originalTtk = Config.DEFAULT_TARGET_TTK.get();
-		double originalDps = Config.DEFAULT_EFFECTIVE_DPS.get();
 		double originalModAttack = Config.DEFAULT_MOD_BOSS_ATTACK.get();
 		List<String> originalModBosses = strings(Config.PCF_MOD_BOSS_IDS.get());
 		List<String> originalReducedIds = strings(Config.REDUCED_REGENERATION_ENTITY_IDS.get());
@@ -43,8 +41,6 @@ final class ClosureRuleDevCheck {
 			Config.ENVIRONMENT_TIER_MODE.set(Config.TierMode.FULL);
 			ScalingState.refresh();
 			ScalingState.setGlobalTl(20);
-			Config.DEFAULT_TARGET_TTK.set(50.0D);
-			Config.DEFAULT_EFFECTIVE_DPS.set(700.0D);
 			Config.DEFAULT_MOD_BOSS_ATTACK.set(3.0D);
 
 			checkDefaults(failures);
@@ -54,8 +50,6 @@ final class ClosureRuleDevCheck {
 			Config.AUTO_CALCULATE_MOD_BOSS.set(originalAuto);
 			Config.REGENERATION_PERCENT_PER_SECOND.set(originalGlobalRegen);
 			Config.REDUCED_REGENERATION_PERCENT_PER_SECOND.set(originalReducedRegen);
-			Config.DEFAULT_TARGET_TTK.set(originalTtk);
-			Config.DEFAULT_EFFECTIVE_DPS.set(originalDps);
 			Config.DEFAULT_MOD_BOSS_ATTACK.set(originalModAttack);
 			Config.PCF_MOD_BOSS_IDS.set(originalModBosses);
 			Config.REDUCED_REGENERATION_ENTITY_IDS.set(originalReducedIds);

@@ -31,7 +31,7 @@ class ServerConfigLayoutTest {
 				"rewards", "equipment", "compatibility");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(686, ThreatConfigApi.snapshot().size());
+		assertEquals(681, ThreatConfigApi.snapshot().size());
 		assertEquals(List.of("difficulty.mode", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));
@@ -76,7 +76,7 @@ class ServerConfigLayoutTest {
 			assertEquals(9.0, ThreatConfigApi.get("boss_health.default_mod_boss_attack"));
 			assertEquals(ThreatConfigApi.get("boss_scaling.warden"), ThreatConfigApi.get("boss_health.warden"));
 			assertTrue(ThreatConfigApi.keys("boss_health").contains("boss_health.default_mod_boss_attack"));
-			assertEquals(7, ThreatConfigApi.keys("eximus").size());
+			assertEquals(6, ThreatConfigApi.keys("eximus").size());
 			assertEquals(0.13, ThreatConfigApi.get("generation.advanced_spawns.eximus_chance"));
 			assertEquals(0.7, ThreatConfigApi.get("defense.eximus_shield.eximus_shield_tl20_ratio"));
 			assertEquals(5.0, ThreatConfigApi.get("growth.eximus.attributes.armor_bonus"));
@@ -89,6 +89,75 @@ class ServerConfigLayoutTest {
 			file.load();
 			Config.SPEC.acceptConfig(file);
 			assertEquals(ordered, Files.readString(path));
+		} finally {
+			Config.SPEC.acceptConfig(null);
+		}
+	}
+
+	@Test
+	void removesRetiredSettingsButKeepsActiveNeighboursAndScriptReads() throws Exception {
+		Path path = directory.resolve("retired.toml");
+		Files.writeString(path, """
+				[eximus]
+				xp_multiplier = 3.5
+				[growth.boss]
+				default_effective_dps = 800.0
+				default_target_ttk = 70.0
+				default_mod_boss_attack = 2.5
+				auto_calculate_mod_boss = false
+				[generation.multiplayer]
+				normal_pcf_mode = "custom"
+				boss_anchor = "lowest"
+				weighted_min_weight = 0.65
+				""");
+		try (var file = new ServerConfigFile.OrderedFile(path)) {
+			file.load();
+			Config.SPEC.acceptConfig(file);
+			for (String key : List.of("growth.eximus.attributes.xp_multiplier",
+					"growth.boss.default_effective_dps", "growth.boss.default_target_ttk",
+					"generation.multiplayer.normal_pcf_mode", "generation.multiplayer.boss_anchor")) {
+				assertFalse(file.contains(key), key);
+				assertFalse(ThreatConfigApi.snapshot().containsKey(key), key);
+			}
+			assertEquals(2.5, ThreatConfigApi.get("growth.boss.default_mod_boss_attack"));
+			assertEquals(false, ThreatConfigApi.get("growth.boss.auto_calculate_mod_boss"));
+			assertEquals(0.65, ThreatConfigApi.get("generation.multiplayer.weighted_min_weight"));
+			assertEquals("weighted", ThreatConfigApi.get("multiplayer.normal_pcf_mode"));
+			assertEquals("highest", ThreatConfigApi.get("generation.multiplayer.boss_anchor"));
+			assertEquals("string", ThreatConfigApi.type("multiplayer.boss_anchor"));
+			assertEquals("highest", ThreatConfigApi.defaultValue("multiplayer.boss_anchor"));
+		} finally {
+			Config.SPEC.acceptConfig(null);
+		}
+	}
+
+	@Test
+	void shortensGeneratedCurvePointsInExistingFileWithoutRoundingOverrides() throws Exception {
+		Path path = directory.resolve("precision.toml");
+		Files.writeString(path, """
+				[normal_health_multiplier_per_tl]
+				tl1 = 1.4007242442483374
+				[growth.normal.health]
+				tl2 = 1.87625
+				[growth.normal.attack]
+				tl5 = 1.4600000000000002
+				[generation.chunk_difficulty_factor]
+				decay_rate = 0.0002
+				""");
+		try (var file = new ServerConfigFile.OrderedFile(path)) {
+			file.load();
+			Config.SPEC.acceptConfig(file);
+			assertEquals(1.4, Config.NORMAL_HEALTH_MULTIPLIER_PER_TL[1].get());
+			assertEquals(1.87625, Config.NORMAL_HEALTH_MULTIPLIER_PER_TL[2].get());
+			assertEquals(1.46, Config.NORMAL_ATTACK_MULTIPLIER_PER_TL[5].get());
+			assertEquals(0.0002, Config.CDF_DECAY_RATE.get());
+			var edited = CommentedConfig.copy(file);
+			edited.set("growth.normal.attack.tl5", 1.46125);
+			file.putAll(edited);
+			try (var reopened = new ServerConfigFile.OrderedFile(path)) {
+				reopened.load();
+				assertEquals(1.46125, reopened.<Double>get("growth.normal.attack.tl5"));
+			}
 		} finally {
 			Config.SPEC.acceptConfig(null);
 		}

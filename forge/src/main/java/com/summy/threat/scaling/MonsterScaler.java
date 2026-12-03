@@ -840,8 +840,7 @@ public final class MonsterScaler {
 		var health = entity.getAttribute(Attributes.MAX_HEALTH);
 		double base = health.getBaseValue();
 		if (base <= 0 || nominal <= 0) return nominal;
-		double anchor = modBossUsesLegacyHealth() ? Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get()
-				: standardBossHealthAnchor(base);
+		double anchor = standardBossHealthAnchor(base);
 		if (anchor <= base) return nominal;
 		double progress = base * (nominal - 1.0D) / (anchor - base);
 		return 1.0D + (profile.anchor(anchor, base) / base - 1.0D) * progress;
@@ -865,10 +864,6 @@ public final class MonsterScaler {
 		if (entity.getHealth() > entity.getMaxHealth()) entity.setHealth(entity.getMaxHealth());
 	}
 
-	private static boolean modBossUsesLegacyHealth() {
-		return changed(Config.DEFAULT_TARGET_TTK) || changed(Config.DEFAULT_EFFECTIVE_DPS);
-	}
-
 	private static double standardBossHealthAnchor(double base) {
 		return Math.max(25_000.0D, Math.min(45_000.0D, 21_000.0D + 40.0D * base));
 	}
@@ -876,13 +871,8 @@ public final class MonsterScaler {
 	private static double bossHealthMultiplier(LivingEntity entity, int tl, double rHp, boolean legacyHealth) {
 		double base = baseHealth(entity);
 		ForgeConfigSpec.DoubleValue oldMultiplier = vanillaBossMultiplierSetting(entity);
-		boolean oldOverride = oldMultiplier != null ? changed(oldMultiplier)
-				: modBossUsesLegacyHealth();
-		if (legacyHealth || oldOverride) {
-			double anchor = oldMultiplier != null ? oldMultiplier.get() : base > 0.0D
-					? Math.max(1.0E-6D, Config.DEFAULT_TARGET_TTK.get() * Config.DEFAULT_EFFECTIVE_DPS.get() / base)
-					: 1.0D;
-			return ScalingState.scale(bossTlCurve(tl, anchor, Config.HEALTH_MULTIPLIER_PER_TL), rHp);
+		if (oldMultiplier != null && (legacyHealth || changed(oldMultiplier))) {
+			return ScalingState.scale(bossTlCurve(tl, oldMultiplier.get(), Config.HEALTH_MULTIPLIER_PER_TL), rHp);
 		}
 		// 娜迦的原生难度生命是修饰，不在属性基值里；曲线和乘数都要使用同一有效生命。
 		if (TwilightBossOrigin.isNaga(entity)) base = healthWithoutThreatMultiplier(entity);

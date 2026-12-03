@@ -23,7 +23,7 @@ public final class ThreatConfigApi {
 	private static final Map<String, List<String>> GROUPS = new LinkedHashMap<>();
 	private static final ThreadLocal<Boolean> EVENT_WRITE = ThreadLocal.withInitial(() -> false);
 	private static Map<String, ?> lastPublished = Map.of();
-	private static final java.util.Set<String> WARNED_FIXED = new java.util.HashSet<>();
+	// 旧脚本仍能查询，已不属于可配置的 Forge 规范。
 	private static final Map<String, String> FIXED_MODES = Map.of(
 			"generation.multiplayer.normal_pcf_mode", "weighted",
 			"generation.multiplayer.boss_anchor", "highest");
@@ -66,22 +66,23 @@ public final class ThreatConfigApi {
 	}
 
 	public static String type(String path) {
-		return require(path).type();
+		return FIXED_MODES.containsKey(canonicalPath(path)) ? "string" : require(path).type();
 	}
 
 	public static Object get(String path) {
-		Key key = require(path);
-		return configuredValue(key);
+		String fixed = FIXED_MODES.get(canonicalPath(path));
+		return fixed != null ? fixed : jsValue(readValue(require(path).value()));
 	}
 
 	public static Object defaultValue(String path) {
-		return jsValue(require(path).value().getDefault());
+		String fixed = FIXED_MODES.get(canonicalPath(path));
+		return fixed != null ? fixed : jsValue(require(path).value().getDefault());
 	}
 
 	/** 当前全部配置值快照，供重载事件与调试展示。 */
 	public static Map<String, Object> snapshot() {
 		Map<String, Object> out = new LinkedHashMap<>();
-		KEYS.forEach((path, key) -> out.put(path, configuredValue(key)));
+		KEYS.forEach((path, key) -> out.put(path, jsValue(readValue(key.value()))));
 		return out;
 	}
 
@@ -109,10 +110,11 @@ public final class ThreatConfigApi {
 		Map<String, Map.Entry<String, ?>> winners = new LinkedHashMap<>();
 		for (Map.Entry<String, ?> entry : values.entrySet()) {
 			String path = entry.getKey();
-			Key key = require(path);
-			if (FIXED_MODES.containsKey(key.path())) {
-				throw new IllegalArgumentException("配置为只读兼容项：" + key.path());
+			String canonical = canonicalPath(path);
+			if (FIXED_MODES.containsKey(canonical)) {
+				throw new IllegalArgumentException("配置为只读兼容项：" + canonical);
 			}
+			Key key = require(path);
 			requested.put(path, key);
 			// 新、上一版、最旧路径同时传入时，按与 TOML 一致的顺序选值。
 			winners.merge(key.path(), entry, (first, next) ->
@@ -138,8 +140,7 @@ public final class ThreatConfigApi {
 	}
 
 	public static Object reset(String path) {
-		Key key = require(path);
-		return set(path, key.value().getDefault());
+		return set(path, defaultValue(path));
 	}
 
 	public static void notifyReload(Map<String, ?> currentValues) {
@@ -148,28 +149,11 @@ public final class ThreatConfigApi {
 			server.execute(() -> notifyReload(snapshot()));
 			return;
 		}
-		warnFixedModes();
 		publish("reload", Map.of(), currentValues, currentValues);
 	}
 
 	public static void resetNotifications() {
 		lastPublished = Map.of();
-		WARNED_FIXED.clear();
-	}
-
-	private static Object configuredValue(Key key) {
-		String fixed = FIXED_MODES.get(key.path());
-		return fixed == null ? jsValue(readValue(key.value())) : fixed;
-	}
-
-	private static void warnFixedModes() {
-		FIXED_MODES.forEach((path, expected) -> {
-			Object configured = readValue(require(path).value());
-			if (!expected.equals(configured) && WARNED_FIXED.add(path)) {
-				SummyThreat.LOGGER.warn("[Summy Threat] {} 为只读策略，忽略旧值 {}，采用 {}",
-						path, configured, expected);
-			}
-		});
 	}
 
 	private static void publish(String source, Map<String, ?> oldValues,
@@ -230,8 +214,12 @@ public final class ThreatConfigApi {
 		}
 	}
 
+	private static String canonicalPath(String path) {
+		return ServerConfigLayout.canonicalPath(path == null ? "" : path.trim());
+	}
+
 	private static Key require(String path) {
-		Key key = KEYS.get(ServerConfigLayout.canonicalPath(path == null ? "" : path.trim()));
+		Key key = KEYS.get(canonicalPath(path));
 		if (key == null) {
 			throw new IllegalArgumentException("未知配置键：" + path);
 		}

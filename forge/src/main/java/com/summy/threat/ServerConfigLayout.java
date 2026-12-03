@@ -158,7 +158,21 @@ public final class ServerConfigLayout {
 			migrate(data, spec.getSpec());
 			spec.correct(data);
 		}
-		return sort(data, spec.getSpec()) || incorrect;
+		boolean updatedDefaults = shortenLegacyCurveDefaults(data, spec);
+		return sort(data, spec.getSpec()) || incorrect || updatedDefaults;
+	}
+
+	private static boolean shortenLegacyCurveDefaults(CommentedConfig data, ForgeConfigSpec spec) {
+		boolean changed = false;
+		for (var entry : Config.preciseCurveDefaults().entrySet()) {
+			List<String> path = entry.getKey();
+			if (entry.getValue().equals(data.getRaw(path))) {
+				ForgeConfigSpec.ValueSpec point = spec.getSpec().get(path);
+				data.set(path, point.getDefault());
+				changed = true;
+			}
+		}
+		return changed;
 	}
 
 	private static void migrate(CommentedConfig data, UnmodifiableConfig spec) {

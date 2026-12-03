@@ -6,7 +6,11 @@ import com.summy.threat.scaling.ThreatLevelTables;
 import com.summy.threat.reward.ThreatRewardRules;
 import net.minecraftforge.common.ForgeConfigSpec;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntToDoubleFunction;
 
 /**
@@ -28,6 +32,7 @@ import java.util.function.IntToDoubleFunction;
  * 自动同步给客户端。
  */
 public final class Config {
+	private static final Map<List<String>, Double> PRECISE_CURVE_DEFAULTS = new LinkedHashMap<>();
 	// ================= 属性上限 =================
 	/** 总开关：关闭时把上限写回原版值（运行期可逆） */
 	public static final ForgeConfigSpec.BooleanValue ENABLE_ATTRIBUTE_CAP_OVERRIDE;
@@ -87,8 +92,6 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_DAMAGE_MULTIPLIER;
 	/** 卓越者：移速加成（比例） */
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_SPEED_BONUS;
-	/** 卓越者：经验倍率 */
-	public static final ForgeConfigSpec.DoubleValue EXIMUS_XP_MULTIPLIER;
 	/** 卓越者：卓越护盾在 TL20 时占最大生命的比例（等级曲线 f1 归一化） */
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_SHIELD_TL20_RATIO;
 	/** 卓越者：自然生成概率 */
@@ -127,10 +130,6 @@ public final class Config {
 	public static final ForgeConfigSpec.BooleanValue AUTO_CALCULATE_MOD_BOSS;
 	/** 未单独配置攻击锚点的 Mod Boss 在 TL20 使用的默认攻击倍率 */
 	public static final ForgeConfigSpec.DoubleValue DEFAULT_MOD_BOSS_ATTACK;
-	/** Mod Boss 反推用的默认有效 DPS（后续 Mod Boss 支持落地后启用） */
-	public static final ForgeConfigSpec.DoubleValue DEFAULT_EFFECTIVE_DPS;
-	/** Mod Boss 反推用的默认目标 TTK（秒；后续 Mod Boss 支持落地后启用） */
-	public static final ForgeConfigSpec.DoubleValue DEFAULT_TARGET_TTK;
 	public static final ForgeConfigSpec.BooleanValue CATACLYSM_INTAKE_ENABLED;
 	public static final ForgeConfigSpec.DoubleValue CATACLYSM_HEALTH, CATACLYSM_PEAK;
 	public static final ForgeConfigSpec.ConfigValue<List<? extends String>> CATACLYSM_OVERRIDES;
@@ -214,10 +213,8 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue CDF_LEGACY_CHUNK_INIT_RATIO;
 
 	/** 多人 PCF 选取 */
-	public static final ForgeConfigSpec.ConfigValue<String> MULTIPLAYER_NORMAL_PCF_MODE;
 	public static final ForgeConfigSpec.DoubleValue MULTIPLAYER_WEIGHTED_MIN_WEIGHT;
 	public static final ForgeConfigSpec.DoubleValue MULTIPLAYER_ELITE_HIGH_WEIGHT;
-	public static final ForgeConfigSpec.ConfigValue<String> MULTIPLAYER_BOSS_ANCHOR;
 	public static final ForgeConfigSpec.IntValue MULTIPLAYER_PLAYER_DETECTION_RADIUS;
 
 	/** 区域倍率与首领生成概率 */
@@ -583,18 +580,12 @@ public final class Config {
 		builder.pop();
 
 		builder.comment("按附近玩家的 PCF 确定生成难度。").push("multiplayer");
-		MULTIPLAYER_NORMAL_PCF_MODE = builder
-				.comment("预留键。普通怪目前固定按最低和最高 PCF 加权。")
-				.define("normal_pcf_mode", "weighted");
 		MULTIPLAYER_WEIGHTED_MIN_WEIGHT = builder
 				.comment("普通怪计算时，最低 PCF 的权重（0.7 = 70%）。")
 				.defineInRange("weighted_min_weight", 0.7D, 0.0D, 1.0D);
 		MULTIPLAYER_ELITE_HIGH_WEIGHT = builder
 				.comment("卓越者计算时，最高 PCF 的权重（0.5 = 50%）。")
 				.defineInRange("elite_high_weight", 0.5D, 0.0D, 1.0D);
-		MULTIPLAYER_BOSS_ANCHOR = builder
-				.comment("预留键。区域首领与 Boss 目前固定取最高 PCF。")
-				.define("boss_anchor", "highest");
 		MULTIPLAYER_PLAYER_DETECTION_RADIUS = builder
 				.comment("生成时计入 PCF 的玩家搜索半径（格）。")
 				.defineInRange("player_detection_radius", 128, 1, 512);
@@ -711,9 +702,6 @@ public final class Config {
 		EXIMUS_SPEED_BONUS = builder
 				.comment("卓越者移速加成（0.05 = 5%）。")
 				.defineInRange("speed_bonus", 0.05D, -1.0D, 10.0D);
-		EXIMUS_XP_MULTIPLIER = builder
-				.comment("旧经验倍率，当前不生效。经验调整见 rewards.threat_rewards.experience。")
-				.defineInRange("xp_multiplier", 2.0D, 0.0D, 1000.0D);
 		builder.pop(2);
 
 		builder.comment("区域首领的生命和攻击；改动生命或 PCF 参数会启用对应的自定义生命锚点。").push("regional_leader");
@@ -768,12 +756,6 @@ public final class Config {
 		DEFAULT_MOD_BOSS_ATTACK = builder
 				.comment("未单独配置的模组 Boss 的 TL20 攻击倍率。")
 				.defineInRange("default_mod_boss_attack", 3.0D, 0.0D, 1000.0D);
-		DEFAULT_EFFECTIVE_DPS = builder
-				.comment("模组 Boss 自定义生命公式的参考每秒伤害（点）。")
-				.defineInRange("default_effective_dps", 700.0D, 1.0D, 1_000_000.0D);
-		DEFAULT_TARGET_TTK = builder
-				.comment("模组 Boss 自定义生命公式的目标击杀时间（秒）。")
-				.defineInRange("default_target_ttk", 50.0D, 1.0D, 10_000.0D);
 		builder.pop();
 
 		double[] mTable = {1.0, 1.3, 1.6, 2.3, 2.9, 3.9, 4.9, 6.2, 7.4, 9.1, 10.7, 12.6, 14.8, 17.4, 20.3,
@@ -857,11 +839,11 @@ public final class Config {
 				.defineInRange("hard_cap_percent", 90.0D, 0.0D, 100.0D);
 		builder.pop();
 		NORMAL_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "normal", "普通生物", "普通生物与 TL10 以下区域首领",
-				formulaDefaults(ThreatLevelTables::normalMagicResistance));
+				ThreatLevelTables::normalMagicResistance);
 		EXIMUS_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "eximus", "卓越者", "卓越者",
-				formulaDefaults(ThreatLevelTables::eximusMagicResistance));
+				ThreatLevelTables::eximusMagicResistance);
 		LEADER_BOSS_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "leader_boss", "区域首领与 Boss 共用", "Boss 与 TL10+ 区域首领",
-				formulaDefaults(ThreatLevelTables::leaderBossMagicResistance));
+				ThreatLevelTables::leaderBossMagicResistance);
 		builder.pop();
 
 		builder.comment("重设原版玩家盔甲的基础属性。").push("player_armor");
@@ -1381,28 +1363,31 @@ public final class Config {
 
 	/** 三列法抗表均声明为 21 个独立配置值，禁止一列推导另一列。 */
 	private static ForgeConfigSpec.DoubleValue[] defineMagicResistanceTable(
-			ForgeConfigSpec.Builder builder, String prefix, String heading, String target, double[] defaults) {
-		if (defaults.length != 21) {
-			throw new IllegalArgumentException("法抗 TL 表必须包含 21 项：" + prefix);
-		}
+			ForgeConfigSpec.Builder builder, String prefix, String heading, String target, IntToDoubleFunction formula) {
 		ForgeConfigSpec.DoubleValue[] values = new ForgeConfigSpec.DoubleValue[21];
 		builder.comment(heading + "的逐级法抗。").push(prefix);
-		for (int tl = 0; tl < defaults.length; tl++) {
+		for (int tl = 0; tl < values.length; tl++) {
 			String comment = target + "在 TL" + tl + " 的法抗（%）。";
-			values[tl] = builder.comment(comment)
-					.defineInRange("tl" + tl, defaults[tl], 0.0D, 100.0D);
+			values[tl] = defineCurvePoint(builder.comment(comment), tl, formula, 0.0D, 100.0D);
 		}
 		builder.pop();
 		return values;
 	}
 
-	/** 从公式计算 TL0～20 默认点位；配置值仍逐档独立，互不重新拟合。 */
-	private static double[] formulaDefaults(IntToDoubleFunction formula) {
-		double[] defaults = new double[21];
-		for (int tl = 0; tl < defaults.length; tl++) {
-			defaults[tl] = formula.applyAsDouble(tl);
+	/** 保存曾写入 TOML 的完整精度值，迁移时只识别与其完全相同的点位。 */
+	private static ForgeConfigSpec.DoubleValue defineCurvePoint(ForgeConfigSpec.Builder builder,
+			int tl, IntToDoubleFunction formula, double min, double max) {
+		double precise = formula.applyAsDouble(tl);
+		double rounded = BigDecimal.valueOf(precise).setScale(2, RoundingMode.HALF_UP).doubleValue();
+		var point = builder.defineInRange("tl" + tl, rounded, min, max);
+		if (precise != rounded) {
+			PRECISE_CURVE_DEFAULTS.put(List.copyOf(point.getPath()), precise);
 		}
-		return defaults;
+		return point;
+	}
+
+	static Map<List<String>, Double> preciseCurveDefaults() {
+		return Map.copyOf(PRECISE_CURVE_DEFAULTS);
 	}
 
 	/** 将公式结果注册为可逐档覆盖的服务端配置表。 */
@@ -1411,8 +1396,8 @@ public final class Config {
 		builder.comment(comment + "。各等级可单独覆盖公式默认值。").push(group);
 		ForgeConfigSpec.DoubleValue[] values = new ForgeConfigSpec.DoubleValue[21];
 		for (int tl = 0; tl < values.length; tl++) {
-			values[tl] = builder.comment("TL" + tl + " 的" + comment + "。")
-					.defineInRange("tl" + tl, formula.applyAsDouble(tl), min, max);
+			values[tl] = defineCurvePoint(builder.comment("TL" + tl + " 的" + comment + "。"),
+					tl, formula, min, max);
 		}
 		builder.pop();
 		return values;

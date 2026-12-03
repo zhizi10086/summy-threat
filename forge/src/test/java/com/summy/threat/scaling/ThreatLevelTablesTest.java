@@ -4,6 +4,9 @@ import com.summy.threat.Config;
 import com.summy.threat.api.ThreatConfigApi;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,9 +75,9 @@ class ThreatLevelTablesTest {
 	void formulaDefaultsAreRegisteredAsIndependentServerConfigEntries() {
 		for (int tl = 0; tl <= 20; tl++) {
 			assertEquals(NORMAL_HEALTH[tl], Config.NORMAL_HEALTH_MULTIPLIER_PER_TL[tl].getDefault(),
-					5.0E-5D, "普通生命配置 TL" + tl);
+					0.0051D, "普通生命配置 TL" + tl);
 			assertEquals(NORMAL_ATTACK[tl], Config.NORMAL_ATTACK_MULTIPLIER_PER_TL[tl].getDefault(),
-					5.0E-5D, "普通攻击配置 TL" + tl);
+					0.0051D, "普通攻击配置 TL" + tl);
 			assertEquals(ARMOR[tl], Config.MONSTER_ARMOR_PER_TL[tl].getDefault(), 1.0E-9D, "护甲配置 TL" + tl);
 			assertEquals(TOUGHNESS[tl], Config.MONSTER_TOUGHNESS_PER_TL[tl].getDefault(),
 					1.0E-9D, "韧性配置 TL" + tl);
@@ -92,5 +95,19 @@ class ThreatLevelTablesTest {
 		assertTrue(ThreatConfigApi.keys("magic_resistance").contains("magic_resistance.normal_tl0"));
 		assertTrue(ThreatConfigApi.keys("magic_resistance").contains("magic_resistance.eximus_tl20"));
 		assertTrue(ThreatConfigApi.keys("magic_resistance").contains("magic_resistance.leader_boss_tl20"));
+	}
+
+	@Test
+	void generatedGrowthAndRewardDefaultsHaveAtMostTwoDecimalPlaces() {
+		for (String group : List.of("growth.normal.health", "growth.normal.attack", "growth.shared.armor",
+				"growth.shared.toughness", "growth.eximus.health", "defense.magic_resistance.normal",
+				"defense.magic_resistance.eximus", "defense.magic_resistance.leader_boss",
+				"rewards.threat_rewards.materials", "rewards.threat_rewards.rare_chance",
+				"rewards.threat_rewards.experience")) {
+			for (String path : ThreatConfigApi.keys(group)) {
+				var value = BigDecimal.valueOf(((Number) ThreatConfigApi.defaultValue(path)).doubleValue());
+				assertTrue(value.stripTrailingZeros().scale() <= 2, path + " = " + value);
+			}
+		}
 	}
 }

@@ -64,7 +64,7 @@ EA = A + (A×T)/15
 
 **当前状态（B15 阶段 3 内部预览）**：
 
-- 已完成：TL 数值、PCF/CDF 与 TL 合成、6 预设档 + 手动 free 档、TL 能力、8 个卓越者原型高风险平衡档、区域首领 12 项专用能力、区域首领结构/自然/刷怪笼生成分层、主动技能 TL 缩放与高威胁强化、基础传奇抗性、末影龙 / 凋灵 / 古守硬编码攻击接管、显式单次穿甲与临时削甲、A37 TL 魔法抗性、可选 KubeJS 全配置/生成/自定义能力与原型 API、承伤日志、可配置再生、Mod Boss 自动反推、卓越者精华/星渊棱晶掉落与 SR 2.0 慈善包 Forge 联合验收。
+- 已完成：TL 数值、PCF/CDF 与 TL 合成、6 预设档 + 手动 free 档、TL 能力、8 个卓越者原型高风险平衡档、区域首领 12 项专用能力、区域首领结构/自然/刷怪笼生成分层、主动技能 TL 缩放与高威胁强化、基础传奇抗性、末影龙 / 凋灵 / 古守硬编码攻击接管、显式单次穿甲与临时削甲、A37 TL 魔法抗性、可选 KubeJS 全配置/生成/自定义能力与原型 API、承伤日志、可配置再生、模组 Boss 分类及生命缩放、卓越者精华/星渊棱晶掉落与 SR 2.0 慈善包 Forge 联合验收。
 - B15 阶段 3：实现通用装备两段升级、双槽、四项盔甲固定能力、12 项盔甲词条、22 项武器词条、武器投射物快照、附伤清帧与可选匠魂/Tetra 桥接；神化、匠魂、Tetra 分别通过隔离兼容矩阵。
 - 验收中：SE 1.4.2 与神化 7.4.8 分别通过；同装时二者自身的 `AnvilScreenHandlerMixin` / `AnvilMenuMixin` 冲突仍需上游处理。B15/A35 暂不闭合；内部 RC `0.1.0` 已归档，尚未推送远端。
 - 未完成：Boss / 超级 Boss 能力池与传奇动作/升级抗性。
@@ -185,7 +185,7 @@ Forge 原生 **SERVER 档**（不是自研 JSON），由 Forge 自动同步给�
 | `growth.shared.attack.tl0` ~ `tl20` | double | v2.9 表（`1.0` → `16.44`） | 0.0 ~ 10000.0 |
 | `growth.eximus.health.tl0` ~ `tl20` | double | v2.6 表（`1.20` → `2.20`） | 0.0 ~ 10000.0 |
 | `growth.eximus.attributes.armor_bonus` / `toughness_bonus` | double | `15.0` / `10.0` | 0.0 ~ 10000.0 |
-| `growth.eximus.attributes.damage_multiplier` / `speed_bonus` / `xp_multiplier` | double | `1.25` / `0.05` / `2.0` | 见配置文件 |
+| `growth.eximus.attributes.damage_multiplier` / `speed_bonus` | double | `1.25` / `0.05` | 见配置文件 |
 | `defense.eximus_shield.eximus_shield_tl20_ratio` | double | `0.75`（TL20 卓越护盾占最大生命） | 0.0 ~ 10.0 |
 | `generation.advanced_spawns.eximus_chance` | double | `0.05`（自然卓越者概率） | 0.0 ~ 1.0 |
 | `growth.regional_leader.leader_zombie` / `piglin_brute` / `elder_guardian` | double | `1050` / `420` / `263` | 1.0 ~ 10000.0 |
@@ -194,15 +194,13 @@ Forge 原生 **SERVER 档**（不是自研 JSON），由 Forge 自动同步给�
 | `growth.boss.warden` / `ender_dragon` / `wither` | double | `70` / `175` / `117` | 1.0 ~ 10000.0 |
 | `growth.boss.warden_melee_attack` / `ender_dragon_attack` / `wither_attack` | double | `3.29` / `4.0` / `3.0`（龙 / 凋灵的硬编码攻击已接管） | 0.0 ~ 1000.0 |
 | `growth.boss.auto_calculate_mod_boss` | boolean | `true`（自动读取 `mod_boss_ids`） | 无 |
-| `growth.boss.default_effective_dps` | double | `700.0` | 1.0 ~ 100000.0 |
-| `growth.boss.default_target_ttk` | double | `50.0` | 1.0 ~ 10000.0 |
 | `growth.boss.default_mod_boss_attack` | double | `3.0`（Mod Boss 的 TL20 攻击锚点） | 0.0 ~ 1000.0 |
 | `difficulty.mode` | enum | `auto` | auto / none / sr / se / sr_apocrypha / se_sr / full / free |
 | `growth.environment_scaling.hp_scale_*` / `atk_scale_*` | double | `0.35` / `0.55` / `0.55`(**攻击 0.35**) / `0.75` / `1.00` / **free 0.50** | 预设 0.0 ~ 1.0；free 0.0 ~ 2.0 |
 | `difficulty.global_tl` | int | `-1`（自动 PCF/CDF） | -2 ~ 20 |
 | `generation.player_challenge_factor.*` | double/list | 四因子权重、装备/Boss/探索/资源分、`mod_boss_ids`、`mod_material_ids` | 见配置文件 |
 | `generation.chunk_difficulty_factor.*` | double | 上升/衰减/击杀/死亡参数 | 见配置文件 |
-| `generation.multiplayer.*` | double/string/int | PCF 选取与 128 格检测 | 见配置文件 |
+| `generation.multiplayer.*` | double/int | PCF 权重与 128 格检测 | 见配置文件 |
 | `generation.region_multiplier.*` | double | 区域倍率 | 见配置文件 |
 | `generation.advanced_spawns.*` | double | 普通自然首领 0.1%、神殿额外 25%、堡垒额外 10% | `0.0 ~ 1.0` |
 | `compatibility.combat_log.log_player_taken` | boolean | `true` | 无 |
@@ -222,10 +220,12 @@ Forge 原生 **SERVER 档**（不是自研 JSON），由 Forge 自动同步给�
 文件位置：存档内 `serverconfig/summy_threat-server.toml`（SERVER 档按世界存放）。
 Configured 2.2.3 会按 Forge 的八个目录显示配置；各目录与设置支持简中、英文。
 加载旧存档时自动迁移已保存的值，并在首次改写前保留同目录的 `.before-configured-layout.bak`。
+公式生成的 TL 配置点位最多保留两位小数；旧表中与原精确默认值完全相同的点位自动更新，其他手填值保留。
 
-Mod Boss 的 TL20 生命锚点为 `default_target_ttk × default_effective_dps`，默认即 `35,000`；
+模组 Boss 的 TL20 生命锚点为 `21000 + 40 × 原生基础生命`，限制在 25000～45000；
+灾变 Boss 在此基础上应用独立的限伤生命配置。
 TL0 保持基础生命，中间 TL 沿用原 Boss 曲线并继续叠加 `r_hp`。显式 `summy_threat:boss`
-或 KJS `scale(entity, tl, 'boss')` 会持久保留 Boss 分类；关闭自动计算只停用
+或 KJS `scale(entity, tl, 'boss')` 会持久保留 Boss 分类；关闭按名单识别只停用
 `mod_boss_ids` 的自动识别，不影响 PCF 计分或显式标签。
 
 **SR 固定伤害兼容迁移（v2.45）**：ST 的旧反射兼容层已删除，不再提供
