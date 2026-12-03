@@ -1,6 +1,7 @@
 package com.summy.threat;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.core.file.FileWatcher;
 import com.electronwill.nightconfig.core.io.ParsingException;
@@ -24,6 +25,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** 仅给 ST 的 SERVER 配置接入迁移；仍由 Forge 管理装载、同步和卸载。 */
@@ -48,7 +51,7 @@ final class ServerConfigFile extends ModConfig {
 	private CommentedFileConfig open(Path path, ModContainer container) {
 		// 监听与 Forge 的卸载使用相同的路径写法。
 		path = path.toAbsolutePath();
-		var file = new OrderedFile(path);
+		var file = new OrderedFile(path, edited -> publishReload(container, edited));
 		try {
 			Files.createDirectories(path.getParent());
 			if (Files.notExists(path)) {
@@ -61,8 +64,7 @@ final class ServerConfigFile extends ModConfig {
 			FileWatcher.defaultInstance().setWatch(path, () -> {
 				try {
 					if (getConfigData() == file && file.reload()) {
-						Config.SPEC.afterReload();
-						container.dispatchConfigEvent(IConfigEvent.reloading(this));
+						publishReload(container, file);
 					}
 				} catch (ParsingException | UncheckedIOException e) {
 					SummyThreat.LOGGER.warn("[Summy Threat] 未能重载 {}，继续使用上一次有效配置", file.getNioPath(), e);
@@ -74,13 +76,26 @@ final class ServerConfigFile extends ModConfig {
 		}
 	}
 
+	private void publishReload(ModContainer container, OrderedFile file) {
+		if (getConfigData() == file) {
+			Config.SPEC.afterReload();
+			container.dispatchConfigEvent(IConfigEvent.reloading(this));
+		}
+	}
+
 	static final class OrderedFile extends CommentedConfigWrapper<CommentedConfig> implements CommentedFileConfig {
 		private final Path path;
+		private final Consumer<OrderedFile> onBulkEdit;
 		private String lastWritten;
 
 		OrderedFile(Path path) {
+			this(path, file -> {});
+		}
+
+		OrderedFile(Path path, Consumer<OrderedFile> onBulkEdit) {
 			super(newConfig());
 			this.path = path;
+			this.onBulkEdit = onBulkEdit;
 		}
 
 		private static CommentedConfig newConfig() {
@@ -104,7 +119,7 @@ final class ServerConfigFile extends ModConfig {
 				if (ServerConfigLayout.normalize(edited, Config.SPEC)) {
 					if (exists && !source.isBlank() && lastWritten == null) {
 						// 首次迁移前保留原文件，供管理员核对或回退。
-						Path backup = path.resolveSibling(path.getFileName() + ".before-layout.bak");
+						Path backup = path.resolveSibling(path.getFileName() + ".before-configured-layout.bak");
 						if (Files.notExists(backup)) {
 							Files.copy(path, backup);
 						}
@@ -133,6 +148,22 @@ final class ServerConfigFile extends ModConfig {
 			T previous = super.set(key, value);
 			save();
 			return previous;
+		}
+
+		@Override
+		public void putAll(UnmodifiableConfig values) {
+			boolean changed;
+			synchronized (this) {
+				String before = lastWritten;
+				// Configured 交回整份配置；与逐键修改一样保存，并保留 Forge 顺序。
+				config.putAll(values);
+				ServerConfigLayout.normalize(config, Config.SPEC);
+				save();
+				changed = !Objects.equals(before, lastWritten);
+			}
+			if (changed) {
+				onBulkEdit.accept(this);
+			}
 		}
 
 		@Override

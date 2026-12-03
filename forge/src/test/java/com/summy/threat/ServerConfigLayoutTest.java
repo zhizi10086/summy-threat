@@ -1,12 +1,20 @@
 package com.summy.threat;
 
+import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.summy.threat.api.ThreatConfigApi;
+import net.minecraftforge.common.ForgeConfigSpec;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.HashSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,17 +27,18 @@ class ServerConfigLayoutTest {
 	@Test
 	void specUsesApprovedLayoutAndCanonicalPaths() {
 		var spec = Config.SPEC.getSpec();
-		assertEquals(List.of("environment_tier", "threat_level", "player_challenge_factor",
-				"chunk_difficulty_factor", "multiplayer", "region_multiplier", "leader_spawn",
-				"normal_health_multiplier_per_tl", "normal_attack_multiplier_per_tl",
-				"monster_armor_per_tl", "monster_toughness_per_tl", "eximus_health_multiplier_per_tl",
-				"eximus", "regional_boss_scaling", "boss_scaling", "health_multiplier_per_tl",
-				"attack_multiplier_per_tl", "attribute_caps", "damage_reduction", "magic_resistance",
-				"player_armor", "skill_targeting", "tl_abilities", "boss_abilities", "legendary_resistance",
-				"boss_legendary_resistance", "threat_rewards", "equipment_drops", "eximus_equipment",
-				"star_prism", "cataclysm_boss_intake", "combat_log"), List.copyOf(spec.valueMap().keySet()));
-		assertTrue(spec.contains("skill_targeting.directional_skill_hostility"));
-		assertFalse(spec.contains("directional_skill_hostility"));
+		var groups = List.of("difficulty", "generation", "growth", "defense", "skills",
+				"rewards", "equipment", "compatibility");
+		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
+		assertEquals(groups, ThreatConfigApi.groups());
+		assertEquals(686, ThreatConfigApi.snapshot().size());
+		assertEquals(List.of("difficulty.mode", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
+		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
+				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));
+		assertTrue(ThreatConfigApi.keys("skills.boss_abilities.general")
+				.contains("skills.boss_abilities.general.enable"));
+		assertEquals(21, ThreatConfigApi.keys("defense.magic_resistance.normal").size());
+		assertFalse(spec.contains("skill_targeting"));
 	}
 
 	@Test
@@ -42,10 +51,20 @@ class ServerConfigLayoutTest {
 				warden = 60.0
 				[boss_scaling]
 				warden = 42.0
+				[growth.boss]
+				warden = 74.0
 				[regional_boss_health]
 				pcf_scale_divisor = 39.0
 				[scaling_debug]
 				global_tl = 6
+				[eximus]
+				natural_spawn_chance = 0.13
+				eximus_shield_tl20_ratio = 0.7
+				armor_bonus = 5.0
+				[player_challenge_factor]
+				mod_boss_ids = ["test:boss"]
+				[magic_resistance]
+				normal_tl9 = 14.0
 				""");
 		try (var file = new ServerConfigFile.OrderedFile(path)) {
 			file.load();
@@ -53,11 +72,18 @@ class ServerConfigLayoutTest {
 			assertEquals(6, Config.SCALING_GLOBAL_TL.get());
 			assertFalse(Config.DIRECTIONAL_SKILL_HOSTILITY.get());
 			assertEquals(39.0, Config.LEADER_PCF_SCALE_DIVISOR.get());
-			assertEquals(42.0, Config.BOSS_WARDEN_MULTIPLIER.get());
+			assertEquals(74.0, Config.BOSS_WARDEN_MULTIPLIER.get());
 			assertEquals(9.0, ThreatConfigApi.get("boss_health.default_mod_boss_attack"));
 			assertEquals(ThreatConfigApi.get("boss_scaling.warden"), ThreatConfigApi.get("boss_health.warden"));
 			assertTrue(ThreatConfigApi.keys("boss_health").contains("boss_health.default_mod_boss_attack"));
+			assertEquals(7, ThreatConfigApi.keys("eximus").size());
+			assertEquals(0.13, ThreatConfigApi.get("generation.advanced_spawns.eximus_chance"));
+			assertEquals(0.7, ThreatConfigApi.get("defense.eximus_shield.eximus_shield_tl20_ratio"));
+			assertEquals(5.0, ThreatConfigApi.get("growth.eximus.attributes.armor_bonus"));
+			assertEquals(List.of("test:boss"), ThreatConfigApi.get("generation.player_challenge_factor.boss.mod_boss_ids"));
+			assertEquals(14.0, ThreatConfigApi.get("defense.magic_resistance.normal.tl9"));
 			assertFalse(file.contains("boss_health"));
+			assertFalse(file.contains("eximus"));
 			assertTrue(Config.SPEC.isCorrect(file));
 			var ordered = Files.readString(path);
 			file.load();
@@ -66,5 +92,97 @@ class ServerConfigLayoutTest {
 		} finally {
 			Config.SPEC.acceptConfig(null);
 		}
+	}
+
+	@Test
+	void preservesLatestLegacyValueAndCorrectsInvalidCanonicalValue() throws Exception {
+		Path path = directory.resolve("conflicts.toml");
+		String original = """
+				[scaling_debug]
+				global_tl = 4
+				[threat_level]
+				global_tl = 17
+				[boss_scaling]
+				warden = 74.0
+				[growth.boss]
+				warden = -99.0
+				[player_challenge_factor]
+				mod_boss_ids = []
+				""";
+		Files.writeString(path, original);
+		try (var file = new ServerConfigFile.OrderedFile(path)) {
+			file.load();
+			Config.SPEC.acceptConfig(file);
+			assertEquals(17, ThreatConfigApi.get("scaling_debug.global_tl"));
+			assertEquals(17, ThreatConfigApi.get("difficulty.global_tl"));
+			assertEquals(1.0, ThreatConfigApi.get("boss_scaling.warden"));
+			assertEquals(List.of(), ThreatConfigApi.get("generation.player_challenge_factor.boss.mod_boss_ids"));
+			assertEquals(original, Files.readString(path.resolveSibling("conflicts.toml.before-configured-layout.bak")));
+			org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+					() -> ThreatConfigApi.set("generation.multiplayer.boss_anchor", "lowest"));
+		} finally {
+			Config.SPEC.acceptConfig(null);
+		}
+	}
+
+	@Test
+	void bulkUpdatesPersistLikeIndividualEdits() throws Exception {
+		Path path = directory.resolve("configured.toml");
+		try (var file = new ServerConfigFile.OrderedFile(path)) {
+			file.load();
+			var edited = CommentedConfig.copy(file);
+			edited.set("difficulty.global_tl", 9);
+			edited.set("skills.skill_targeting.directional_skill_hostility", false);
+			edited.set("generation.player_challenge_factor.boss.mod_boss_ids", List.of("minecraft:wither"));
+			file.putAll(edited);
+			try (var reopened = new ServerConfigFile.OrderedFile(path)) {
+				reopened.load();
+				assertEquals(9, reopened.<Integer>get("difficulty.global_tl"));
+				assertEquals(false, reopened.get("skills.skill_targeting.directional_skill_hostility"));
+				assertEquals(List.of("minecraft:wither"),
+						reopened.get("generation.player_challenge_factor.boss.mod_boss_ids"));
+				assertTrue(Config.SPEC.isCorrect(reopened));
+			}
+		}
+	}
+
+	@Test
+	void translatesEveryFolderAndValueAndRoundTripsPreviousPaths() throws Exception {
+		var aliases = new HashSet<String>();
+		for (String path : ThreatConfigApi.snapshot().keySet()) {
+			String old = ServerConfigLayout.legacyPath(path);
+			assertTrue(aliases.add(old), old);
+			assertFalse(old.equals(path), path);
+			assertEquals(path, ServerConfigLayout.canonicalPath(old), old);
+		}
+		for (String locale : List.of("zh_cn", "en_us")) {
+			try (var source = new InputStreamReader(getClass().getResourceAsStream(
+					"/assets/summy_threat/lang/" + locale + ".json"), StandardCharsets.UTF_8)) {
+				var labels = JsonParser.parseReader(source).getAsJsonObject();
+				var used = new HashSet<String>();
+				checkLabels(Config.SPEC.getSpec(), List.of(), labels, used);
+				assertEquals(labels.keySet().stream().filter(k -> k.startsWith("summy_threat.configuration.")).count(),
+						used.size(), locale);
+			}
+		}
+	}
+
+	private void checkLabels(UnmodifiableConfig node, List<String> parent, JsonObject labels,
+			HashSet<String> used) {
+		node.valueMap().forEach((name, entry) -> {
+			List<String> path = new java.util.ArrayList<>(parent);
+			path.add(name);
+			String expected = "summy_threat.configuration." + String.join(".", path);
+			String key;
+			if (entry instanceof UnmodifiableConfig child) {
+				key = Config.SPEC.getLevelTranslationKey(path);
+				checkLabels(child, path, labels, used);
+			} else {
+				key = ((ForgeConfigSpec.ValueSpec) entry).getTranslationKey();
+			}
+			assertEquals(expected, key);
+			assertTrue(labels.has(key) && !labels.get(key).getAsString().isBlank(), key);
+			assertTrue(used.add(key), key);
+		});
 	}
 }

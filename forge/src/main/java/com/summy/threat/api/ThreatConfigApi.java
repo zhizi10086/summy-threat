@@ -25,7 +25,8 @@ public final class ThreatConfigApi {
 	private static Map<String, ?> lastPublished = Map.of();
 	private static final java.util.Set<String> WARNED_FIXED = new java.util.HashSet<>();
 	private static final Map<String, String> FIXED_MODES = Map.of(
-			"multiplayer.normal_pcf_mode", "weighted", "multiplayer.boss_anchor", "highest");
+			"generation.multiplayer.normal_pcf_mode", "weighted",
+			"generation.multiplayer.boss_anchor", "highest");
 
 	private record Key(String path, ForgeConfigSpec.ConfigValue<?> value,
 			ForgeConfigSpec.ValueSpec spec, String type) {
@@ -43,16 +44,25 @@ public final class ThreatConfigApi {
 	}
 
 	public static List<String> keys(String group) {
-		String canonical = ServerConfigLayout.canonicalGroup(group);
-		List<String> keys = GROUPS.get(canonical);
 		if ("directional_skill_hostility".equals(group)) {
 			return List.of(group);
 		}
-		if (keys == null) {
-			throw new IllegalArgumentException("未知配置分组：" + group);
+		if (group != null) {
+			String prefix = group + ".";
+			var canonical = KEYS.keySet().stream().filter(path -> path.startsWith(prefix)).toList();
+			if (!canonical.isEmpty()) {
+				return canonical;
+			}
+			String legacy = ServerConfigLayout.legacyGroupPrefix(group);
+			String legacyPrefix = legacy + ".";
+			var aliases = KEYS.keySet().stream().map(ServerConfigLayout::legacyPath)
+					.filter(path -> path.startsWith(legacyPrefix))
+					.map(path -> group + path.substring(legacy.length())).toList();
+			if (!aliases.isEmpty()) {
+				return aliases;
+			}
 		}
-		return canonical.equals(group) ? List.copyOf(keys)
-				: keys.stream().map(path -> group + path.substring(canonical.length())).toList();
+		throw new IllegalArgumentException("未知配置分组：" + group);
 	}
 
 	public static String type(String path) {
@@ -96,22 +106,24 @@ public final class ThreatConfigApi {
 			throw new IllegalStateException("禁止在 SummyThreatEvents.config.changed 内递归写配置");
 		}
 		Map<String, Key> requested = new LinkedHashMap<>();
-		Map<String, Parsed> parsed = new LinkedHashMap<>();
+		Map<String, Map.Entry<String, ?>> winners = new LinkedHashMap<>();
 		for (Map.Entry<String, ?> entry : values.entrySet()) {
 			String path = entry.getKey();
 			Key key = require(path);
 			if (FIXED_MODES.containsKey(key.path())) {
 				throw new IllegalArgumentException("配置为只读兼容项：" + key.path());
 			}
-			Parsed change = new Parsed(key, parse(key, entry.getValue()));
 			requested.put(path, key);
-			// 同一批同时传入新旧路径时，沿用 TOML 的新键优先规则。
-			if (key.path().equals(path.trim())) {
-				parsed.put(key.path(), change);
-			} else {
-				parsed.putIfAbsent(key.path(), change);
-			}
+			// 新、上一版、最旧路径同时传入时，按与 TOML 一致的顺序选值。
+			winners.merge(key.path(), entry, (first, next) ->
+					ServerConfigLayout.pathPriority(next.getKey().trim())
+							> ServerConfigLayout.pathPriority(first.getKey().trim()) ? next : first);
 		}
+		Map<String, Parsed> parsed = new LinkedHashMap<>();
+		winners.forEach((canonical, entry) -> {
+			Key key = requested.get(entry.getKey());
+			parsed.put(canonical, new Parsed(key, parse(key, entry.getValue())));
+		});
 		if (parsed.isEmpty()) {
 			return Map.of();
 		}

@@ -1,5 +1,7 @@
 package com.summy.threat.devcheck;
 
+import com.summy.threat.ServerConfigLayout;
+
 import com.summy.threat.SummyThreat;
 import com.summy.threat.ability.AbilityEffects;
 import com.summy.threat.ability.AbilityId;
@@ -164,7 +166,9 @@ final class KubeJSCompatDevCheck {
 			original.put(key, ThreatConfigApi.get(key));
 		}
 		ThreatDevCheck.checkDetailed("配置 API 分组枚举",
-				ThreatConfigApi.groups().contains("player_challenge_factor")
+				ThreatConfigApi.groups().contains("generation")
+						&& ThreatConfigApi.keys("generation.player_challenge_factor.boss")
+						.contains("generation.player_challenge_factor.boss.mod_boss_ids")
 						&& ThreatConfigApi.keys("boss_health")
 						.contains("boss_health.auto_calculate_mod_boss")
 						&& ThreatConfigApi.keys("equipment_drops")
@@ -174,9 +178,8 @@ final class KubeJSCompatDevCheck {
 						.contains("magic_resistance.normal_tl0")
 						&& ThreatConfigApi.keys("magic_resistance")
 						.contains("magic_resistance.leader_boss_tl20")
-						&& ThreatConfigApi.groups().contains("eximus_equipment")
+						&& ThreatConfigApi.groups().contains("equipment")
 						&& ThreatConfigApi.keys("eximus_equipment").size() == 13
-						&& ThreatConfigApi.groups().contains("star_prism")
 						&& ThreatConfigApi.keys("star_prism").size() == 98,
 				"groups=" + ThreatConfigApi.groups().size());
 		ThreatDevCheck.checkDetailed("配置 API 六种声明类型识别",
@@ -232,7 +235,8 @@ final class KubeJSCompatDevCheck {
 					allWritten && written.size() == changes.size(), written.toString());
 			ThreatDevCheck.checkDetailed("config.changed 单次触发",
 					EventProbe.apiConfigChanged == oldEvents + 1
-							&& EventProbe.lastApiKeys.equals(changes.keySet()),
+							&& EventProbe.lastApiKeys.equals(changes.keySet().stream().map(ServerConfigLayout::canonicalPath)
+									.collect(java.util.stream.Collectors.toSet())),
 					"events=" + EventProbe.apiConfigChanged + " keys=" + EventProbe.lastApiKeys);
 
 			Map<String, Object> partial = new LinkedHashMap<>();

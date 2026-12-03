@@ -17,7 +17,7 @@ import net.minecraftforge.fml.common.Mod;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 将新增抗性的配置写入既有 SERVER 规范，供配置桥按原路径枚举。 */
+/** 将新增抗性的配置写入既有 SERVER 规范，供配置桥统一枚举。 */
 @Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID)
 public final class BossResistanceUpgradeConfig {
 	private static final ResourceLocation NAMELESS_GUARDIAN = new ResourceLocation("eeeabsmobs", "nameless_guardian");
@@ -40,7 +40,9 @@ public final class BossResistanceUpgradeConfig {
 
 	public static ConfigValue<?>[] define(ForgeConfigSpec.Builder builder) {
 		var values = new Values(builder);
+		builder.push("general");
 		exclusiveWeight = values.decimal("exclusive_weight_multiplier", "专属传奇抗性的抽取权重倍率。", 1.5D, 10.0D);
+		builder.pop();
 
 		DoubleValue weight = values.upgrade("dragonheart_ignition", "龙心灼燃");
 		dragonheart = new Dragonheart(weight,

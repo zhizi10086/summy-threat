@@ -139,7 +139,7 @@ free 必须由玩家显式选择，即使安装了 SR/SE/SRA 也允许强制使�
 
 每次击杀被数值化的怪会在服务端日志输出一行摘要（含有效 DPS 与无视护甲占比），便于 RCON 脚本抓取。
 
-玩家承伤同样可落日志：`combat_log.log_player_taken`（**默认开**，效仿 SRA 的 `log_trigger`）——
+玩家承伤同样可落日志：`compatibility.combat_log.log_player_taken`（**默认开**，效仿 SRA 的 `log_trigger`）——
 每次受击一行（伤害 / 攻击者 / TL / **伤害类型** / 扣血前生命与剩余吸收）+ 被 TL 怪击杀时一行会话汇总；
 关闭后不再逐击记录，但仍计入 `/summythreat stats`。
 内部承伤审计脚本可按攻击者/伤害类型统计每秒命中数与最小间隔，便于排查高频连击。
@@ -170,56 +170,58 @@ Forge 原生 **SERVER 档**（不是自研 JSON），由 Forge 自动同步给�
 | `attribute_caps.armor_max_value` | double | `500.0` | 30.0 ~ 1000000.0 |
 | `attribute_caps.armor_toughness_max_value` | double | `100.0` | 20.0 ~ 1000000.0 |
 | `attribute_caps.max_health_max_value` | double | `1000000.0` | 1024.0 ~ 10000000.0 |
-| `damage_reduction.enable_custom_armor_formula` | boolean | `true` | 无 |
-| `damage_reduction.synergy_divisor` | double | `15.0` | 1.0 ~ 1000.0 |
-| `damage_reduction.player_k` | double | `20.0` | 0.0 ~ 10000.0 |
-| `damage_reduction.player_max` | double | `0.85` | 0.0 ~ 1.0 |
-| `damage_reduction.player_min` | double | `0.0` | 0.0 ~ 1.0 |
-| `damage_reduction.monster_max` | double | `0.90` | 0.0 ~ 1.0 |
-| `damage_reduction.monster_effective_ea_cap` | double | `100.0` | 0.0 ~ 10000.0 |
-| `damage_reduction.corrosion_per_stack_percent` | double | `10.0` | 0.0 ~ 100.0 |
-| `damage_reduction.corrosion_max_stacks` | int | `3` | 1 ~ 10 |
-| `damage_reduction.corrosion_duration_seconds` | int | `6` | 1 ~ 60 |
-| `player_armor.enabled` | boolean | `true` | 无 |
-| `health_multiplier_per_tl.tl0` ~ `tl20` | double | v2.7 表（`1.0` → `48.0`） | 0.0 ~ 10000.0 |
-| `attack_multiplier_per_tl.tl0` ~ `tl20` | double | v2.9 表（`1.0` → `16.44`） | 0.0 ~ 10000.0 |
-| `eximus_health_multiplier_per_tl.tl0` ~ `tl20` | double | v2.6 表（`1.20` → `2.20`） | 0.0 ~ 10000.0 |
-| `eximus.armor_bonus` / `toughness_bonus` | double | `15.0` / `10.0` | 0.0 ~ 10000.0 |
-| `eximus.damage_multiplier` / `speed_bonus` / `xp_multiplier` | double | `1.25` / `0.05` / `2.0` | 见配置文件 |
-| `eximus.eximus_shield_tl20_ratio` | double | `0.75`（TL20 卓越护盾占最大生命） | 0.0 ~ 10.0 |
-| `eximus.natural_spawn_chance` | double | `0.05`（自然卓越者概率） | 0.0 ~ 1.0 |
-| `regional_boss_scaling.leader_zombie` / `piglin_brute` / `elder_guardian` | double | `1050` / `420` / `263` | 1.0 ~ 10000.0 |
-| `regional_boss_scaling.*_attack` | double | `21.93` / `9.40` / `8.0`（含古守硬编码攻击接管） | 0.0 ~ 10000.0 |
-| `regional_boss_scaling.pcf_base_factor` / `pcf_scale_divisor` | double | `0.3` / `28.0` | 见配置文件 |
-| `boss_scaling.warden` / `ender_dragon` / `wither` | double | `70` / `175` / `117` | 1.0 ~ 10000.0 |
-| `boss_scaling.warden_melee_attack` / `ender_dragon_attack` / `wither_attack` | double | `3.29` / `4.0` / `3.0`（龙 / 凋灵的硬编码攻击已接管） | 0.0 ~ 1000.0 |
-| `boss_scaling.auto_calculate_mod_boss` | boolean | `true`（自动读取 `mod_boss_ids`） | 无 |
-| `boss_scaling.default_effective_dps` | double | `700.0` | 1.0 ~ 100000.0 |
-| `boss_scaling.default_target_ttk` | double | `50.0` | 1.0 ~ 10000.0 |
-| `boss_scaling.default_mod_boss_attack` | double | `3.0`（Mod Boss 的 TL20 攻击锚点） | 0.0 ~ 1000.0 |
-| `environment_tier.mode` | enum | `auto` | auto / none / sr / se / sr_apocrypha / se_sr / full / free |
-| `environment_tier.hp_scale_*` / `atk_scale_*` | double | `0.35` / `0.55` / `0.55`(**攻击 0.35**) / `0.75` / `1.00` / **free 0.50** | 预设 0.0 ~ 1.0；free 0.0 ~ 2.0 |
-| `threat_level.global_tl` | int | `-1`（自动 PCF/CDF） | -2 ~ 20 |
-| `player_challenge_factor.*` | double/list | 四因子权重、装备/Boss/探索/资源分、`mod_boss_ids`、`mod_material_ids` | 见配置文件 |
-| `chunk_difficulty_factor.*` | double | 上升/衰减/击杀/死亡参数 | 见配置文件 |
-| `multiplayer.*` | double/string/int | PCF 选取与 128 格检测 | 见配置文件 |
-| `region_multiplier.*` | double | 区域倍率 | 见配置文件 |
-| `leader_spawn.*` | double | 普通自然首领 0.1%、神殿额外 25%、堡垒额外 10% | `0.0 ~ 1.0` |
-| `combat_log.log_player_taken` | boolean | `true` | 无 |
-| `tl_abilities.enable_tl_abilities` | boolean | `true` | 无 |
-| `tl_abilities.regeneration_percent_per_second` | double | `1.0`（每秒恢复 1% 最大生命） | 0.0 ~ 100.0 |
-| `tl_abilities.reduced_regeneration_percent_per_second` | double | `0.25`（低恢复名单每秒 0.25%） | 0.0 ~ 100.0 |
-| `tl_abilities.reduced_regeneration_entity_ids` | string list | `["minecraft:ender_dragon"]` | 实体类型 ID |
-| `legendary_resistance.enable` | boolean | `true` | 无 |
-| `legendary_resistance.negative_effect_level_cap` | int | `4`（玩家可见等级） | 1 ~ 10 |
-| `legendary_resistance.immune_negative_effects` | string list | 失明 / 黑暗 / 反胃 / 漂浮 | MobEffect ID |
-| `legendary_resistance.knockback_resistance_bonus` | double | `1.0` | 0.0 ~ 1.0 |
-| `legendary_resistance.betrayal_immune` | boolean | `true`（写入等待 SR 读取的标签） | 无 |
-| `magic_resistance.enable` / `scale_with_environment_hp` | boolean | `true` / `true` | 无 |
-| `magic_resistance.hard_cap_percent` | double | `90.0` | 0.0 ~ 100.0 |
-| `magic_resistance.normal_tl0~20` / `eximus_tl0~20` / `leader_boss_tl0~20` | double ×63 | TL20 = `55` / `60` / `60` | 0.0 ~ 100.0 |
+| `defense.damage_reduction.enable_custom_armor_formula` | boolean | `true` | 无 |
+| `defense.damage_reduction.synergy_divisor` | double | `15.0` | 1.0 ~ 1000.0 |
+| `defense.damage_reduction.player_k` | double | `20.0` | 0.0 ~ 10000.0 |
+| `defense.damage_reduction.player_max` | double | `0.85` | 0.0 ~ 1.0 |
+| `defense.damage_reduction.player_min` | double | `0.0` | 0.0 ~ 1.0 |
+| `defense.damage_reduction.monster_max` | double | `0.90` | 0.0 ~ 1.0 |
+| `defense.damage_reduction.monster_effective_ea_cap` | double | `100.0` | 0.0 ~ 10000.0 |
+| `defense.damage_reduction.corrosion_per_stack_percent` | double | `10.0` | 0.0 ~ 100.0 |
+| `defense.damage_reduction.corrosion_max_stacks` | int | `3` | 1 ~ 10 |
+| `defense.damage_reduction.corrosion_duration_seconds` | int | `6` | 1 ~ 60 |
+| `defense.player_armor.enabled` | boolean | `true` | 无 |
+| `growth.shared.health.tl0` ~ `tl20` | double | v2.7 表（`1.0` → `48.0`） | 0.0 ~ 10000.0 |
+| `growth.shared.attack.tl0` ~ `tl20` | double | v2.9 表（`1.0` → `16.44`） | 0.0 ~ 10000.0 |
+| `growth.eximus.health.tl0` ~ `tl20` | double | v2.6 表（`1.20` → `2.20`） | 0.0 ~ 10000.0 |
+| `growth.eximus.attributes.armor_bonus` / `toughness_bonus` | double | `15.0` / `10.0` | 0.0 ~ 10000.0 |
+| `growth.eximus.attributes.damage_multiplier` / `speed_bonus` / `xp_multiplier` | double | `1.25` / `0.05` / `2.0` | 见配置文件 |
+| `defense.eximus_shield.eximus_shield_tl20_ratio` | double | `0.75`（TL20 卓越护盾占最大生命） | 0.0 ~ 10.0 |
+| `generation.advanced_spawns.eximus_chance` | double | `0.05`（自然卓越者概率） | 0.0 ~ 1.0 |
+| `growth.regional_leader.leader_zombie` / `piglin_brute` / `elder_guardian` | double | `1050` / `420` / `263` | 1.0 ~ 10000.0 |
+| `growth.regional_leader.*_attack` | double | `21.93` / `9.40` / `8.0`（含古守硬编码攻击接管） | 0.0 ~ 10000.0 |
+| `growth.regional_leader.pcf_base_factor` / `pcf_scale_divisor` | double | `0.3` / `28.0` | 见配置文件 |
+| `growth.boss.warden` / `ender_dragon` / `wither` | double | `70` / `175` / `117` | 1.0 ~ 10000.0 |
+| `growth.boss.warden_melee_attack` / `ender_dragon_attack` / `wither_attack` | double | `3.29` / `4.0` / `3.0`（龙 / 凋灵的硬编码攻击已接管） | 0.0 ~ 1000.0 |
+| `growth.boss.auto_calculate_mod_boss` | boolean | `true`（自动读取 `mod_boss_ids`） | 无 |
+| `growth.boss.default_effective_dps` | double | `700.0` | 1.0 ~ 100000.0 |
+| `growth.boss.default_target_ttk` | double | `50.0` | 1.0 ~ 10000.0 |
+| `growth.boss.default_mod_boss_attack` | double | `3.0`（Mod Boss 的 TL20 攻击锚点） | 0.0 ~ 1000.0 |
+| `difficulty.mode` | enum | `auto` | auto / none / sr / se / sr_apocrypha / se_sr / full / free |
+| `growth.environment_scaling.hp_scale_*` / `atk_scale_*` | double | `0.35` / `0.55` / `0.55`(**攻击 0.35**) / `0.75` / `1.00` / **free 0.50** | 预设 0.0 ~ 1.0；free 0.0 ~ 2.0 |
+| `difficulty.global_tl` | int | `-1`（自动 PCF/CDF） | -2 ~ 20 |
+| `generation.player_challenge_factor.*` | double/list | 四因子权重、装备/Boss/探索/资源分、`mod_boss_ids`、`mod_material_ids` | 见配置文件 |
+| `generation.chunk_difficulty_factor.*` | double | 上升/衰减/击杀/死亡参数 | 见配置文件 |
+| `generation.multiplayer.*` | double/string/int | PCF 选取与 128 格检测 | 见配置文件 |
+| `generation.region_multiplier.*` | double | 区域倍率 | 见配置文件 |
+| `generation.advanced_spawns.*` | double | 普通自然首领 0.1%、神殿额外 25%、堡垒额外 10% | `0.0 ~ 1.0` |
+| `compatibility.combat_log.log_player_taken` | boolean | `true` | 无 |
+| `skills.tl_abilities.enable_tl_abilities` | boolean | `true` | 无 |
+| `skills.tl_abilities.regeneration_percent_per_second` | double | `1.0`（每秒恢复 1% 最大生命） | 0.0 ~ 100.0 |
+| `skills.tl_abilities.reduced_regeneration_percent_per_second` | double | `0.25`（低恢复名单每秒 0.25%） | 0.0 ~ 100.0 |
+| `skills.tl_abilities.reduced_regeneration_entity_ids` | string list | `["minecraft:ender_dragon"]` | 实体类型 ID |
+| `skills.legendary_resistance.enable` | boolean | `true` | 无 |
+| `skills.legendary_resistance.negative_effect_level_cap` | int | `4`（玩家可见等级） | 1 ~ 10 |
+| `skills.legendary_resistance.immune_negative_effects` | string list | 失明 / 黑暗 / 反胃 / 漂浮 | MobEffect ID |
+| `skills.legendary_resistance.knockback_resistance_bonus` | double | `1.0` | 0.0 ~ 1.0 |
+| `skills.legendary_resistance.betrayal_immune` | boolean | `true`（写入等待 SR 读取的标签） | 无 |
+| `defense.magic_resistance.general.enable` / `scale_with_environment_hp` | boolean | `true` / `true` | 无 |
+| `defense.magic_resistance.general.hard_cap_percent` | double | `90.0` | 0.0 ~ 100.0 |
+| `defense.magic_resistance.normal.tl0~20` / `eximus.tl0~20` / `leader_boss.tl0~20` | double ×63 | TL20 = `55` / `60` / `60` | 0.0 ~ 100.0 |
 
 文件位置：存档内 `serverconfig/summy_threat-server.toml`（SERVER 档按世界存放）。
+Configured 2.2.3 会按 Forge 的八个目录显示配置；各目录与设置支持简中、英文。
+加载旧存档时自动迁移已保存的值，并在首次改写前保留同目录的 `.before-configured-layout.bak`。
 
 Mod Boss 的 TL20 生命锚点为 `default_target_ttk × default_effective_dps`，默认即 `35,000`；
 TL0 保持基础生命，中间 TL 沿用原 Boss 曲线并继续叠加 `r_hp`。显式 `summy_threat:boss`

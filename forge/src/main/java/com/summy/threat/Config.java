@@ -424,72 +424,20 @@ public final class Config {
 	public static final ForgeConfigSpec SPEC;
 
 	static {
-		ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
-		builder.comment("====================================================================",
-				"01 难度入口",
-				"先选生态档，再决定让系统计算 TL 还是固定全局 TL。",
-				"[environment_tier]  生态档与生命、攻击缩放",
-				"[threat_level]  全局威胁等级：关闭、自动或固定值",
-				"====================================================================",
-				"生态档控制怪物强化幅度。系数 0 不增加，1 保留全部增量。").push("environment_tier");
+		ForgeConfigSpec.Builder builder = new ServerConfigBuilder();
+		builder.comment("先选生态档，再决定如何计算全局 TL。").push("difficulty");
 		ENVIRONMENT_TIER_MODE = builder
 				.comment("AUTO 按已安装模组选择；NONE 停用怪物侧强化；其余固定选档。")
 				.defineEnum("mode", TierMode.AUTO);
-		HP_SCALE_SR = builder
-				.comment("SR 档保留的生命与护甲强化比例（0.5 = 50%）。")
-				.defineInRange("hp_scale_sr", 0.35D, 0.0D, 1.0D);
-		ATK_SCALE_SR = builder
-				.comment("SR 档保留的攻击强化比例（0.5 = 50%）。")
-				.defineInRange("atk_scale_sr", 0.35D, 0.0D, 1.0D);
-		HP_SCALE_SE = builder
-				.comment("SE 档保留的生命与护甲强化比例（0.5 = 50%）。")
-				.defineInRange("hp_scale_se", 0.55D, 0.0D, 1.0D);
-		ATK_SCALE_SE = builder
-				.comment("SE 档保留的攻击强化比例（0.5 = 50%）。")
-				.defineInRange("atk_scale_se", 0.55D, 0.0D, 1.0D);
-		HP_SCALE_SR_APOCRYPHA = builder
-				.comment("SR + SRA 档保留的生命与护甲强化比例（0.5 = 50%）。")
-				.defineInRange("hp_scale_sr_apocrypha", 0.55D, 0.0D, 1.0D);
-		ATK_SCALE_SR_APOCRYPHA = builder
-				.comment("SR + SRA 档保留的攻击强化比例（0.5 = 50%）。")
-				.defineInRange("atk_scale_sr_apocrypha", 0.35D, 0.0D, 1.0D);
-		HP_SCALE_SE_SR = builder
-				.comment("SE + SR 档保留的生命与护甲强化比例（0.5 = 50%）。")
-				.defineInRange("hp_scale_se_sr", 0.75D, 0.0D, 1.0D);
-		ATK_SCALE_SE_SR = builder
-				.comment("SE + SR 档保留的攻击强化比例（0.5 = 50%）。")
-				.defineInRange("atk_scale_se_sr", 0.75D, 0.0D, 1.0D);
-		HP_SCALE_FULL = builder
-				.comment("全模组档保留的生命与护甲强化比例（0.5 = 50%）。")
-				.defineInRange("hp_scale_full", 1.00D, 0.0D, 1.0D);
-		ATK_SCALE_FULL = builder
-				.comment("全模组档保留的攻击强化比例（0.5 = 50%）。")
-				.defineInRange("atk_scale_full", 1.00D, 0.0D, 1.0D);
-		HP_SCALE_FREE = builder
-				.comment("自由档保留的生命与护甲强化比例（0.5 = 50%）。")
-				.defineInRange("hp_scale_free", 0.50D, 0.0D, 2.0D);
-		ATK_SCALE_FREE = builder
-				.comment("自由档保留的攻击强化比例（0.5 = 50%）。")
-				.defineInRange("atk_scale_free", 0.50D, 0.0D, 2.0D);
-		builder.pop();
 
-		builder.comment("全局 TL 覆盖；修改会保存到当前存档。").push("threat_level");
 		SCALING_GLOBAL_TL = builder
 				.comment("-2 关闭 TL 接管；-1 自动；0～20 固定 TL。")
 				.defineInRange("global_tl", -1, -2, 20);
 		builder.pop();
 
-		builder.comment("====================================================================",
-				"02 TL 计算与生成",
-				"先看玩家与区块如何贡献难度，再看多人、区域与自然生成的修正。",
-				"卓越者的自然生成概率另见 [eximus]；Boss 自动分级参数另见 [boss_scaling]。",
-				"[player_challenge_factor]  玩家挑战因子（PCF）：装备、Boss 击杀、探索与资源",
-				"[chunk_difficulty_factor]  区块难度因子（CDF）：停留、击杀、死亡与空置衰减",
-				"[multiplayer]  多人难度：邻近玩家范围与 PCF 取值",
-				"[region_multiplier]  区域修正：出生区、维度、结构与刷怪笼",
-				"[leader_spawn]  区域首领的自然生成",
-				"====================================================================",
-				"玩家挑战因子（PCF）：按装备、击杀、探索和资源计分。").push("player_challenge_factor");
+		builder.comment("玩家与区块难度、区域修正和自然生成。").push("generation");
+		builder.comment("玩家挑战因子（PCF）：按装备、击杀、探索和资源计分。").push("player_challenge_factor");
+		builder.comment("计分权重、平滑与重置保护。").push("general");
 		PCF_EQUIPMENT_WEIGHT = builder
 				.comment("总权重、平滑与重置保护", "装备分在 PCF 中的权重。")
 				.defineInRange("equipment_weight", 0.30D, 0.0D, 1.0D);
@@ -511,6 +459,8 @@ public final class Config {
 		PCF_RESET_LOCK_CAP = builder
 				.comment("重置保护期间的 PCF 上限。")
 				.defineInRange("reset_lock_cap", 3.0D, 0.0D, 20.0D);
+		builder.pop();
+		builder.comment("护甲、攻击和附魔。").push("equipment");
 		PCF_ARMOR_PER_POINT = builder
 				.comment("装备：护甲、攻击和附魔", "玩家每点护甲计入的装备分。")
 				.defineInRange("armor_per_point", 0.64D, 0.0D, 100.0D);
@@ -529,6 +479,8 @@ public final class Config {
 		PCF_ENCHANT_CAP = builder
 				.comment("附魔计入的装备分上限。")
 				.defineInRange("enchant_cap", 4.0D, 0.0D, 100.0D);
+		builder.pop();
+		builder.comment("Boss 击杀分与自动分级共用名单。").push("boss");
 		PCF_BOSS_CAP = builder
 				.comment("Boss：计分上限、单项分数和 Mod Boss 共用名单", "Boss 击杀分上限。")
 				.defineInRange("boss_cap", 20.0D, 0.0D, 100.0D);
@@ -551,6 +503,8 @@ public final class Config {
 				.comment("用于击杀计分与自动分级的模组 Boss 实体 ID。")
 				.defineListAllowEmpty("mod_boss_ids", DEFAULT_MOD_BOSS_IDS,
 				element -> element instanceof String);
+		builder.pop();
+		builder.comment("维度、群系和边际收益。").push("exploration");
 		PCF_NETHER_ENTRY_SCORE = builder
 				.comment("探索：维度、群系与边际收益", "首次进入下界的探索分。")
 				.defineInRange("nether_entry_score", 4.0D, 0.0D, 100.0D);
@@ -569,6 +523,8 @@ public final class Config {
 		PCF_BIOME_DIMINISH_2 = builder
 				.comment("超过此群系数量后，每个按五分之一计。")
 				.defineInRange("biome_diminish_2", 20, 1, 100000);
+		builder.pop();
+		builder.comment("钻石、远古残骸及模组材料。").push("resources");
 		PCF_DIAMOND_PER_UNIT = builder
 				.comment("资源：钻石、残骸和 Mod 材料", "每个钻石的初始资源分。")
 				.defineInRange("diamond_per_unit", 0.3D, 0.0D, 100.0D);
@@ -597,7 +553,7 @@ public final class Config {
 				.comment("用于资源计分的物品 ID。")
 				.defineListAllowEmpty("mod_material_ids", DEFAULT_MOD_MATERIAL_IDS,
 				element -> element instanceof String);
-		builder.pop();
+		builder.pop(2);
 
 		builder.comment("区块难度因子（CDF）：有人时增长，空置时衰减。").push("chunk_difficulty_factor");
 		CDF_RISE_RATE = builder
@@ -662,7 +618,7 @@ public final class Config {
 				.defineInRange("spawner", 0.3D, 0.0D, 100.0D);
 		builder.pop();
 
-		builder.comment("区域首领的生成概率。").push("leader_spawn");
+		builder.comment("卓越者与区域首领的自然生成概率。").push("advanced_spawns");
 		LEADER_GENERAL_NATURAL_CHANCE = builder
 				.comment("普通敌对生物自然生成时成为区域首领的概率（0.001 = 0.1%）。")
 				.defineInRange("natural_chance", 0.001D, 0.0D, 1.0D);
@@ -672,44 +628,77 @@ public final class Config {
 		LEADER_BASTION_EXTRA_CHANCE = builder
 				.comment("堡垒保底首领之外，每只猪灵蛮兵成为首领的概率（0.1 = 10%）。")
 				.defineInRange("bastion_extra_chance", 0.10D, 0.0D, 1.0D);
+		EXIMUS_NATURAL_SPAWN_CHANCE = builder
+				.comment("符合条件的自然生成单位成为卓越者的概率（0.05 = 5%）。")
+				.defineInRange("eximus_chance", 0.05D, 0.0D, 1.0D);
+		builder.pop(2);
+
+		builder.comment("生命、攻击、护甲与共享成长基准。").push("growth");
+		builder.comment("生态档保留的强化比例。系数 0 不增加，1 保留全部增量。").push("environment_scaling");
+		HP_SCALE_SR = builder
+				.comment("SR 档保留的生命与护甲强化比例（0.5 = 50%）。")
+				.defineInRange("hp_scale_sr", 0.35D, 0.0D, 1.0D);
+		ATK_SCALE_SR = builder
+				.comment("SR 档保留的攻击强化比例（0.5 = 50%）。")
+				.defineInRange("atk_scale_sr", 0.35D, 0.0D, 1.0D);
+		HP_SCALE_SE = builder
+				.comment("SE 档保留的生命与护甲强化比例（0.5 = 50%）。")
+				.defineInRange("hp_scale_se", 0.55D, 0.0D, 1.0D);
+		ATK_SCALE_SE = builder
+				.comment("SE 档保留的攻击强化比例（0.5 = 50%）。")
+				.defineInRange("atk_scale_se", 0.55D, 0.0D, 1.0D);
+		HP_SCALE_SR_APOCRYPHA = builder
+				.comment("SR + SRA 档保留的生命与护甲强化比例（0.5 = 50%）。")
+				.defineInRange("hp_scale_sr_apocrypha", 0.55D, 0.0D, 1.0D);
+		ATK_SCALE_SR_APOCRYPHA = builder
+				.comment("SR + SRA 档保留的攻击强化比例（0.5 = 50%）。")
+				.defineInRange("atk_scale_sr_apocrypha", 0.35D, 0.0D, 1.0D);
+		HP_SCALE_SE_SR = builder
+				.comment("SE + SR 档保留的生命与护甲强化比例（0.5 = 50%）。")
+				.defineInRange("hp_scale_se_sr", 0.75D, 0.0D, 1.0D);
+		ATK_SCALE_SE_SR = builder
+				.comment("SE + SR 档保留的攻击强化比例（0.5 = 50%）。")
+				.defineInRange("atk_scale_se_sr", 0.75D, 0.0D, 1.0D);
+		HP_SCALE_FULL = builder
+				.comment("全模组档保留的生命与护甲强化比例（0.5 = 50%）。")
+				.defineInRange("hp_scale_full", 1.00D, 0.0D, 1.0D);
+		ATK_SCALE_FULL = builder
+				.comment("全模组档保留的攻击强化比例（0.5 = 50%）。")
+				.defineInRange("atk_scale_full", 1.00D, 0.0D, 1.0D);
+		HP_SCALE_FREE = builder
+				.comment("自由档保留的生命与护甲强化比例（0.5 = 50%）。")
+				.defineInRange("hp_scale_free", 0.50D, 0.0D, 2.0D);
+		ATK_SCALE_FREE = builder
+				.comment("自由档保留的攻击强化比例（0.5 = 50%）。")
+				.defineInRange("atk_scale_free", 0.50D, 0.0D, 2.0D);
 		builder.pop();
 
-		builder.comment("====================================================================",
-				"03 生物成长",
-				"查普通单位、卓越者、区域首领和 Boss 的生命、攻击、护甲与共享基准。",
-				"[normal_health_multiplier_per_tl]  普通生物：生命倍率",
-				"[normal_attack_multiplier_per_tl]  普通生物：攻击倍率",
-				"[monster_armor_per_tl]  普通与卓越者共用：护甲",
-				"[monster_toughness_per_tl]  普通与卓越者共用：韧性",
-				"[eximus_health_multiplier_per_tl]  卓越者：额外生命倍率",
-				"[eximus]  卓越者：附加属性、护盾及自然生成概率",
-				"[regional_boss_scaling]  区域首领：生命、攻击与 PCF 参数",
-				"[boss_scaling]  Boss：生命、攻击与 Mod Boss 自动分级",
-				"[health_multiplier_per_tl]  共享曲线：生命基准",
-				"[attack_multiplier_per_tl]  共享曲线：攻击基准",
-				"[attribute_caps]  通用属性上限",
-				"====================================================================");
+		builder.push("normal");
 		NORMAL_HEALTH_MULTIPLIER_PER_TL = defineFormulaTable(builder,
-				"normal_health_multiplier_per_tl", "普通生物的生命倍率",
+				"health", "普通生物的生命倍率",
 				ThreatLevelTables::normalHealthMultiplier, 0.0D, 10_000.0D);
 
 		NORMAL_ATTACK_MULTIPLIER_PER_TL = defineFormulaTable(builder,
-				"normal_attack_multiplier_per_tl", "普通生物的攻击倍率",
+				"attack", "普通生物的攻击倍率",
 				ThreatLevelTables::normalAttackMultiplier, 0.0D, 10_000.0D);
 
+		builder.pop();
+		builder.push("shared");
 		MONSTER_ARMOR_PER_TL = defineFormulaTable(builder,
-				"monster_armor_per_tl", "普通生物与卓越者的目标护甲（点）",
+				"armor", "普通生物与卓越者的目标护甲（点）",
 				ThreatLevelTables::armor, 0.0D, 10_000.0D);
 
 		MONSTER_TOUGHNESS_PER_TL = defineFormulaTable(builder,
-				"monster_toughness_per_tl", "普通生物与卓越者的目标护甲韧性（点）",
+				"toughness", "普通生物与卓越者的目标护甲韧性（点）",
 				ThreatLevelTables::toughness, 0.0D, 10_000.0D);
 
+		builder.pop();
+		builder.push("eximus");
 		EXIMUS_HEALTH_MULTIPLIER_PER_TL = defineFormulaTable(builder,
-				"eximus_health_multiplier_per_tl", "卓越者的额外生命倍率",
+				"health", "卓越者的额外生命倍率",
 				ThreatLevelTables::eximusHealthMultiplier, 0.0D, 10_000.0D);
 
-		builder.comment("卓越者的属性、护盾和自然生成。").push("eximus");
+		builder.comment("卓越者的附加属性。").push("attributes");
 		EXIMUS_ARMOR_BONUS = builder
 				.comment("卓越者额外护甲（点）。")
 				.defineInRange("armor_bonus", 15.0D, 0.0D, 10_000.0D);
@@ -723,17 +712,11 @@ public final class Config {
 				.comment("卓越者移速加成（0.05 = 5%）。")
 				.defineInRange("speed_bonus", 0.05D, -1.0D, 10.0D);
 		EXIMUS_XP_MULTIPLIER = builder
-				.comment("旧经验倍率，当前不生效。经验调整见 threat_rewards.experience。")
+				.comment("旧经验倍率，当前不生效。经验调整见 rewards.threat_rewards.experience。")
 				.defineInRange("xp_multiplier", 2.0D, 0.0D, 1000.0D);
-		EXIMUS_SHIELD_TL20_RATIO = builder
-				.comment("TL20 卓越护盾占最大生命的比例（0.75 = 75%）。")
-				.defineInRange("eximus_shield_tl20_ratio", 0.75D, 0.0D, 10.0D);
-		EXIMUS_NATURAL_SPAWN_CHANCE = builder
-				.comment("符合条件的自然生成单位成为卓越者的概率（0.05 = 5%）。")
-				.defineInRange("natural_spawn_chance", 0.05D, 0.0D, 1.0D);
-		builder.pop();
+		builder.pop(2);
 
-		builder.comment("区域首领的生命和攻击；改动生命或 PCF 参数会启用对应的自定义生命锚点。").push("regional_boss_scaling");
+		builder.comment("区域首领的生命和攻击；改动生命或 PCF 参数会启用对应的自定义生命锚点。").push("regional_leader");
 		LEADER_ZOMBIE_MULTIPLIER = builder
 				.comment("领袖僵尸及其他未单独设定首领的自定义生命倍率基准。")
 				.defineInRange("leader_zombie", 1050.0D, 1.0D, 100_000.0D);
@@ -760,7 +743,7 @@ public final class Config {
 				.defineInRange("pcf_scale_divisor", 28.0D, 1.0D, 1000.0D);
 		builder.pop();
 
-		builder.comment("Boss 的生命、攻击和自动分级；修改自定义生命项才会覆盖默认公式。").push("boss_scaling");
+		builder.comment("Boss 的生命、攻击和自动分级；修改自定义生命项才会覆盖默认公式。").push("boss");
 		BOSS_WARDEN_MULTIPLIER = builder
 				.comment("监守者的自定义 TL20 生命倍率。")
 				.defineInRange("warden", 70.0D, 1.0D, 100_000.0D);
@@ -795,7 +778,8 @@ public final class Config {
 
 		double[] mTable = {1.0, 1.3, 1.6, 2.3, 2.9, 3.9, 4.9, 6.2, 7.4, 9.1, 10.7, 12.6, 14.8, 17.4, 20.3,
 				23.5, 27.4, 31.6, 36.4, 41.9, 48.0};
-		builder.comment("卓越者、区域首领和 Boss 共用的生命成长基准。").push("health_multiplier_per_tl");
+		builder.push("shared");
+		builder.comment("卓越者、区域首领和 Boss 共用的生命成长基准。").push("health");
 		for (int i = 0; i < 21; i++) {
 			HEALTH_MULTIPLIER_PER_TL[i] = builder.comment("TL" + i + " 的共享生命基准倍率。").defineInRange("tl" + i, mTable[i], 0.0D, 10_000.0D);
 		}
@@ -805,11 +789,11 @@ public final class Config {
 		// A' = 1 + (v2.6值 − 1) × 0.772；TL20 = 16.44（僵尸对满配 ≈8 次致死）。口径见交接文档 §5.6 / §13。
 		double[] aTable = {1.0, 1.0, 1.08, 1.15, 1.31, 1.46, 1.62, 1.85, 2.08, 2.39, 2.70, 3.16, 3.86,
 				4.71, 5.63, 6.79, 8.26, 9.88, 11.81, 14.12, 16.44};
-		builder.comment("卓越者、区域首领和 Boss 共用的攻击成长基准。").push("attack_multiplier_per_tl");
+		builder.comment("卓越者、区域首领和 Boss 共用的攻击成长基准。").push("attack");
 		for (int i = 0; i < 21; i++) {
 			ATTACK_MULTIPLIER_PER_TL[i] = builder.comment("TL" + i + " 的共享攻击基准倍率。").defineInRange("tl" + i, aTable[i], 0.0D, 10_000.0D);
 		}
-		builder.pop();
+		builder.pop(2);
 
 		builder.comment("护甲、韧性与最大生命的属性上限。").push("attribute_caps");
 		ENABLE_ATTRIBUTE_CAP_OVERRIDE = builder
@@ -824,22 +808,10 @@ public final class Config {
 		MAX_HEALTH_MAX_VALUE = builder
 				.comment("最大生命属性上限（点）。")
 				.defineInRange("max_health_max_value", 1_000_000.0D, 1024.0D, 10_000_000.0D);
-		builder.pop();
+		builder.pop(2);
 
-		builder.comment("====================================================================",
-				"04 战斗规则与技能",
-				"先看减伤和目标规则，再看各自独立的技能池与传奇抗性。",
-				"区域首领技能池与 Boss 传奇动作单独运行；当前没有对应的完整逐技能 TOML 配置表。",
-				"[damage_reduction]  护甲减伤公式与共用腐蚀规则",
-				"[magic_resistance]  ST 魔法抗性：规则与三套 TL 表",
-				"[player_armor]  玩家原版护甲重填",
-				"[skill_targeting]  怪物技能的目标与支援规则",
-				"[tl_abilities]  普通与卓越者：TL 基础能力",
-				"[boss_abilities]  Boss 常规能力",
-				"[legendary_resistance]  区域首领与 Boss：基础传奇抗性",
-				"[boss_legendary_resistance]  Boss：传奇抗性升级",
-				"====================================================================",
-				"护甲减伤与腐蚀。有效护甲 = 护甲 ×（1 + 韧性 ÷ 协同除数）。").push("damage_reduction");
+		builder.comment("承伤公式、法抗及卓越护盾。").push("defense");
+		builder.comment("护甲减伤与腐蚀。有效护甲 = 护甲 ×（1 + 韧性 ÷ 协同除数）。").push("damage_reduction");
 		ENABLE_CUSTOM_ARMOR_FORMULA = builder
 				.comment("总开关与共用公式常量", "启用 ST 护甲减伤公式。关闭后使用原版公式。")
 				.define("enable_custom_armor_formula", true);
@@ -873,6 +845,7 @@ public final class Config {
 		builder.pop();
 
 		builder.comment("ST 法抗作用于符合条件的绕甲伤害。").push("magic_resistance");
+		builder.push("general");
 		MAGIC_RESISTANCE_ENABLED = builder
 				.comment("总开关、生态缩放与上限", "启用 ST 法抗结算，含法障与破法。")
 				.define("enable", true);
@@ -882,6 +855,7 @@ public final class Config {
 		MAGIC_RESISTANCE_HARD_CAP_PERCENT = builder
 				.comment("最终 ST 法抗上限（%）。")
 				.defineInRange("hard_cap_percent", 90.0D, 0.0D, 100.0D);
+		builder.pop();
 		NORMAL_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "normal", "普通生物", "普通生物与 TL10 以下区域首领",
 				formulaDefaults(ThreatLevelTables::normalMagicResistance));
 		EXIMUS_MAGIC_RESISTANCE_PER_TL = defineMagicResistanceTable(builder, "eximus", "卓越者", "卓越者",
@@ -895,7 +869,13 @@ public final class Config {
 				.comment("重设原版玩家盔甲的护甲和韧性。")
 				.define("enabled", true);
 		builder.pop();
+		builder.comment("卓越者吸收伤害的护盾。").push("eximus_shield");
+		EXIMUS_SHIELD_TL20_RATIO = builder
+				.comment("TL20 卓越护盾占最大生命的比例（0.75 = 75%）。")
+				.defineInRange("eximus_shield_tl20_ratio", 0.75D, 0.0D, 10.0D);
+		builder.pop(2);
 
+		builder.comment("目标规则与独立技能池。").push("skills");
 		builder.comment("怪物技能选择攻击和支援目标的规则。").push("skill_targeting");
 		DIRECTIONAL_SKILL_HOSTILITY = builder
 				.comment("启用后，攻击只作用于施法者的仇恨目标，支援排除这些目标。创造和旁观玩家始终排除。")
@@ -920,9 +900,14 @@ public final class Config {
 		builder.pop();
 
 		builder.comment("Boss 常规能力；权重为 0 时不参与新抽取。").push("boss_abilities");
+		builder.push("general");
 		BOSS_ABILITIES_ENABLED = builder
 				.comment("启用 Boss 常规能力的抽取和效果。")
 				.define("enable", true);
+		BOSS_ABILITY_EXCLUSIVE_WEIGHT = builder
+				.comment("Boss 专属常规能力的抽取权重倍率。")
+				.defineInRange("exclusive_weight_multiplier", 1.5D, 0.0D, 10.0D);
+		builder.pop();
 		BOSS_VERDICT_RAY = defineBossCast(builder, "verdict_ray", "裁决射线", 145, 22, 180);
 		BOSS_COLLAPSE_MARK = defineBossCast(builder, "collapse_mark", "坍缩印记", 220, 25, 160);
 		builder.comment("裂界环击").push("sundering_ring");
@@ -1014,9 +999,6 @@ public final class Config {
 				.comment("法术吞噬对原版魔法和间接魔法伤害的减伤（%）。")
 				.defineInRange("damage_reduction_percent", 18.0D, 0.0D, 100.0D);
 		builder.pop();
-		BOSS_ABILITY_EXCLUSIVE_WEIGHT = builder
-				.comment("Boss 专属常规能力的抽取权重倍率。")
-				.defineInRange("exclusive_weight_multiplier", 1.5D, 0.0D, 10.0D);
 		builder.comment("翼压风暴").push("wing_gale");
 		BOSS_WING_GALE = defineBossCastValues(builder, 220, 18, 160);
 		BOSS_WING_GALE_PUSH = builder
@@ -1071,12 +1053,14 @@ public final class Config {
 		builder.pop();
 
 		builder.comment("Boss 传奇抗性升级；权重为 0 时不参与新抽取。").push("boss_legendary_resistance");
+		builder.push("general");
 		BOSS_RESISTANCE_UPGRADES_ENABLED = builder
 				.comment("启用 Boss 传奇抗性的升级抽取和效果。")
 				.define("enable", true);
 		BOSS_COMBINED_REDUCTION_CAP = builder
 				.comment("Boss 常规能力与传奇抗性的合并减伤上限（%）。")
 				.defineInRange("combined_reduction_cap_percent", 35.0D, 0.0D, 100.0D);
+		builder.pop();
 		builder.comment("基础传奇抗性").push("legendary_resistance");
 		BOSS_RESISTANCE_BASE_WEIGHT = builder
 				.comment("基础传奇抗性的抽取权重。")
@@ -1145,23 +1129,18 @@ public final class Config {
 				.defineInRange("damage_reduction_percent", 50.0D, 0.0D, 100.0D);
 		builder.pop();
 		BOSS_RESISTANCE_UPGRADE_VALUES = com.summy.threat.boss.BossResistanceUpgradeConfig.define(builder);
-		builder.pop();
+		builder.pop(2);
 
-		builder.comment("====================================================================",
-				"05 掉落与装备",
-				"先看普通掉落和经验，再看专属材料、卓越装备和星渊棱晶。",
-				"[threat_rewards]  TL 战利品、战斗经验和回响碎片",
-				"[equipment_drops]  卓越精华和星渊棱晶的基础掉落",
-				"[eximus_equipment]  卓越装备升级与固定能力",
-				"[star_prism]  星渊棱晶抽取与三系词条",
-				"====================================================================",
-				"仅强化过的 TL1 及以上生物获得 TL 奖励。").push("threat_rewards");
+		builder.comment("普通掉落、经验与专属材料。").push("rewards");
+		builder.comment("仅强化过的 TL1 及以上生物获得 TL 奖励。").push("threat_rewards");
 		TL_REWARDS_ENABLED = builder
 				.comment("启用 TL 掉落与经验加成、回响碎片 TL 档位。")
 				.define("enable", true);
+		builder.comment("战斗经验球合并选项。").push("experience_settings");
 		BATTLE_ORB_MERGE_ENABLED = builder
 				.comment("按每次发放合并战斗经验球，保留末影龙分波。安装 Clumps 时不生效。")
 				.define("merge_battle_orbs", true);
+		builder.pop();
 		TL_MATERIAL_REWARD = defineFormulaTable(builder, "materials", "白名单材料的掉落数量倍率",
 				ThreatRewardRules::materialMultiplier, 1.0D, 64.0D);
 		TL_RARE_REWARD = defineFormulaTable(builder, "rare_chance", "已适配稀有池的掉落概率倍率（含抢夺）",
@@ -1226,8 +1205,9 @@ public final class Config {
 		BOSS_PRISM_TL_THRESHOLD = builder
 				.comment("Boss 卓越精华与星渊棱晶共用的 TL 分档阈值。")
 				.defineInRange("boss_prism_tl_threshold", 10, 0, 20);
-		builder.pop();
+		builder.pop(2);
 
+		builder.comment("卓越装备、星渊棱晶和词条数值。").push("equipment");
 		builder.comment("卓越装备的升级与能力。").push("eximus_equipment");
 		EXIMUS_EQUIPMENT_ENABLED = builder
 				.comment("启用卓越装备系统。关闭后停用相关配方与效果，保留装备数据。")
@@ -1260,7 +1240,7 @@ public final class Config {
 				.comment("被标记目标的承伤增幅（%）。")
 				.defineInRange("shared_mark_damage_percent", 10.0D, 0.0D, 100.0D);
 		ARMOR_DURABILITY_CAP_DIVISOR = builder
-				.comment("最大耐久除以此值，向上取整，再按下方区间限制。")
+				.comment("最大耐久除以此值，向上取整，再按配置区间限制。")
 				.defineInRange("armor_durability_cap_divisor", 100, 1, 1000);
 		ARMOR_DURABILITY_CAP_MIN = builder
 				.comment("单次耐久损耗上限的最小值。")
@@ -1292,37 +1272,47 @@ public final class Config {
 		STAR_PRISM_ADVANCED_TIER_III_WEIGHT = builder
 				.comment("高级刷新抽到 III 阶词条的权重。")
 				.defineInRange("advanced_tier_iii_weight", 15.0D, 0.0D, 1000.0D);
+		builder.push("weights");
 		for (int i = 0; i < STAR_PRISM_AFFIX_WEIGHTS.length; i++) {
-			String id = StarPrismAffixes.all().get(i).id();
+			var affix = StarPrismAffixes.all().get(i);
+			builder.push(affix.category().id());
 			STAR_PRISM_AFFIX_WEIGHTS[i] = builder
 					.comment("该词条的抽取权重；0 仅阻止后续抽取。")
-					.defineInRange("weights." + id, 1.0D, 0.0D, 1000.0D);
+					.defineInRange(affix.id(), 1.0D, 0.0D, 1000.0D);
+			builder.pop();
 		}
+		builder.pop();
+		builder.push("values");
 		for (int i = 0; i < STAR_PRISM_DOUBLE_VALUES.length; i++) {
 			StarPrismConfigDefinitions.DoubleDef definition =
 					StarPrismConfigDefinitions.DOUBLE_VALUES.get(i);
+			String key = definition.key();
+			int separator = key.lastIndexOf('.');
+			String parent = key.substring(0, separator);
+			builder.push(parent);
 			STAR_PRISM_DOUBLE_VALUES[i] = builder
 					.comment(definition.comment())
-					.defineInRange("values." + definition.key(), definition.defaultValue(),
+					.defineInRange(key.substring(separator + 1), definition.defaultValue(),
 							definition.min(), definition.max());
+			builder.pop(parent.split("\\.").length);
 		}
 		for (int i = 0; i < STAR_PRISM_INT_VALUES.length; i++) {
 			StarPrismConfigDefinitions.IntDef definition =
 					StarPrismConfigDefinitions.INT_VALUES.get(i);
+			String key = definition.key();
+			int separator = key.lastIndexOf('.');
+			String parent = key.substring(0, separator);
+			builder.push(parent);
 			STAR_PRISM_INT_VALUES[i] = builder
 					.comment(definition.comment())
-					.defineInRange("values." + definition.key(), definition.defaultValue(),
+					.defineInRange(key.substring(separator + 1), definition.defaultValue(),
 							definition.min(), definition.max());
+			builder.pop(parent.split("\\.").length);
 		}
-		builder.pop();
+		builder.pop(3);
 
-		builder.comment("====================================================================",
-				"06 兼容与日志",
-				"集中查第三方专项参数和诊断输出。",
-				"[cataclysm_boss_intake]  灾变 Boss：生命锚点与受伤限制适配",
-				"[combat_log]  战斗日志",
-				"====================================================================",
-				"灾变限伤 Boss 的生命和承伤适配；TL0、未缩放和 NONE 保留原设。").push("cataclysm_boss_intake");
+		builder.comment("模组专项适配与诊断输出。").push("compatibility");
+		builder.comment("灾变限伤 Boss 的生命和承伤适配；TL0、未缩放和 NONE 保留原设。").push("cataclysm_boss_intake");
 		CATACLYSM_INTAKE_ENABLED = builder
 				.comment("启用灾变限伤 Boss 的 ST 适配。")
 				.define("enabled", true);
@@ -1344,7 +1334,7 @@ public final class Config {
 		LOG_PLAYER_TAKEN = builder
 				.comment("记录玩家逐击承伤。关闭不影响战斗统计。")
 				.define("log_player_taken", true);
-		builder.pop();
+		builder.pop(2);
 
 		SPEC = builder.build();
 	}
@@ -1396,11 +1386,13 @@ public final class Config {
 			throw new IllegalArgumentException("法抗 TL 表必须包含 21 项：" + prefix);
 		}
 		ForgeConfigSpec.DoubleValue[] values = new ForgeConfigSpec.DoubleValue[21];
+		builder.comment(heading + "的逐级法抗。").push(prefix);
 		for (int tl = 0; tl < defaults.length; tl++) {
 			String comment = target + "在 TL" + tl + " 的法抗（%）。";
-			values[tl] = builder.comment(tl == 0 ? new String[] {heading, comment} : new String[] {comment})
-					.defineInRange(prefix + "_tl" + tl, defaults[tl], 0.0D, 100.0D);
+			values[tl] = builder.comment(comment)
+					.defineInRange("tl" + tl, defaults[tl], 0.0D, 100.0D);
 		}
+		builder.pop();
 		return values;
 	}
 
