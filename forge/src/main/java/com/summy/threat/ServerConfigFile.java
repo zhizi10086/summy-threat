@@ -25,22 +25,28 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** 仅给 ST 的 SERVER 配置接入迁移；仍由 Forge 管理装载、同步和卸载。 */
 final class ServerConfigFile extends ModConfig {
+	static final String NAME = SummyThreat.MOD_ID + "-server.toml";
 	private final ConfigFileTypeHandler handler;
 
 	ServerConfigFile(ModContainer container) {
-		super(Type.SERVER, Config.SPEC, container);
+		super(Type.SERVER, Config.SPEC, container, NAME);
 		handler = new ConfigFileTypeHandler() {
 			@Override
 			public Function<ModConfig, CommentedFileConfig> reader(Path directory) {
 				return modConfig -> open(directory.resolve(modConfig.getFileName()), container);
 			}
 		};
+	}
+
+	static Path templatePath() {
+		return FMLPaths.GAMEDIR.get().resolve(FMLConfig.defaultConfigPath()).resolve(NAME);
 	}
 
 	@Override
@@ -55,7 +61,7 @@ final class ServerConfigFile extends ModConfig {
 		try {
 			Files.createDirectories(path.getParent());
 			if (Files.notExists(path)) {
-				Path template = FMLPaths.GAMEDIR.get().resolve(FMLConfig.defaultConfigPath()).resolve(getFileName());
+				Path template = templatePath();
 				if (Files.exists(template)) {
 					Files.copy(template, path);
 				}
@@ -108,6 +114,14 @@ final class ServerConfigFile extends ModConfig {
 		}
 
 		synchronized boolean reload() {
+			return load(true);
+		}
+
+		synchronized void readTemplate() {
+			load(false);
+		}
+
+		private boolean load(boolean writeCorrections) {
 			try {
 				boolean exists = Files.exists(path);
 				String source = exists ? Files.readString(path) : "";
@@ -116,7 +130,7 @@ final class ServerConfigFile extends ModConfig {
 				}
 				var edited = newConfig();
 				TomlFormat.instance().createParser().parse(source, edited, ParsingMode.REPLACE);
-				if (ServerConfigLayout.normalize(edited, Config.SPEC)) {
+				if (ServerConfigLayout.normalize(edited, Config.SPEC) && writeCorrections) {
 					if (exists && !source.isBlank() && lastWritten == null) {
 						// 首次迁移前保留原文件，供管理员核对或回退。
 						Path backup = path.resolveSibling(path.getFileName() + ".before-configured-layout.bak");
@@ -128,14 +142,40 @@ final class ServerConfigFile extends ModConfig {
 				} else {
 					lastWritten = source;
 				}
-				config.valueMap().clear();
-				config.valueMap().putAll(edited.valueMap());
-				config.commentMap().clear();
-				config.commentMap().putAll(edited.commentMap());
+				replaceContents(edited);
 				return true;
 			} catch (IOException e) {
 				throw new UncheckedIOException(e);
 			}
+		}
+
+		/** 按现有格式一次写入整批草稿，写入成功后才更新运行值。 */
+		void applyEdits(Map<List<String>, Object> updates) {
+			boolean changed;
+			synchronized (this) {
+				var edited = newConfig();
+				TomlFormat.instance().createParser().parse(new TomlWriter().writeToString(config), edited, ParsingMode.REPLACE);
+				updates.forEach((key, value) -> edited.set(key, value instanceof Enum<?> option ? option.name() : value));
+				ServerConfigLayout.normalize(edited, Config.SPEC);
+				String serialized = new TomlWriter().writeToString(edited);
+				changed = !serialized.equals(lastWritten);
+				if (changed) {
+					try {
+						write(serialized);
+					} catch (IOException e) {
+						throw new UncheckedIOException(e);
+					}
+					replaceContents(edited);
+				}
+			}
+			if (changed) onBulkEdit.accept(this);
+		}
+
+		private void replaceContents(CommentedConfig edited) {
+			config.valueMap().clear();
+			config.valueMap().putAll(edited.valueMap());
+			config.commentMap().clear();
+			config.commentMap().putAll(edited.commentMap());
 		}
 
 		@Override
@@ -179,6 +219,7 @@ final class ServerConfigFile extends ModConfig {
 		}
 
 		private void write(String serialized) throws IOException {
+			Files.createDirectories(path.getParent());
 			// 完整 TOML 写完再替换；监听器和其他读者看不到中途截断的文件。
 			Path temporary = Files.createTempFile(path.getParent(), "summy-threat-config-", ".tmp");
 			try {

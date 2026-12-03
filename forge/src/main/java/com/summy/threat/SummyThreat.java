@@ -81,6 +81,9 @@ public class SummyThreat {
 	public SummyThreat(FMLJavaModLoadingContext context) {
 		// SERVER 档配置：文件生成在存档的 serverconfig/summy_threat-server.toml
 		context.getContainer().addConfig(new ServerConfigFile(context.getContainer()));
+		net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
+				net.minecraftforge.api.distmarker.Dist.CLIENT,
+				() -> () -> com.summy.threat.client.config.ThreatConfigClient.register(context));
 
 		IEventBus modBus = context.getModEventBus();
 		// B15 材料注册。
