@@ -65,6 +65,7 @@ public final class BossCombat {
 	private static final String AEGIS_STATE = "summy_threat:boss_aegis";
 	private static final String BASTION_DISABLED = "summy_threat:boss_bastion_disabled_until";
 	private static final String PRESSURE_ACTIVE = "pressure_active";
+	private static final String CHAIN_AIM = "aim";
 	private static final UUID PRESSURE_SPEED = UUID.fromString("6f5c1a2e-b055-4a0b-9d1e-000000000001");
 	private static final double SEEK_RANGE = 24.0D;
 	private static final Map<LivingEntity, Cast> CASTS = new HashMap<>();
@@ -202,7 +203,11 @@ public final class BossCombat {
 		}
 		Cast cast = CASTS.get(owner);
 		if (cast != null) {
-			if (now >= cast.impact) {
+			if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT && !LeaderTargeting.isTarget(owner, cast.target)) {
+				// 失去目标资格即取消本次锁定，起手时已经登记的冷却照常走。
+				CASTS.remove(owner, cast);
+				SkillVisuals.clear(owner, cast.ability.id, CHAIN_AIM);
+			} else if (now >= cast.impact) {
 				resolveCast(owner, level, cast);
 			} else {
 				showCast(owner, cast, now, ThreatVisualEntity.WARNING);
@@ -375,9 +380,7 @@ public final class BossCombat {
 			return;
 		}
 		if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT) {
-			if (cast.target.isAlive() && cast.target.level() == owner.level()) {
-				showChainMarker(owner, cast.target, "aim", phase, progress);
-			}
+			showChainMarker(owner, cast.target, CHAIN_AIM, phase, progress);
 			return;
 		}
 		Vec3 visualOrigin = (cast.ability == BossAbilityId.GRAVITY_TETHER || cast.ability == BossAbilityId.DOMINION_ROAR)
@@ -421,7 +424,7 @@ public final class BossCombat {
 			return;
 		}
 		if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT) {
-			SkillVisuals.finish(owner, cast.ability.id, "aim");
+			SkillVisuals.finish(owner, cast.ability.id, CHAIN_AIM);
 			var first = cast.target;
 			if (first.level() == level && LeaderTargeting.isTarget(owner, first)
 					&& first.distanceToSqr(owner) <= SEEK_RANGE * SEEK_RANGE

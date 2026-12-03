@@ -77,6 +77,15 @@ public final class SkillVisuals {
 		}
 	}
 
+	/** 目标已失效时立即移除指定提示，不影响同一技能的其他阶段。 */
+	public static void clear(LivingEntity owner, String id, String slot) {
+		var owned = OWNED.get(owner);
+		var visual = owned == null ? null : owned.remove(new Slot(id, slot));
+		if (visual != null) {
+			visual.discard();
+		}
+	}
+
 	public static void clear(LivingEntity owner, String id) {
 		var owned = OWNED.get(owner);
 		if (owned != null) {
