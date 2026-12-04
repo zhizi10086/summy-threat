@@ -7,6 +7,7 @@ import com.summy.threat.ability.AbilityEffects;
 import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
+import com.summy.threat.scaling.ScalingState;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -39,7 +40,7 @@ import java.util.UUID;
  *
  * <p>数值按配置表图片的等级曲线：{@code d = TL}、{@code f1(d)=1+0.0015d⁴}，
  * 45–50 用 {@code g} 插值、>50 用 {@code f2(d)=1+260d^0.9}；当前 TL 上限 20，
- * 以 {@code f1(20)=241} 归一化、TL20 锚点由配置决定（默认 75%）。
+ * 以 {@code f1(20)=241} 归一化、TL20 锚点由配置决定（仅 SE 默认 50%，其他默认 75%）。
  *
  * <p>承伤在 {@link LivingDamageEvent}（HIGHEST）里、护甲/附魔/吸收之后扣，
  * 不可再生；破盾/死亡/重缩放时清除属性快照地板，负向 modifier 重新生效。
@@ -72,7 +73,7 @@ public final class EximusShield {
 	}
 
 	public static boolean isActive(LivingEntity entity) {
-		return com.summy.threat.scaling.ScalingState.enabled() && isEximus(entity) && current(entity) > 0.0D;
+		return ScalingState.enabled() && isEximus(entity) && current(entity) > 0.0D;
 	}
 
 	public static double current(LivingEntity entity) {
@@ -93,7 +94,9 @@ public final class EximusShield {
 		int d = Math.max(0, Math.min(20, tl));
 		double value = f(d);
 		double anchor = f(20);
-		double ratio = Config.EXIMUS_SHIELD_TL20_RATIO.get() * value / anchor;
+		double configured = (ScalingState.tier() == ScalingState.Tier.SE
+				? Config.EXIMUS_SHIELD_TL20_RATIO_SE : Config.EXIMUS_SHIELD_TL20_RATIO).get();
+		double ratio = configured * value / anchor;
 		return Math.max(0.0D, Math.min(10.0D, ratio));
 	}
 

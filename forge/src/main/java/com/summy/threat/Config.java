@@ -94,6 +94,7 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_SPEED_BONUS;
 	/** 卓越者：卓越护盾在 TL20 时占最大生命的比例（等级曲线 f1 归一化） */
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_SHIELD_TL20_RATIO;
+	public static final ForgeConfigSpec.DoubleValue EXIMUS_SHIELD_TL20_RATIO_SE;
 	/** 卓越者：自然生成概率 */
 	public static final ForgeConfigSpec.DoubleValue EXIMUS_NATURAL_SPAWN_CHANCE;
 
@@ -853,8 +854,11 @@ public final class Config {
 		builder.pop();
 		builder.comment("卓越者吸收伤害的护盾。").push("eximus_shield");
 		EXIMUS_SHIELD_TL20_RATIO = builder
-				.comment("TL20 卓越护盾占最大生命的比例（0.75 = 75%）。")
+				.comment("除 SE 档外，TL20 卓越护盾占最大生命的比例（0.75 = 75%）。")
 				.defineInRange("eximus_shield_tl20_ratio", 0.75D, 0.0D, 10.0D);
+		EXIMUS_SHIELD_TL20_RATIO_SE = builder
+				.comment("SE 档 TL20 卓越护盾占最大生命的比例（0.5 = 50%）。")
+				.defineInRange("eximus_shield_tl20_ratio_se", 0.50D, 0.0D, 10.0D);
 		builder.pop(2);
 
 		builder.comment("目标规则与独立技能池。").push("skills");

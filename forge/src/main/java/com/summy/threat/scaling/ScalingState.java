@@ -191,7 +191,10 @@ public final class ScalingState {
 	}
 
 	public static double eximusMultiplier(int tl) {
-		return scale(Config.EXIMUS_HEALTH_MULTIPLIER_PER_TL[clampTl(tl)].get(), rHp());
+		int level = clampTl(tl);
+		double multiplier = scale(Config.EXIMUS_HEALTH_MULTIPLIER_PER_TL[level].get(), rHp());
+		// 仅 SE 的上半段降低本体生命，保留 TL10 及以下的耐久。
+		return tier() == Tier.SE && level > 10 ? multiplier * (1.0D - 0.05D * (level - 10)) : multiplier;
 	}
 
 	/** 怪物护甲表值（未缩放——档位压缩在减伤计算里做，见 ArmorDamageFormula） */

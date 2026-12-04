@@ -31,7 +31,7 @@ class ServerConfigLayoutTest {
 				"rewards", "equipment", "compatibility");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(681, ThreatConfigApi.snapshot().size());
+		assertEquals(682, ThreatConfigApi.snapshot().size());
 		assertEquals(List.of("difficulty.mode", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));
@@ -221,7 +221,8 @@ class ServerConfigLayoutTest {
 		for (String path : ThreatConfigApi.snapshot().keySet()) {
 			String old = ServerConfigLayout.legacyPath(path);
 			assertTrue(aliases.add(old), old);
-			assertFalse(old.equals(path), path);
+			// SE 护盾配置是重排后新增的键，自始使用现路径。
+			assertEquals(path.equals("defense.eximus_shield.eximus_shield_tl20_ratio_se"), old.equals(path), path);
 			assertEquals(path, ServerConfigLayout.canonicalPath(old), old);
 		}
 		for (String locale : List.of("zh_cn", "en_us")) {

@@ -186,7 +186,8 @@ Forge 原生 **SERVER 档**（不是自研 JSON），由 Forge 自动同步给�
 | `growth.eximus.health.tl0` ~ `tl20` | double | v2.6 表（`1.20` → `2.20`） | 0.0 ~ 10000.0 |
 | `growth.eximus.attributes.armor_bonus` / `toughness_bonus` | double | `15.0` / `10.0` | 0.0 ~ 10000.0 |
 | `growth.eximus.attributes.damage_multiplier` / `speed_bonus` | double | `1.25` / `0.05` | 见配置文件 |
-| `defense.eximus_shield.eximus_shield_tl20_ratio` | double | `0.75`（TL20 卓越护盾占最大生命） | 0.0 ~ 10.0 |
+| `defense.eximus_shield.eximus_shield_tl20_ratio` | double | `0.75`（除 SE 档外，TL20 卓越护盾占最大生命） | 0.0 ~ 10.0 |
+| `defense.eximus_shield.eximus_shield_tl20_ratio_se` | double | `0.50`（SE 档 TL20 卓越护盾占最大生命） | 0.0 ~ 10.0 |
 | `generation.advanced_spawns.eximus_chance` | double | `0.05`（自然卓越者概率） | 0.0 ~ 1.0 |
 | `growth.regional_leader.leader_zombie` / `piglin_brute` / `elder_guardian` | double | `1050` / `420` / `263` | 1.0 ~ 10000.0 |
 | `growth.regional_leader.*_attack` | double | `21.93` / `9.40` / `8.0`（含古守硬编码攻击接管） | 0.0 ~ 10000.0 |
