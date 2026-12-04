@@ -4,10 +4,14 @@ import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.mixin.LivingHealthAccessor;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -37,6 +41,9 @@ import java.util.UUID;
  * <p>读取 {@link LivingDamageEvent} 的最终值，并接受外部入口通知的事件后实际生命扣减。
  */
 public final class CombatMeter {
+	private static final ResourceKey<DamageType> HARDCORE_REVIVAL_TIMEOUT = ResourceKey.create(
+			Registries.DAMAGE_TYPE, ResourceLocation.fromNamespaceAndPath("hardcorerevival", "not_rescued_in_time"));
+
 	/** 单个目标（被数值化的怪）的战斗记录 */
 	private static final class Target {
 		long firstTick = -1L;
@@ -139,8 +146,10 @@ public final class CombatMeter {
 			return;
 		}
 
+		// HR 用极大伤害值执行倒地超时；它只走死亡统计，不计入普通承伤。
 		if (healthDamage > 0.0D && victim instanceof Player player && attacker != null
-				&& attacker.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)) {
+				&& attacker.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
+				&& !source.is(HARDCORE_REVIVAL_TIMEOUT)) {
 			Stats s = stats(player);
 			s.takenSum += healthDamage;
 			s.takenCount++;
