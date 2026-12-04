@@ -9,6 +9,8 @@ import com.summy.threat.equipment.ThreatCategory;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.scaling.MonsterScaler;
+import com.summy.threat.scaling.ScriptedSkillRules;
+import com.summy.threat.scaling.ScriptedSkillSelection;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.BlockPos;
@@ -95,7 +97,8 @@ public final class AbilityEffects {
 	/** 该实体身上的能力（解析标签；未知 id 忽略）。 */
 	public static List<AbilityId> abilities(LivingEntity entity) {
 		String raw = entity.getPersistentData().getString(MonsterScaler.TAG_ABILITIES);
-		if (raw.isEmpty() || !hasExplicitSelection(entity) && !usesDefaultPool(MonsterScaler.kindOf(entity))) {
+		if (raw.isEmpty() || !hasExplicitSelection(entity) && !entity.getPersistentData().getBoolean(SCRIPT_FIXED)
+				&& !usesDefaultPool(MonsterScaler.kindOf(entity))) {
 			return List.of();
 		}
 		List<AbilityId> out = new ArrayList<>(3);
@@ -113,6 +116,8 @@ public final class AbilityEffects {
 	}
 
 	private static final String EXPLICIT_SELECTION = "summy_threat:explicit_tl_abilities";
+	private static final String SCRIPT_FIXED = "summy_threat:script_tl_fixed";
+	private static final String REINFORCEMENT = "summy_threat:necro_reinforcement_summon";
 
 	private static boolean hasExplicitSelection(LivingEntity entity) {
 		return entity.getPersistentData().getBoolean(EXPLICIT_SELECTION);
@@ -128,14 +133,56 @@ public final class AbilityEffects {
 			return;
 		}
 		entity.getPersistentData().putBoolean(EXPLICIT_SELECTION, true);
-		writeAbilities(entity, tl, csv);
+		ScriptedSkillSelection.manualSelectionChanged(entity, ScriptedSkillRules.Family.TL);
+		refreshForRole(entity, MonsterScaler.kindOf(entity), tl, false, true, csv);
 	}
 
 	/** 新生成和重新缩放时可补抽；读档只恢复已有选择并清掉旧的跨池误发。 */
 	public static void refreshForRole(LivingEntity entity, MonsterScaler.Kind kind, int tl,
 			boolean rollMissing, boolean allowNecro) {
+		refreshForRole(entity, kind, tl, rollMissing, allowNecro, null);
+	}
+
+	private static void refreshForRole(LivingEntity entity, MonsterScaler.Kind kind, int tl,
+			boolean rollMissing, boolean allowNecro, String explicitCsv) {
 		var data = entity.getPersistentData();
-		if (hasExplicitSelection(entity)) {
+		if (!ScalingState.enabled()) {
+			if (explicitCsv == null) refreshStaticModifiers(entity, tl);
+			else writeAbilities(entity, tl, explicitCsv);
+			return;
+		}
+		boolean manual = hasExplicitSelection(entity);
+		boolean necroEligible = (allowNecro || data.getString(MonsterScaler.TAG_ABILITIES).contains(AbilityId.NECRO_REINFORCEMENT.id()))
+				&& necroEligible(entity);
+		String stored = data.contains(MonsterScaler.TAG_ABILITIES) ? data.getString(MonsterScaler.TAG_ABILITIES) : null;
+		String current = explicitCsv == null ? stored : explicitCsv;
+		boolean nativePool = usesDefaultPool(kind);
+		var scripted = ScriptedSkillSelection.resolve(entity, ScriptedSkillRules.Family.TL, current, manual,
+				name -> {
+					AbilityId id = AbilityId.byId(name);
+					return id != null && (!id.eximusOnly() || kind == MonsterScaler.Kind.EXIMUS)
+							&& (id != AbilityId.NECRO_REINFORCEMENT || necroEligible);
+				}, policy -> nativePool && enabled() ? ScriptedSkillRules.draw(List.of(AbilityId.rollable(tl,
+						kind == MonsterScaler.Kind.EXIMUS, necroEligible)), AbilityId.baseCountFor(tl) + (kind == MonsterScaler.Kind.EXIMUS ? 1 : 0),
+						id -> policy.weight(id.id(), id.weight()), entity.getRandom()).stream().map(AbilityId::id).toList() : List.of());
+		if (scripted.controlled()) {
+			var policy = ScriptedSkillSelection.policy(entity, ScriptedSkillRules.Family.TL);
+			if (policy.fixed() != null) data.putBoolean(SCRIPT_FIXED, true);
+			else data.remove(SCRIPT_FIXED);
+			if (scripted.csv() != null) {
+				if (nativePool || manual || policy.fixed() != null) {
+					if (!scripted.csv().equals(stored)) writeAbilities(entity, tl, scripted.csv());
+					else refreshStaticModifiers(entity, tl);
+					return;
+				}
+			} else {
+				data.remove(MonsterScaler.TAG_ABILITIES);
+				rollMissing = true;
+			}
+		}
+		if (explicitCsv != null) {
+			writeAbilities(entity, tl, explicitCsv);
+		} else if (hasExplicitSelection(entity)) {
 			refreshStaticModifiers(entity, tl);
 		} else if (!usesDefaultPool(kind)) {
 			if (data.contains(MonsterScaler.TAG_ABILITIES)) {
@@ -158,6 +205,7 @@ public final class AbilityEffects {
 	public static void discardSelection(LivingEntity entity) {
 		var data = entity.getPersistentData();
 		data.remove(EXPLICIT_SELECTION);
+		data.remove(SCRIPT_FIXED);
 		data.remove(MonsterScaler.TAG_ABILITIES);
 		refreshStaticModifiers(entity, 0);
 	}
@@ -401,7 +449,7 @@ public final class AbilityEffects {
 
 	/** 亡灵增援只对普通/卓越者亡灵生效；Boss 与区域首领不参与。 */
 	private static boolean necroEligible(LivingEntity entity) {
-		if (entity.getMobType() != MobType.UNDEAD) {
+		if (entity.getMobType() != MobType.UNDEAD || entity.getPersistentData().getBoolean(REINFORCEMENT)) {
 			return false;
 		}
 		MonsterScaler.Kind kind = MonsterScaler.kindOf(entity);
@@ -568,6 +616,7 @@ public final class AbilityEffects {
 			mob.moveTo(position.getX() + 0.5D, position.getY(), position.getZ() + 0.5D, yaw, 0.0F);
 		}
 		mob.setPersistenceRequired();
+		mob.getPersistentData().putBoolean(REINFORCEMENT, true);
 		// 召唤体为普通同类：按 owner TL 缩放并正常抽取 TL 能力，但排除亡灵增援（不连锁）
 		int ownerTl = owner.getPersistentData().contains(MonsterScaler.TAG_TL)
 				? owner.getPersistentData().getInt(MonsterScaler.TAG_TL)

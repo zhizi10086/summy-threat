@@ -66,7 +66,10 @@ final class ScriptedMobScaling {
 			// 能力清理可能移除视觉实体；先取出目标，避免边遍历边改实体表。
 			var targets = new java.util.ArrayList<Mob>();
 			for (var entity : level.getAllEntities()) if (entity instanceof Mob mob && mob.isAlive()) targets.add(mob);
-			for (var entity : targets) apply(entity, level, true, null, null, true, -1.0F);
+			for (var entity : targets) {
+				apply(entity, level, true, null, null, true, -1.0F);
+				MonsterScaler.refreshSkillSelections(entity);
+			}
 		}
 	}
 

@@ -42,7 +42,7 @@ public final class LegendaryActionPool {
 		return pool.get(pool.size() - 1);
 	}
 
-	private static boolean isAllowed(LegendaryActionId action, LegendaryBossProfile profile) {
+	static boolean isAllowed(LegendaryActionId action, LegendaryBossProfile profile) {
 		return switch (action.pool()) {
 			case GENERIC -> true;
 			case DRAGON_EXCLUSIVE -> profile.dragonFamily();

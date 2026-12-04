@@ -5,6 +5,8 @@ import com.summy.threat.combat.SkillHostility;
 import com.summy.threat.leader.LeaderTargeting;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedSkillRules;
+import com.summy.threat.scaling.ScriptedSkillSelection;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -89,14 +91,13 @@ public final class LegendaryActionRuntime {
 			throw new IllegalArgumentException("该传奇动作尚未接入");
 		}
 		removeOwner(owner);
+		ScriptedSkillSelection.manualSelectionChanged(owner, ScriptedSkillRules.Family.ACTION);
 		if (action == null) {
 			LegendaryActionState.clear(owner);
-			if (ScalingState.enabled()) {
-				LegendaryActionState.ensure(owner);
-			}
 		} else {
 			LegendaryActionState.setExplicitSelection(owner, action);
 		}
+		if (ScalingState.enabled()) LegendaryActionState.refresh(owner);
 	}
 
 	@SubscribeEvent
@@ -177,7 +178,8 @@ public final class LegendaryActionRuntime {
 		return owner != null && owner.level() instanceof ServerLevel && owner.isAlive()
 				&& ScalingState.enabled()
 				&& owner.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
-				&& (LegendaryActionState.hasExplicitSelection(owner) && !MonsterScaler.isNativeOnly(owner)
+				&& ((LegendaryActionState.hasExplicitSelection(owner) || LegendaryActionState.isScripted(owner)
+						&& LegendaryActionState.selection(owner) != null) && !MonsterScaler.isNativeOnly(owner)
 						|| MonsterScaler.kindOf(owner) == MonsterScaler.Kind.BOSS);
 	}
 
@@ -187,7 +189,7 @@ public final class LegendaryActionRuntime {
 			return null;
 		}
 		LegendaryActionId selected = LegendaryActionState.selection(owner);
-		return selected != null && (LegendaryActionState.hasExplicitSelection(owner)
+		return selected != null && (LegendaryActionState.hasExplicitSelection(owner) || LegendaryActionState.isScripted(owner)
 				? HANDLERS.handler(selected).isPresent()
 				: LegendaryActionPool.eligible(LegendaryBossProfileResolver.resolve(owner)).contains(selected))
 				? selected : null;
@@ -230,6 +232,10 @@ public final class LegendaryActionRuntime {
 		if (owner instanceof ServerPlayer player) {
 			clearPlayer(player.getUUID());
 		}
+	}
+
+	static void selectionChanged(LivingEntity owner) {
+		if (owner.level() instanceof ServerLevel) removeOwner(owner);
 	}
 
 	@SubscribeEvent

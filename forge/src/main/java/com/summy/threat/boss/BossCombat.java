@@ -12,6 +12,8 @@ import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedSkillRules;
+import com.summy.threat.scaling.ScriptedSkillSelection;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
@@ -54,6 +56,8 @@ public final class BossCombat {
 	static final String ABILITIES = "summy_threat:boss_abilities";
 	static final String STATE = "summy_threat:boss_ability_state";
 	static final String RESISTANCE = "summy_threat:legendary_resistance_upgrade";
+	private static final String MANUAL_ABILITIES = "summy_threat:explicit_boss_abilities";
+	private static final String MANUAL_RESISTANCE = "summy_threat:explicit_resistance_upgrade";
 	private static final String BASE = "legendary_resistance";
 	private static final String FRACTURE = "fracture_guard";
 	private static final String BASTION = "distant_bastion";
@@ -133,12 +137,14 @@ public final class BossCombat {
 			return;
 		}
 		if (abilitiesEnabled()) {
+			refreshScriptedAbilities(entity);
 			refreshPressure(entity, ensureAbilities(entity));
 		} else {
 			cancelCast(entity);
 			setPressureSpeed(entity, 0);
 		}
 		if (ScalingState.enabled() && upgradesEnabled(entity)) {
+			refreshScriptedResistance(entity);
 			ensureResistance(entity);
 		}
 	}
@@ -929,6 +935,7 @@ public final class BossCombat {
 		if (data.contains(ABILITIES, Tag.TAG_STRING)) {
 			var selected = BossAbilityId.decode(data.getString(ABILITIES));
 			if (selected != null && supportsAbilities(owner, selected) && (selected.isEmpty() || selected.size() == 3
+					|| data.getBoolean(MANUAL_ABILITIES)
 					|| data.getCompound(STATE).getBoolean("partial_selection"))) {
 				return selected;
 			}
@@ -938,8 +945,15 @@ public final class BossCombat {
 	}
 
 	static List<BossAbilityId> rollAbilities(LivingEntity owner) {
+		owner.getPersistentData().remove(MANUAL_ABILITIES);
+		var rule = ScriptedSkillSelection.policy(owner, ScriptedSkillRules.Family.BOSS);
+		if (!rule.equals(ScriptedSkillRules.Policy.EMPTY)) {
+			applyScriptedAbilities(owner, BossAbilityId.decode(String.join(",", drawAbilities(owner, rule))));
+			refreshScriptedAbilities(owner);
+			return BossAbilityId.decode(owner.getPersistentData().getString(ABILITIES));
+		}
 		if (LegendaryBossProfileResolver.keepsNativeCombat(owner)) {
-			setAbilities(owner, List.of());
+			writeAbilities(owner, List.of());
 			return List.of();
 		}
 		var pool = new ArrayList<>(BossAbilityId.pool(LegendaryBossProfileResolver.resolve(owner)));
@@ -956,7 +970,7 @@ public final class BossCombat {
 		if (selected.size() < 3) {
 			SummyThreat.LOGGER.warn("[Summy Threat] Boss {} 的可用常规能力不足 3 项：{}", owner.getUUID(), selected);
 		}
-		setAbilities(owner, selected);
+		writeAbilities(owner, selected);
 		if (!selected.isEmpty() && selected.size() < 3) {
 			var state = new CompoundTag();
 			state.putBoolean("partial_selection", true);
@@ -991,14 +1005,55 @@ public final class BossCombat {
 	}
 
 	static void setAbilities(LivingEntity owner, List<BossAbilityId> selected) {
+		owner.getPersistentData().putBoolean(MANUAL_ABILITIES, true);
+		ScriptedSkillSelection.manualSelectionChanged(owner, ScriptedSkillRules.Family.BOSS);
+		writeAbilities(owner, selected);
+		refreshScriptedAbilities(owner);
+	}
+
+	private static void writeAbilities(LivingEntity owner, List<BossAbilityId> selected) {
 		cancelCast(owner);
 		setPressureSpeed(owner, 0);
 		owner.getPersistentData().remove(STATE);
 		owner.getPersistentData().putString(ABILITIES, String.join(",", selected.stream().map(ability -> ability.id).toList()));
 	}
 
+	private static List<String> drawAbilities(LivingEntity owner, ScriptedSkillRules.Policy policy) {
+		if (LegendaryBossProfileResolver.keepsNativeCombat(owner)) return List.of();
+		return ScriptedSkillRules.draw(BossAbilityId.pool(LegendaryBossProfileResolver.resolve(owner)), 3,
+				id -> policy.weight(id.id, weight(id)), owner.getRandom()).stream().map(id -> id.id).toList();
+	}
+
+	private static void refreshScriptedAbilities(LivingEntity owner) {
+		var data = owner.getPersistentData();
+		String current = data.contains(ABILITIES) ? data.getString(ABILITIES) : null;
+		var selection = ScriptedSkillSelection.resolve(owner, ScriptedSkillRules.Family.BOSS, current,
+				data.getBoolean(MANUAL_ABILITIES), id -> {
+					var ability = BossAbilityId.decode(id);
+					return ability != null && supportsAbilities(owner, ability);
+				}, policy -> drawAbilities(owner, policy));
+		if (!selection.controlled()) return;
+		if (selection.csv() == null) {
+			cancelCast(owner);
+			data.remove(ABILITIES);
+		}
+		else if (!selection.csv().equals(current)) applyScriptedAbilities(owner, BossAbilityId.decode(selection.csv()));
+	}
+
+	private static void applyScriptedAbilities(LivingEntity owner, List<BossAbilityId> selected) {
+		// 只中断移除的技能；已保留的施法、持续状态和各项冷却原样继续。
+		cancelMatchingCasts(owner, id -> !selected.contains(id));
+		if (!selected.contains(BossAbilityId.UNYIELDING_PRESSURE)) setPressureSpeed(owner, 0);
+		var data = owner.getPersistentData();
+		var state = data.getCompound(STATE);
+		state.putBoolean("partial_selection", true);
+		data.put(STATE, state);
+		data.putString(ABILITIES, String.join(",", selected.stream().map(id -> id.id).toList()));
+	}
+
 	private static void ensureResistance(LivingEntity owner) {
 		String selected = owner.getPersistentData().getString(RESISTANCE);
+		if (selected.isEmpty() && owner.getPersistentData().contains(RESISTANCE)) return;
 		if (!supportsResistance(owner, selected)
 				|| BossResistanceUpgrades.known(selected) && !BossResistanceUpgrades.validState(owner, selected)) {
 			if (owner.getPersistentData().contains(RESISTANCE)) {
@@ -1008,7 +1063,11 @@ public final class BossCombat {
 		}
 	}
 
-	static boolean validResistance(String id) {
+	public static boolean knownAbility(String id) {
+		return java.util.Arrays.stream(BossAbilityId.values()).anyMatch(ability -> ability.id.equals(id));
+	}
+
+	public static boolean validResistance(String id) {
 		return EXISTING_RESISTANCES.contains(id) || BossResistanceUpgrades.known(id);
 	}
 
@@ -1020,8 +1079,15 @@ public final class BossCombat {
 	}
 
 	static String rollResistance(LivingEntity owner) {
+		owner.getPersistentData().remove(MANUAL_RESISTANCE);
+		var rule = ScriptedSkillSelection.policy(owner, ScriptedSkillRules.Family.RESISTANCE);
+		if (!rule.equals(ScriptedSkillRules.Policy.EMPTY)) {
+			writeResistance(owner, String.join(",", drawResistance(owner, rule)));
+			refreshScriptedResistance(owner);
+			return owner.getPersistentData().getString(RESISTANCE);
+		}
 		if (LegendaryBossProfileResolver.keepsNativeCombat(owner)) {
-			setResistance(owner, BASE);
+			writeResistance(owner, BASE);
 			return BASE;
 		}
 		var pool = new ArrayList<>(EXISTING_RESISTANCES);
@@ -1035,7 +1101,7 @@ public final class BossCombat {
 				break;
 			}
 		}
-		setResistance(owner, selected);
+		writeResistance(owner, selected);
 		return selected;
 	}
 
@@ -1051,6 +1117,32 @@ public final class BossCombat {
 	}
 
 	static void setResistance(LivingEntity owner, String id) {
+		owner.getPersistentData().putBoolean(MANUAL_RESISTANCE, true);
+		ScriptedSkillSelection.manualSelectionChanged(owner, ScriptedSkillRules.Family.RESISTANCE);
+		writeResistance(owner, id);
+		refreshScriptedResistance(owner);
+	}
+
+	private static List<String> drawResistance(LivingEntity owner, ScriptedSkillRules.Policy policy) {
+		var pool = new ArrayList<>(EXISTING_RESISTANCES);
+		pool.removeIf(id -> !supportsResistance(owner, id));
+		BossResistanceUpgrades.ids().stream().filter(id -> supportsResistance(owner, id)).forEach(pool::add);
+		return ScriptedSkillRules.draw(pool, 1, id -> policy.weight(id, resistanceWeight(id)), owner.getRandom());
+	}
+
+	private static void refreshScriptedResistance(LivingEntity owner) {
+		var data = owner.getPersistentData();
+		String current = data.contains(RESISTANCE) ? data.getString(RESISTANCE) : null;
+		var selection = ScriptedSkillSelection.resolve(owner, ScriptedSkillRules.Family.RESISTANCE, current,
+				data.getBoolean(MANUAL_RESISTANCE), id -> supportsResistance(owner, id), policy -> drawResistance(owner, policy));
+		if (!selection.controlled()) return;
+		if (!java.util.Objects.equals(selection.csv(), current)) {
+			writeResistance(owner, selection.csv());
+			if (selection.csv() == null) data.remove(RESISTANCE);
+		}
+	}
+
+	private static void writeResistance(LivingEntity owner, String id) {
 		SkillVisuals.clear(owner, owner.getPersistentData().getString(RESISTANCE));
 		BossResistanceUpgrades.clear(owner);
 		owner.getPersistentData().putString(RESISTANCE, id == null ? BASE : id);
@@ -1061,14 +1153,20 @@ public final class BossCombat {
 	}
 
 	private static void cancelCast(LivingEntity owner) {
-		CASTS.remove(owner);
-		TETHERS.remove(owner);
-		CARAPACES.remove(owner);
-		ROARS.remove(owner);
-		CHAINS.remove(owner);
-		EXCLUSIVE_GUARDS.remove(owner);
+		cancelMatchingCasts(owner, ignored -> true);
+	}
+
+	private static void cancelMatchingCasts(LivingEntity owner, Predicate<BossAbilityId> cancel) {
+		var cast = CASTS.get(owner);
+		if (cast != null && cancel.test(cast.ability)) CASTS.remove(owner);
+		if (cancel.test(BossAbilityId.GRAVITY_TETHER)) TETHERS.remove(owner);
+		if (cancel.test(BossAbilityId.REACTIVE_CARAPACE)) CARAPACES.remove(owner);
+		if (cancel.test(BossAbilityId.DOMINION_ROAR)) ROARS.remove(owner);
+		if (cancel.test(BossAbilityId.CHAIN_PUNISHMENT)) CHAINS.remove(owner);
+		var guard = EXCLUSIVE_GUARDS.get(owner);
+		if (guard != null && cancel.test(guard.ability)) EXCLUSIVE_GUARDS.remove(owner);
 		for (BossAbilityId ability : BossAbilityId.values()) {
-			SkillVisuals.clear(owner, ability.id);
+			if (cancel.test(ability)) SkillVisuals.clear(owner, ability.id);
 		}
 	}
 
@@ -1076,6 +1174,8 @@ public final class BossCombat {
 		cancelCast(owner);
 		setPressureSpeed(owner, 0);
 		owner.getPersistentData().remove(ABILITIES);
+		owner.getPersistentData().remove(MANUAL_ABILITIES);
+		owner.getPersistentData().remove(MANUAL_RESISTANCE);
 		owner.getPersistentData().remove(STATE);
 		SkillVisuals.clear(owner, owner.getPersistentData().getString(RESISTANCE));
 		BossResistanceUpgrades.clear(owner);

@@ -1,6 +1,7 @@
 package com.summy.threat.leader;
 
 import net.minecraft.util.RandomSource;
+import com.summy.threat.scaling.ScriptedSkillRules;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +38,16 @@ public final class LeaderAbilityPool {
 			return List.of(aura);
 		}
 		return List.of(aura, removeWeighted(free, random));
+	}
+
+	static List<LeaderAbilityId> roll(int tl, RandomSource random, ScriptedSkillRules.Policy policy) {
+		var pool = eligible(tl);
+		var auras = ScriptedSkillRules.draw(pool.stream().filter(LeaderAbilityId::aura).toList(),
+				1, id -> policy.weight(id.id(), id.weight()), random);
+		if (auras.isEmpty()) return ScriptedSkillRules.draw(pool, 1, id -> policy.weight(id.id(), id.weight()), random);
+		pool.remove(auras.get(0));
+		auras.addAll(ScriptedSkillRules.draw(pool, 1, id -> policy.weight(id.id(), id.weight()), random));
+		return auras;
 	}
 
 	private static LeaderAbilityId removeWeighted(List<LeaderAbilityId> pool, RandomSource random) {

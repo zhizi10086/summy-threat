@@ -16,7 +16,7 @@ public final class ScriptedThreatRules {
 	public enum Participation { NATIVE, SCALED }
 	private enum Attribute { HEALTH, ATTACK, ARMOR, TOUGHNESS }
 	private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
-	private static final ScriptedThreatRules EMPTY = new ScriptedThreatRules(Map.of(), Map.of());
+	private static final ScriptedThreatRules EMPTY = new ScriptedThreatRules(Map.of(), Map.of(), Map.of());
 	private static volatile ScriptedThreatRules active = EMPTY;
 
 	public record Facts(String id, String dimension, String source, int dragonStage) { }
@@ -48,23 +48,27 @@ public final class ScriptedThreatRules {
 	}
 
 	private record Row(Selector selector, Participation participation, Role role, Integer tl,
-			Map<Attribute, Map<Integer, Double>> curves, Map<Attribute, Double> attributes) { }
+			Map<Attribute, Map<Integer, Double>> curves, Map<Attribute, Double> attributes,
+			Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy> skills) { }
 
 	public static final class EntityRule {
-		private static final EntityRule NONE = new EntityRule(null, null, null, Map.of(), Map.of());
+		private static final EntityRule NONE = new EntityRule(null, null, null, Map.of(), Map.of(), Map.of());
 		private final Participation participation;
 		private final Role role;
 		private final Integer tl;
 		private final Map<Attribute, Map<Integer, Double>> curves;
 		private final Map<Attribute, Double> attributes;
+		private final Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy> skills;
 
 		private EntityRule(Participation participation, Role role, Integer tl,
-				Map<Attribute, Map<Integer, Double>> curves, Map<Attribute, Double> attributes) {
+				Map<Attribute, Map<Integer, Double>> curves, Map<Attribute, Double> attributes,
+				Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy> skills) {
 			this.participation = participation;
 			this.role = role;
 			this.tl = tl;
 			this.curves = curves;
 			this.attributes = attributes;
+			this.skills = skills;
 		}
 
 		public Participation participation() { return participation; }
@@ -75,17 +79,22 @@ public final class ScriptedThreatRules {
 
 	private final Map<Role, Map<Attribute, Map<Integer, Double>>> categories;
 	private final Map<String, List<Row>> entities;
+	private final Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills;
+	private final boolean hasSkills;
 
 	private ScriptedThreatRules(Map<Role, Map<Attribute, Map<Integer, Double>>> categories,
-			Map<String, List<Row>> entities) {
+			Map<String, List<Row>> entities, Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills) {
 		this.categories = categories;
 		this.entities = entities;
+		this.categorySkills = categorySkills;
+		this.hasSkills = !categorySkills.isEmpty() || entities.values().stream().flatMap(List::stream).anyMatch(row -> !row.skills.isEmpty());
 	}
 
 	public static ScriptedThreatRules active() { return active; }
 	public static void install(ScriptedThreatRules rules) { active = rules; }
 	public static void reset() { active = EMPTY; }
-	public boolean isEmpty() { return categories.isEmpty() && entities.isEmpty(); }
+	public boolean isEmpty() { return categories.isEmpty() && entities.isEmpty() && !hasSkills; }
+	boolean hasSkills() { return hasSkills; }
 	public boolean hasEntity(String id) { return entities.containsKey(id); }
 	boolean hasCategory(Role role) { return categories.containsKey(role); }
 
@@ -97,6 +106,7 @@ public final class ScriptedThreatRules {
 		Integer tl = null;
 		var curves = new EnumMap<Attribute, Map<Integer, Double>>(Attribute.class);
 		var attributes = new EnumMap<Attribute, Double>(Attribute.class);
+		var skills = new EnumMap<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>(ScriptedSkillRules.Family.class);
 		for (var row : rows) {
 			if (!row.selector.matches(facts)) continue;
 			if (row.participation != null) participation = row.participation;
@@ -104,8 +114,18 @@ public final class ScriptedThreatRules {
 			if (row.tl != null) tl = row.tl;
 			mergeCurves(curves, row.curves);
 			attributes.putAll(row.attributes);
+			ScriptedSkillRules.merge(skills, row.skills);
 		}
-		return new EntityRule(participation, role, tl, curves, attributes);
+		return new EntityRule(participation, role, tl, curves, attributes, skills);
+	}
+
+	public Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy> skills(EntityRule entity, Role role) {
+		var inherited = categorySkills.getOrDefault(role, Map.of());
+		if (entity.skills.isEmpty()) return inherited;
+		var resolved = new EnumMap<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>(ScriptedSkillRules.Family.class);
+		resolved.putAll(inherited);
+		ScriptedSkillRules.merge(resolved, entity.skills);
+		return resolved;
 	}
 
 	public Values resolve(Facts facts, Role role, int tl) { return resolve(entity(facts), role, tl); }
@@ -134,17 +154,25 @@ public final class ScriptedThreatRules {
 	public static final class Draft {
 		private final Map<Role, Map<Attribute, Map<Integer, Double>>> categories = new EnumMap<>(Role.class);
 		private final Map<String, List<Row>> entities = new HashMap<>();
+		private final Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills = new EnumMap<>(Role.class);
 		private IllegalArgumentException failure;
 
 		public void category(String kind, Map<?, ?> options) {
-			validate("category " + kind, () -> mergeCurves(categories.computeIfAbsent(
-					parseEnum(Role.class, kind), ignored -> new EnumMap<>(Attribute.class)), parseCurves(options)));
+			validate("category " + kind, () -> {
+				knownKeys(options, Set.of("health", "attack", "armor", "toughness", "skills"));
+				Role role = parseEnum(Role.class, kind);
+				var curves = new HashMap<>(options);
+				curves.remove("skills");
+				mergeCurves(categories.computeIfAbsent(role, ignored -> new EnumMap<>(Attribute.class)), parseCurves(curves));
+				ScriptedSkillRules.merge(categorySkills.computeIfAbsent(role, ignored -> new EnumMap<>(ScriptedSkillRules.Family.class)),
+						ScriptedSkillRules.parse(optionalMap(options, "skills")));
+			});
 		}
 
 		public void entity(String key, Map<?, ?> options) {
 			validate("entity " + key, () -> {
 				String id = resourceId(key);
-				knownKeys(options, Set.of("when", "participation", "kind", "tl", "curves", "attributes"));
+				knownKeys(options, Set.of("when", "participation", "kind", "tl", "curves", "attributes", "skills"));
 				var when = optionalMap(options, "when");
 				knownKeys(when, Set.of("dimension", "source", "minDragonStage", "maxDragonStage"));
 				String dimension = when.containsKey("dimension") ? resourceId(when.get("dimension")) : null;
@@ -163,7 +191,8 @@ public final class ScriptedThreatRules {
 					attributes.put(name, amount(name, input, true));
 				});
 				entities.computeIfAbsent(id, ignored -> new ArrayList<>()).add(new Row(
-						new Selector(dimension, source, min, max), participation, role, tl, curves, attributes));
+						new Selector(dimension, source, min, max), participation, role, tl, curves, attributes,
+						ScriptedSkillRules.parse(optionalMap(options, "skills"))));
 			});
 		}
 
@@ -186,9 +215,16 @@ public final class ScriptedThreatRules {
 				if (!frozen.isEmpty()) frozenCategories.put(kind, Map.copyOf(frozen));
 			});
 			var frozenEntities = new HashMap<String, List<Row>>();
-			entities.forEach((id, rows) -> frozenEntities.put(id, rows.stream()
-					.sorted(Comparator.comparingInt(row -> row.selector.specificity())).toList()));
-			return new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities));
+			entities.forEach((id, rows) -> {
+				rows.forEach(row -> row.skills.forEach((family, policy) -> policy.validate(family)));
+				frozenEntities.put(id, rows.stream().sorted(Comparator.comparingInt(row -> row.selector.specificity())).toList());
+			});
+			var frozenSkills = new EnumMap<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>>(Role.class);
+			categorySkills.forEach((role, skills) -> {
+				skills.forEach((family, policy) -> policy.validate(family));
+				if (!skills.isEmpty()) frozenSkills.put(role, Map.copyOf(skills));
+			});
+			return new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities), Map.copyOf(frozenSkills));
 		}
 	}
 

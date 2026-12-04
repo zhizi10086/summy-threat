@@ -49,19 +49,6 @@ public final class SummyThreatKubeJSPlugin extends KubeJSPlugin {
 	}
 
 	@Override
-	public void clearCaches() {
-		// KubeJS 不向插件传入脚本类型；只在服务端脚本重载栈中清理，避免客户端重载误删服务器定义。
-		if (isServerScriptReload()) {
-			SummyThreatApi.clearCustomContent();
-		}
-	}
-
-	private static boolean isServerScriptReload() {
-		return StackWalker.getInstance().walk(frames -> frames.anyMatch(frame ->
-				"dev.latvian.mods.kubejs.server.ServerScriptManager".equals(frame.getClassName())));
-	}
-
-	@Override
 	public void onServerReload() {
 		ModNetwork.broadcastRegistry(ServerLifecycleHooks.getCurrentServer());
 	}

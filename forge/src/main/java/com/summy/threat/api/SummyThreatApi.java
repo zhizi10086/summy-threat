@@ -246,7 +246,7 @@ public final class SummyThreatApi {
 			throw new IllegalArgumentException("未知原型 ID：" + id);
 		}
 		MonsterScaler.setArchetype(entity, normalized);
-		return normalized;
+		return archetype(entity);
 	}
 
 	public static LivingEntity spawn(ServerLevel level, String entityId, Vec3 pos, int tl,

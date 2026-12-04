@@ -271,6 +271,17 @@ public final class LeaderAuraEffects {
 		return kind != Kind.INTIMIDATION && kind != Kind.SUPPRESSION;
 	}
 
+	/** 脚本只撤除已移除的光环，不刷新仍保留的光环和受益成员。 */
+	static void removeUnselected(LivingEntity leader, List<LeaderAbilityId> previous, List<LeaderAbilityId> selected) {
+		for (Kind kind : Kind.values()) {
+			var ability = abilityFor(kind);
+			if (!previous.contains(ability) || selected.contains(ability)) continue;
+			removeVisual(new Source(leader.getUUID(), kind));
+			removeMembers(leader, kind);
+			if (kind == Kind.BLOODLUST) BLOODLUST_ACTIVE.remove(leader.getUUID());
+		}
+	}
+
 	public static void cleanupLeader(LivingEntity leader) {
 		UUID owner = leader.getUUID();
 		for (Kind kind : Kind.values()) {

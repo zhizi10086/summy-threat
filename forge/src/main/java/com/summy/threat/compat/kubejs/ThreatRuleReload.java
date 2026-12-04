@@ -1,9 +1,14 @@
 package com.summy.threat.compat.kubejs;
 
 import com.summy.threat.SummyThreat;
+import com.summy.threat.api.AbilityDefinition;
+import com.summy.threat.api.ArchetypeDefinition;
+import com.summy.threat.api.SummyThreatApi;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScriptedThreatRules;
 import net.minecraftforge.server.ServerLifecycleHooks;
+
+import java.util.List;
 
 /** 每次服务端脚本加载单独收集；存量脚本规则与 TOML 互不写回。 */
 public final class ThreatRuleReload {
@@ -11,7 +16,15 @@ public final class ThreatRuleReload {
 
 	private static final class Transaction {
 		final ScriptedThreatRules.Draft rules = new ScriptedThreatRules.Draft();
+		final List<AbilityDefinition> abilities = SummyThreatApi.customAbilities();
+		final List<ArchetypeDefinition> archetypes = SummyThreatApi.customArchetypes();
 		boolean failed;
+
+		void restoreContent() {
+			SummyThreatApi.clearCustomContent();
+			abilities.forEach(SummyThreatApi::registerAbility);
+			archetypes.forEach(SummyThreatApi::registerArchetype);
+		}
 	}
 
 	private ThreatRuleReload() { }
@@ -22,7 +35,10 @@ public final class ThreatRuleReload {
 		return transaction.rules;
 	}
 
-	public static void beginReload() { CURRENT.set(new Transaction()); }
+	public static void beginReload() {
+		CURRENT.set(new Transaction());
+		SummyThreatApi.clearCustomContent();
+	}
 
 	public static void onScriptError() {
 		var transaction = CURRENT.get();
@@ -34,6 +50,7 @@ public final class ThreatRuleReload {
 		CURRENT.remove();
 		if (transaction == null) return;
 		if (transaction.failed) {
+			transaction.restoreContent();
 			SummyThreat.LOGGER.warn("[Summy Threat] 服务端脚本存在错误，继续使用上一份难度规则");
 			return;
 		}
@@ -41,6 +58,7 @@ public final class ThreatRuleReload {
 		try {
 			rules = transaction.rules.finish();
 		} catch (IllegalArgumentException error) {
+			transaction.restoreContent();
 			SummyThreat.LOGGER.warn("[Summy Threat] 难度规则无效，继续使用上一份：{}", error.getMessage());
 			return;
 		}

@@ -5,6 +5,8 @@ import com.summy.threat.SummyThreat;
 import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
+import com.summy.threat.scaling.ScriptedSkillRules;
+import com.summy.threat.scaling.ScriptedSkillSelection;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.effect.MobEffect;
@@ -64,7 +66,8 @@ public final class LegendaryResistance {
 	}
 
 	public static void refresh(LivingEntity entity) {
-		if (!eligible(entity) || !enabled()) {
+		if (!eligible(entity) || !enabled()
+				|| !ScriptedSkillSelection.policy(entity, ScriptedSkillRules.Family.BASE_RESISTANCE).enabled("base")) {
 			clear(entity);
 			return;
 		}

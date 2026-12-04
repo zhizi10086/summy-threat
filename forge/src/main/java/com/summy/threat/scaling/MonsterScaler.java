@@ -51,6 +51,7 @@ import net.minecraftforge.common.ForgeConfigSpec;
 import net.minecraftforge.common.MinecraftForge;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -93,6 +94,7 @@ public final class MonsterScaler {
 	public static final String TAG_ABILITIES = "summy_threat:abilities";
 	/** 卓越者专属原型 id（flame / frost / poison / storm / shock / guardian / vampire / magnet）。 */
 	public static final String TAG_ARCHETYPE = "summy_threat:archetype";
+	private static final String EXPLICIT_ARCHETYPE = "summy_threat:explicit_archetype";
 
 	/** 默认 PCF：正式 PCF 系统落地前，区域首领用 20 档 */
 	public static final double DEFAULT_PCF = 20.0D;
@@ -443,20 +445,7 @@ public final class MonsterScaler {
 		}
 		data.putBoolean(TAG_PERSISTENT_ATTRIBUTES, true);
 		data.putLong(TAG_SESSION, sessionToken);
-		String oldArchetype = data.getString(TAG_ARCHETYPE);
-		if (kind == Kind.EXIMUS) {
-			// 命令可在 scaleNow 之前写入指定原型；没有合法标签时随机补一个。
-			if (EximusArchetype.byId(data.getString(TAG_ARCHETYPE)) == null) {
-				data.putString(TAG_ARCHETYPE, EximusArchetype.random(entity.getRandom()).id());
-			}
-		} else {
-			data.remove(TAG_ARCHETYPE);
-		}
-		String newArchetype = data.getString(TAG_ARCHETYPE);
-		if (!oldArchetype.equals(newArchetype)) {
-			MinecraftForge.EVENT_BUS.post(new ThreatArchetypeChangedEvent(entity,
-					oldArchetype, newArchetype));
-		}
+		refreshArchetype(entity, kind, true);
 
 		// 自然抽取按身份分池，只有指令或脚本指定的技能可以跨池。
 		if (kind == Kind.LEADER) {
@@ -472,7 +461,7 @@ public final class MonsterScaler {
 		LegendaryResistance.refresh(entity);
 		com.summy.threat.boss.BossCombat.refresh(entity);
 		if (ScalingState.enabled()) {
-			LegendaryActionState.ensure(entity);
+			LegendaryActionState.refresh(entity);
 		}
 
 		if (kind != Kind.NORMAL) {
@@ -540,6 +529,7 @@ public final class MonsterScaler {
 		data.remove(TAG_PCF);
 		data.remove(TAG_EXIMUS);
 		data.remove(TAG_BOSS);
+		ScriptedSkillSelection.clear(entity);
 
 		// 清理只按 ST 自己的 UUID 与标签进行，原生阶段、第三方修饰与实体 UUID 由各自所有者管理。
 		removeModifier(entity.getAttribute(Attributes.ARMOR), ID_ARMOR);
@@ -627,10 +617,26 @@ public final class MonsterScaler {
 			return;
 		}
 		refreshCataclysmBossHealth(entity);
-		AbilityEffects.refreshForRole(entity, kindOf(entity), entity.getPersistentData().getInt(TAG_TL), false, false);
 		EximusShield.refreshRuntime(entity);
+		if (ScalingState.enabled()) {
+			refreshSkillSelections(entity);
+		} else {
+			AbilityEffects.refreshStaticModifiers(entity, entity.getPersistentData().getInt(TAG_TL));
+			LegendaryResistance.refresh(entity);
+			com.summy.threat.boss.BossCombat.refresh(entity);
+		}
+	}
+
+	static void refreshSkillSelections(LivingEntity entity) {
+		if (!ScalingState.enabled() || !entity.getPersistentData().getBoolean(TAG_SCALED)) return;
+		var kind = kindOf(entity);
+		int tl = entity.getPersistentData().getInt(TAG_TL);
+		AbilityEffects.refreshForRole(entity, kind, tl, false, true);
+		LeaderAbilityState.ensure(entity, tl);
+		refreshArchetype(entity, kind, false);
 		LegendaryResistance.refresh(entity);
 		com.summy.threat.boss.BossCombat.refresh(entity);
+		LegendaryActionState.refresh(entity);
 	}
 
 	private record ScalingValues(double armor, double toughness, double healthMultiplier, double attackMultiplier) {
@@ -710,6 +716,43 @@ public final class MonsterScaler {
 		if (!next.isEmpty() && !allowsAdvancedRoles(entity)) {
 			return;
 		}
+		if (!entity.level().isClientSide() && kindOf(entity) == Kind.EXIMUS
+				&& entity.getPersistentData().getBoolean(TAG_SCALED)) {
+			refreshArchetype(entity, Kind.EXIMUS, false, next);
+			return;
+		}
+		writeArchetype(entity, next);
+	}
+
+	private static void refreshArchetype(LivingEntity entity, Kind kind, boolean rollMissing) {
+		refreshArchetype(entity, kind, rollMissing, null);
+	}
+
+	private static void refreshArchetype(LivingEntity entity, Kind kind, boolean rollMissing, String manual) {
+		var data = entity.getPersistentData();
+		if (kind != Kind.EXIMUS) {
+			data.remove(EXPLICIT_ARCHETYPE);
+			writeArchetype(entity, "");
+			return;
+		}
+		String raw = data.contains(TAG_ARCHETYPE) ? data.getString(TAG_ARCHETYPE) : null;
+		if (manual != null) {
+			data.putBoolean(EXPLICIT_ARCHETYPE, true);
+			ScriptedSkillSelection.manualSelectionChanged(entity, ScriptedSkillRules.Family.ARCHETYPE);
+		}
+		var scripted = ScriptedSkillSelection.resolve(entity, ScriptedSkillRules.Family.ARCHETYPE,
+				manual == null ? raw : manual, data.getBoolean(EXPLICIT_ARCHETYPE),
+				id -> EximusArchetype.byId(id) != null,
+				policy -> ScriptedSkillRules.draw(List.of(EximusArchetype.rollableValues()), 1,
+						id -> policy.weight(id.id(), id.weight()), entity.getRandom()).stream().map(EximusArchetype::id).toList());
+		if (scripted.controlled() && scripted.csv() != null) writeArchetype(entity, scripted.csv());
+		else if (manual != null) writeArchetype(entity, manual);
+		else if (scripted.controlled() || rollMissing && EximusArchetype.byId(raw) == null) {
+			writeArchetype(entity, EximusArchetype.random(entity.getRandom()).id());
+		}
+	}
+
+	private static void writeArchetype(LivingEntity entity, String next) {
 		CompoundTag data = entity.getPersistentData();
 		String old = data.getString(TAG_ARCHETYPE);
 		if (next.isEmpty()) {

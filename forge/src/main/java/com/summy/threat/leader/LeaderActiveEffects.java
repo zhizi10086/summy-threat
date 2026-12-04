@@ -268,12 +268,17 @@ public final class LeaderActiveEffects {
 	}
 
 	public static void cleanupLeader(LivingEntity owner) {
+		cleanupLeader(owner, true);
+	}
+
+	static void cleanupLeader(LivingEntity owner, boolean clearCooldowns) {
 		if (!owner.level().isClientSide()) {
 			for (LeaderAbilityId id : LeaderAbilityId.activeValues()) {
 				SkillVisuals.clear(owner, id.id());
 			}
 		}
-		cleanupOwner(owner.getUUID());
+		if (clearCooldowns) cleanupOwner(owner.getUUID());
+		else clearTransient(owner.getUUID());
 	}
 
 	@SubscribeEvent
@@ -942,7 +947,11 @@ public final class LeaderActiveEffects {
 	}
 
 	private static LeaderAbilityId activeAbility(LivingEntity owner) {
-		for (LeaderAbilityId id : LeaderAbilityState.abilities(owner)) {
+		return activeAbility(LeaderAbilityState.abilities(owner));
+	}
+
+	static LeaderAbilityId activeAbility(List<LeaderAbilityId> selected) {
+		for (LeaderAbilityId id : selected) {
 			if (id.type() == LeaderAbilityId.Type.ACTIVE) {
 				return id;
 			}

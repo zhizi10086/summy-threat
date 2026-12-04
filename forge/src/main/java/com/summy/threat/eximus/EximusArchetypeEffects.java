@@ -223,8 +223,11 @@ public final class EximusArchetypeEffects {
 			SkillVisuals.clear(owner, EximusArchetype.STORM.id());
 		} else if (EximusArchetype.FROST.id().equals(event.getOldArchetype())) {
 			// 冰盾已经授予受益者，原型变化只收掉施法者的霜环。
+			FROST_STATE.remove(owner.getUUID());
+			FROST_PENDING.keySet().removeIf(grant -> grant.owner().equals(owner.getUUID()));
 			SkillVisuals.finish(owner, EximusArchetype.FROST.id(), "field");
 		} else {
+			CLOUDS.remove(owner.getUUID());
 			if (EximusArchetype.SHOCK.id().equals(event.getOldArchetype()) && SHOCK.remove(owner.getUUID()) != null
 					|| EximusArchetype.FLAME.id().equals(event.getOldArchetype()) && FLAME.remove(owner.getUUID()) != null) {
 				root(owner, false);

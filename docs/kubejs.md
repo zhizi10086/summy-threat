@@ -41,6 +41,48 @@ SummyThreatRules.entity('minecraft:witch', { participation: 'native' })
 - `participation: 'scaled'` 可主动接管默认不参与或仅允许普通档的单位；区域首领至少 TL10，刷怪笼仍走普通档。全局停用接管仍有效；静域继续阻止自动生成的威胁等级。旧 `SummyThreatConfig` 写盘接口和 `preScale` 的取消仍有效；明确写入的脚本身份与 TL 优先于事件中的身份与 TL 改值。
 - `/reload` 或 `/kubejs reload server_scripts` 重新收集完整规则；顶层脚本出错或规则值非法时，保留上一份规则。删除声明后成功重载，实体恢复进入覆盖前的默认分级和等级；已加载与回读实体重新应用时保留当前生命比例。同一份规则重载不会重抽技能或回满生命。规则不会写回 TOML。
 
+### 技能池与固定授予
+
+分类和逐实体规则都可附加 `skills`。按已生效的身份继承分类，再由逐实体规则覆盖。不同声明可分别修改同一技能的权重或开关。
+
+```js
+SummyThreatRules.category('normal', {
+  skills: {
+    tl: {
+      pool: ['swift', 'regeneration', 'strength'],
+      weights: { swift: 2, regeneration: 0 },
+      enabled: { strength: false }
+    }
+  }
+})
+
+// 此处仍可固定零权重的再生；空池清掉继承的随机候选。
+SummyThreatRules.entity('minecraft:zombie', {
+  skills: { tl: { pool: [], fixed: ['regeneration'] } }
+})
+
+// 只给五阶火龙授予巨龙之鳞，其他阶段不读取这条规则。
+SummyThreatRules.entity('iceandfire:fire_dragon', {
+  when: { minDragonStage: 5, maxDragonStage: 5 },
+  skills: { resistance: { fixed: ['ancient_dragon_scales'] } }
+})
+```
+
+| 子组 | 作用 | 固定槽位 |
+|---|---|---:|
+| `tl` | 普通 TL 能力；默认随机仅普通和卓越者 | 5 |
+| `archetype` | 卓越者原型；空池只停用原型，卓越护盾独立保留 | 1 |
+| `leader` | 区域首领能力；随机优先选一项光环，再抽第二项；无可抽光环时只抽一项主动能力 | 2，至多 1 项主动 |
+| `boss` | Boss 常规能力 | 3 |
+| `action` | 传奇动作 | 1 |
+| `resistance` | Boss 传奇抗性升级；`legendary_resistance` 是原池的无升级选项 | 1 |
+| `base_resistance` | 基础传奇抗性；只支持 `enabled: { base: false }` 等开关，无基础传抗时也不运行升级 | — |
+
+- `pool` 限制自动候选，`[]` 清除继承的随机池。`weights` 覆盖对应技能的相对抽取权重，`0` 只让它退出新抽取，已授予的能力仍有效。
+- `fixed` 替换整个对应槽位并跳过随机与 TL 解锁，`[]` 明确不授予。`enabled: { 技能ID: false }` 同时阻止随机、固定和手动授予生效。固定规则优先于手动选择；移除固定后恢复仍能使用的原选择。
+- 固定普通 TL 能力或通用传奇动作可跨身份授予。卓越原型、区域首领能力、Boss 能力与升级仍需要对应载体；物种专属技能、原生战斗保护及生态总开关继续检查。规则不会靠授予技能改变实体身份。未知技能 ID 会拒绝整次重载；引用自定义能力或原型时，在同一次服务器脚本加载中注册该 ID。
+- 重载会中断被移除的正式施法；未改变的选择保留。传奇动作沿用原冷却截止刻，基础传抗停用时移除保护与光边。已经结算的伤害、已授予且由受益者持有的冰盾按各自规则处理。
+
 ## 服务端 SummyThreat
 
 读取：
@@ -214,6 +256,7 @@ SummyThreatConfig.setMany(changes)
 ## 重载与持久性
 
 - 每次 server scripts 重载前清除自定义能力/原型定义，再由脚本重新注册。
+- 重载失败时 ST 恢复上一份难度规则及自定义能力／原型定义；KubeJS 自己的事件监听状态由 KubeJS 管理。
 - 实体 NBT 中的旧自定义 ID 会保留；定义缺失时行为暂停，重新注册同名 ID 后恢复。
 - 自定义 ID 必须为小写 `namespace:path`；内置能力和原型 ID 不能覆盖。
 - 自定义能力/原型默认不进入随机池，只有 `rollable=true` 才参与加权随机。
