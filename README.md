@@ -16,6 +16,7 @@ Boss 常规能力、传奇动作/升级抗性仍待完成；B15/A35 处于跨模
 | [`forge/`](forge/README.md) | Forge 47.4.23（ForgeGradle 6 + MixinExtras） | `0.1.0` | 当前实现：属性上限、护甲公式、穿甲/削甲、TL/PCF/CDF、卓越者核心、Boss 攻击接管、区域首领、TL 魔法抗性与卓越装备内部预览 |
 
 KubeJS 集成见 [`docs/kubejs.md`](docs/kubejs.md)。
+数据包和其他模组可引用 [Boss 与结构首领实体类型标签](docs/entity-type-tags.md)。
 
 ## 卓越装备与星渊棱晶（内部预览）
 
