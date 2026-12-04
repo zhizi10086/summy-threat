@@ -1,0 +1,56 @@
+package com.summy.threat.compat.kubejs;
+
+import com.summy.threat.SummyThreat;
+import com.summy.threat.scaling.MonsterScaler;
+import com.summy.threat.scaling.ScriptedThreatRules;
+import net.minecraftforge.server.ServerLifecycleHooks;
+
+/** 每次服务端脚本加载单独收集；存量脚本规则与 TOML 互不写回。 */
+public final class ThreatRuleReload {
+	private static final ThreadLocal<Transaction> CURRENT = new ThreadLocal<>();
+
+	private static final class Transaction {
+		final ScriptedThreatRules.Draft rules = new ScriptedThreatRules.Draft();
+		boolean failed;
+	}
+
+	private ThreatRuleReload() { }
+
+	static ScriptedThreatRules.Draft draft() {
+		var transaction = CURRENT.get();
+		if (transaction == null) throw new IllegalStateException("请在 server_scripts 顶层声明 SummyThreatRules");
+		return transaction.rules;
+	}
+
+	public static void beginReload() { CURRENT.set(new Transaction()); }
+
+	public static void onScriptError() {
+		var transaction = CURRENT.get();
+		if (transaction != null) transaction.failed = true;
+	}
+
+	public static void finishReload() {
+		var transaction = CURRENT.get();
+		CURRENT.remove();
+		if (transaction == null) return;
+		if (transaction.failed) {
+			SummyThreat.LOGGER.warn("[Summy Threat] 服务端脚本存在错误，继续使用上一份难度规则");
+			return;
+		}
+		final ScriptedThreatRules rules;
+		try {
+			rules = transaction.rules.finish();
+		} catch (IllegalArgumentException error) {
+			SummyThreat.LOGGER.warn("[Summy Threat] 难度规则无效，继续使用上一份：{}", error.getMessage());
+			return;
+		}
+		boolean refresh = !rules.isEmpty() || !ScriptedThreatRules.active().isEmpty();
+		ScriptedThreatRules.install(rules);
+		var server = ServerLifecycleHooks.getCurrentServer();
+		if (server != null && refresh) server.execute(() -> {
+			if (ServerLifecycleHooks.getCurrentServer() == server && ScriptedThreatRules.active() == rules) {
+				MonsterScaler.refreshScriptedRules(server);
+			}
+		});
+	}
+}

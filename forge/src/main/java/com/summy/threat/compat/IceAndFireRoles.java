@@ -33,7 +33,8 @@ public final class IceAndFireRoles {
 			if (animal.isTame() || animal.getOwnerUUID() != null) {
 				return Role.NATIVE;
 			}
-			if (read(ACCESSORS.get(entity.getClass()).dragonStage(), entity) instanceof Integer stage && stage > 0 && stage < 4) {
+			int stage = dragonStage(entity);
+			if (stage > 0 && stage < 4) {
 				return Role.ORDINARY;
 			}
 		}
@@ -46,6 +47,11 @@ public final class IceAndFireRoles {
 
 	public static boolean isDragon(LivingEntity entity) {
 		return DragonBossPolicy.isKnownIceFireDragon(EntityType.getKey(entity.getType()).toString());
+	}
+
+	public static int dragonStage(LivingEntity entity) {
+		return isDragon(entity) && read(ACCESSORS.get(entity.getClass()).dragonStage(), entity) instanceof Integer stage
+				? stage : 0;
 	}
 
 	/** 普通档也沿用同物系的攻击曲线，避免较弱类群在高 TL 反而更加致命。 */

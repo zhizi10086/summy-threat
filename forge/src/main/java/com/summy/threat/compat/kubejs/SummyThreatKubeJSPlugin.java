@@ -39,7 +39,7 @@ public final class SummyThreatKubeJSPlugin extends KubeJSPlugin {
 
 	@Override
 	public void init() {
-		SummyThreat.LOGGER.info("[Summy Threat] KubeJS API 已绑定：SummyThreat / SummyThreatConfig");
+		SummyThreat.LOGGER.info("[Summy Threat] KubeJS API 已绑定：SummyThreat / SummyThreatConfig / SummyThreatRules");
 	}
 
 	@Override
@@ -71,6 +71,7 @@ public final class SummyThreatKubeJSPlugin extends KubeJSPlugin {
 		if (event.getType() == ScriptType.SERVER) {
 			event.add("SummyThreat", SummyThreatBindings.class);
 			event.add("SummyThreatConfig", SummyThreatConfigBindings.class);
+			event.add("SummyThreatRules", SummyThreatRuleBindings.class);
 		} else if (event.getType() == ScriptType.CLIENT) {
 			event.add("SummyThreat", SummyThreatClientBindings.class);
 		}

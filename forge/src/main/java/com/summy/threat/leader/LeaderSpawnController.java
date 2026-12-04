@@ -62,6 +62,7 @@ public final class LeaderSpawnController {
 			return;
 		}
 		if (!Config.SPEC.isLoaded() || !ScalingState.enabled()
+				|| MonsterScaler.hasScriptedClassification(mob, event.getSpawnType())
 				|| !MonsterScaler.isScalable(mob)
 				|| MonsterScaler.kindOf(mob) == MonsterScaler.Kind.BOSS) {
 			return;
@@ -86,12 +87,12 @@ public final class LeaderSpawnController {
 
 	@SubscribeEvent(priority = EventPriority.HIGHEST)
 	public static void onEntityJoin(EntityJoinLevelEvent event) {
-		if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)
-				|| !MonsterScaler.allowsAdvancedRoles(mob)) {
+		if (event.getLevel().isClientSide() || !(event.getEntity() instanceof Mob mob)) {
 			return;
 		}
 		ServerLevel level = (ServerLevel) event.getLevel();
 		TwilightBossOrigin.verifyOnJoin(level, mob, event.loadedFromDisk());
+		if (!MonsterScaler.allowsAdvancedRoles(mob) || MonsterScaler.hasScriptedClassification(mob, null)) return;
 		if (MonsterScaler.isSpawnerSource(mob)) {
 			normalizeSpawner(mob);
 			return;

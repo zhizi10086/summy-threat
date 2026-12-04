@@ -131,7 +131,7 @@ public enum SpawnRegion {
 	public static void onFinalizeSpawn(MobSpawnEvent.FinalizeSpawn event) {
 		Mob mob = event.getEntity();
 		TwilightBossOrigin.noteCandidate(event);
-		if (MonsterScaler.isScalable(mob)) {
+		if (MonsterScaler.isScalable(mob) || MonsterScaler.tracksScriptedSpawnSource(mob)) {
 			mob.getPersistentData().putString(TAG_SPAWN_TYPE, event.getSpawnType().name());
 		}
 	}

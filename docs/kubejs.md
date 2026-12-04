@@ -5,9 +5,41 @@
 
 ## 入口
 
-- `server_scripts`：全局 `SummyThreat`、`SummyThreatConfig`、`SummyThreatEvents`。
+- `server_scripts`：全局 `SummyThreat`、`SummyThreatConfig`、`SummyThreatRules`、`SummyThreatEvents`。
 - `client_scripts`：只读 `SummyThreat`，用于查询已同步的自定义能力/原型名称和颜色。
 - ST 的 Java API 位于 `com.summy.threat.api`。
+
+## 难度规则：SummyThreatRules
+
+在 `kubejs/server_scripts/` 下新建 `threat_rules.js`，在文件顶层声明规则。仅此入口可声明；不在事件回调、客户端脚本或启动脚本中调用。
+
+```js
+// 分类名：normal、eximus、leader、boss。各表只写要覆盖的 TL0～20 点位。
+SummyThreatRules.category('normal', {
+  health: { 3: 2.5, 20: 40 },
+  attack: { 20: 14.5 },
+  armor: { 20: 28 },
+  toughness: { 20: 15 }
+})
+
+// 僵尸固定 TL3：读取上面的普通档生命倍率，单独设定护甲。
+SummyThreatRules.entity('minecraft:zombie', { tl: 3, attributes: { armor: 8 } })
+
+// 五阶火龙：限定阶段、指定 Boss 档和独立属性；没装冰火也可加载脚本。
+SummyThreatRules.entity('iceandfire:fire_dragon', {
+  when: { minDragonStage: 5, maxDragonStage: 5 },
+  kind: 'boss', tl: 20,
+  attributes: { health: 4200, attack: 64, armor: 48, toughness: 24 }
+})
+
+// 彻底退出 ST 缩放；不同于仍接管但固定在 TL0。
+SummyThreatRules.entity('minecraft:witch', { participation: 'native' })
+```
+
+- `health`、`attack` 的表值是直接使用的倍率，`armor`、`toughness` 是属性点。逐实体的 `curves` 同样按 TL 填；`attributes` 则四项都用属性点。保留装备及原模组各自的附加修饰；没有攻击属性的实体不会凭空取得该属性。独立技能倍率、原模组固定伤害公式及限伤接口仍按各自规则处理。
+- 同一字段按 `attributes → 逐实体 curves → 分类表 → TOML／内置` 的顺序读取。一个 ID 可声明多条：条件越多越后应用，条件数相同则后声明覆盖相同字段。可选条件还有 `dimension: 'minecraft:overworld'`、`source: 'natural'`；生成来源用 Forge 的小写生成类型，未记录时可用 `unknown`。目标写完整实体 ID。
+- `participation: 'scaled'` 可主动接管默认不参与或仅允许普通档的单位；区域首领至少 TL10，刷怪笼仍走普通档。全局停用接管仍有效；静域继续阻止自动生成的威胁等级。旧 `SummyThreatConfig` 写盘接口和 `preScale` 的取消仍有效；明确写入的脚本身份与 TL 优先于事件中的身份与 TL 改值。
+- `/reload` 或 `/kubejs reload server_scripts` 重新收集完整规则；顶层脚本出错或规则值非法时，保留上一份规则。删除声明后成功重载，实体恢复进入覆盖前的默认分级和等级；已加载与回读实体重新应用时保留当前生命比例。同一份规则重载不会重抽技能或回满生命。规则不会写回 TOML。
 
 ## 服务端 SummyThreat
 
