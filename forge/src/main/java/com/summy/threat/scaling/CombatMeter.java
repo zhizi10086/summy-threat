@@ -3,8 +3,11 @@ package com.summy.threat.scaling;
 import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.eximus.EximusShield;
+import com.summy.threat.mixin.LivingHealthAccessor;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.DamageTypeTags;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -31,7 +34,7 @@ import java.util.UUID;
  *     <li>怪 → 玩家：记录单次伤害（最大 / 平均 / 次数）与玩家致死次数。</li>
  * </ul>
  *
- * <p>伤害取 {@link LivingDamageEvent}（已过护甲 / 附魔 / 吸收的最终值），因此"有效 DPS"就是真实生效输出。
+ * <p>读取 {@link LivingDamageEvent} 的最终值，并接受外部入口通知的事件后实际生命扣减。
  */
 public final class CombatMeter {
 	/** 单个目标（被数值化的怪）的战斗记录 */
@@ -80,7 +83,6 @@ public final class CombatMeter {
 		if (server == null) {
 			return;
 		}
-		long now = server.getTickCount();
 		LivingEntity victim = event.getEntity();
 		// 击杀瞬间的后续伤害（多段伤害的后段等）会落在已死亡的实体上：若继续登记，
 		// 计量目标会被重建，同 tick 的二次死亡事件就会再打一条"0.00s / DPS −1.00"残影日志。
@@ -89,14 +91,33 @@ public final class CombatMeter {
 			return;
 		}
 		Entity attacker = event.getSource().getEntity();
-		float amount = event.getAmount();
-		boolean bypass = event.getSource().is(DamageTypeTags.BYPASSES_ARMOR);
+		double healthDamage = event.getAmount();
+		double absorbed = 0.0D;
+		if (victim.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED) && attacker instanceof Player) {
+			// 事件在扣血前触发，生命伤害按当前生命封顶；护盾独立计入。
+			absorbed = EximusShield.consumeAbsorbed(victim);
+			healthDamage = Math.min(Math.max(0.0D, healthDamage), Math.max(0.0D, victim.getHealth()));
+		}
+		recordDamage(victim, event.getSource(), healthDamage, absorbed, server.getTickCount());
+	}
+
+	/** 事件外补差已经扣血，直接追加调用方提供的实际扣减，不读取待计护盾。 */
+	public static void recordExternalHealthDamage(LivingEntity victim, DamageSource source, float healthDamage) {
+		if (victim == null || source == null || !Float.isFinite(healthDamage) || healthDamage <= 0.0F
+				|| !(victim.level() instanceof ServerLevel level) || !level.getServer().isSameThread()
+				|| victim.isRemoved() || ((LivingHealthAccessor) victim).summyThreat$isDead()) {
+			return;
+		}
+		recordDamage(victim, source, healthDamage, 0.0D, level.getServer().getTickCount());
+	}
+
+	private static void recordDamage(LivingEntity victim, DamageSource source, double healthDamage,
+			double absorbed, long now) {
+		Entity attacker = source.getEntity();
+		boolean bypass = source.is(DamageTypeTags.BYPASSES_ARMOR);
 
 		if (victim.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED) && attacker instanceof Player player) {
-			// 溢出封顶：LivingDamageEvent 触发时"吸收已结算、生命尚未扣减"，所以按目标当前生命封顶，
-			// 即"最多只计到打死为止"——否则斩杀类超量伤害会把有效 DPS 抬高。
-			double absorbed = EximusShield.consumeAbsorbed(victim);
-			double counted = Math.min(Math.max(0.0F, amount), Math.max(0.0D, victim.getHealth())) + absorbed;
+			double counted = healthDamage + absorbed;
 			if (!(counted > 0.0D)) {
 				return;
 			}
@@ -118,18 +139,18 @@ public final class CombatMeter {
 			return;
 		}
 
-		if (amount > 0.0F && victim instanceof Player player && attacker != null
+		if (healthDamage > 0.0D && victim instanceof Player player && attacker != null
 				&& attacker.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)) {
 			Stats s = stats(player);
-			s.takenSum += amount;
+			s.takenSum += healthDamage;
 			s.takenCount++;
-			s.takenMax = Math.max(s.takenMax, amount);
+			s.takenMax = Math.max(s.takenMax, healthDamage);
 			// 逐击承伤日志（效仿 SRA 的 log_trigger）：只影响日志输出，不影响统计与结算
 			if (Config.SPEC.isLoaded() && Config.LOG_PLAYER_TAKEN.get()) {
 				SummyThreat.LOGGER.info(
 						"[Summy Threat] 玩家承伤 {}：{} 点（攻击者 {}，TL {}，类型 {}），生命 {}/{}，吸收 {}，累计第 {} 次（单次最大 {}）",
-						player.getGameProfile().getName(), fmt(amount), attacker.getName().getString(),
-						tlOf(attacker), event.getSource().getMsgId(), fmt(player.getHealth()), fmt(player.getMaxHealth()),
+						player.getGameProfile().getName(), fmt(healthDamage), attacker.getName().getString(),
+						tlOf(attacker), source.getMsgId(), fmt(player.getHealth()), fmt(player.getMaxHealth()),
 						fmt(player.getAbsorptionAmount()), s.takenCount, fmt(s.takenMax));
 			}
 		}

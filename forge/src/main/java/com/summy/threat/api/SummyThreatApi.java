@@ -10,6 +10,7 @@ import com.summy.threat.legendary.LegendaryActionId;
 import com.summy.threat.legendary.LegendaryActionRuntime;
 import com.summy.threat.pcf.CdfManager;
 import com.summy.threat.pcf.PcfManager;
+import com.summy.threat.scaling.CombatMeter;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import net.minecraft.core.BlockPos;
@@ -163,6 +164,20 @@ public final class SummyThreatApi {
 
 	public static double eximusShieldMax(LivingEntity entity) {
 		return EximusShield.max(entity);
+	}
+
+	/**
+	 * 通知伤害事件之外新增的实际生命扣减，仅更新 CombatMeter。
+	 *
+	 * <p>调用方在服务端线程完成扣血及图腾判定后、调用 die 之前同步通知，非致死也在该位置通知。
+	 * 金额需按扣血前生命封顶，排除吸收、卓越护盾和事件已记录部分；图腾恢复算治疗，不抵扣该金额。
+	 * 本入口允许生命为零但尚未执行死亡的目标，不会按通知时的剩余生命再次封顶。
+	 *
+	 * <p>每笔扣减只通知一次，嵌套伤害归属由调用方处理。玩家承伤次数按通知次数累计。
+	 * 空参数、非正或非有限金额、客户端、异步、已移除及已执行死亡的实体均忽略。
+	 */
+	public static void recordExternalHealthDamage(LivingEntity victim, DamageSource source, float healthDamage) {
+		CombatMeter.recordExternalHealthDamage(victim, source, healthDamage);
 	}
 
 	public static void setAbilities(LivingEntity entity, List<String> ids) {
