@@ -28,10 +28,10 @@ class ServerConfigLayoutTest {
 	void specUsesApprovedLayoutAndCanonicalPaths() {
 		var spec = Config.SPEC.getSpec();
 		var groups = List.of("difficulty", "generation", "growth", "defense", "skills",
-				"rewards", "equipment", "compatibility");
+				"rewards", "equipment", "compatibility", "potions");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(682, ThreatConfigApi.snapshot().size());
+		assertEquals(690, ThreatConfigApi.snapshot().size());
 		assertEquals(List.of("difficulty.mode", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));
@@ -39,6 +39,25 @@ class ServerConfigLayoutTest {
 				.contains("skills.boss_abilities.general.enable"));
 		assertEquals(21, ThreatConfigApi.keys("defense.magic_resistance.normal").size());
 		assertFalse(spec.contains("skill_targeting"));
+	}
+
+	@Test
+	void fillsNewGameplayOptionsWithoutResettingAnExistingSave() throws Exception {
+		Path path = directory.resolve("before-potion-settings.toml");
+		Files.writeString(path, "[difficulty]\nglobal_tl = 13\n[defense.eximus_shield]\neximus_shield_tl20_ratio = 0.65\n");
+		try (var file = new ServerConfigFile.OrderedFile(path)) {
+			file.load();
+			assertEquals(13, file.<Integer>get("difficulty.global_tl"));
+			assertEquals(0.65D, file.<Double>get("defense.eximus_shield.eximus_shield_tl20_ratio"));
+			assertEquals(10, file.<Integer>get("defense.eximus_shield.break_guard_ticks"));
+			assertEquals(15, file.<Integer>get("potions.combat.magic_points_per_level"));
+			assertEquals(20, file.<Integer>get("potions.combat.healing_percent_per_level"));
+			assertEquals(15, file.<Integer>get("potions.combat.shield_damage_percent_per_level"));
+			assertEquals(2, file.<Integer>get("potions.quiet_domain.section_radius"));
+			assertEquals(8, file.<Integer>get("potions.quiet_domain.dust_samples_per_player"));
+			assertEquals(10, file.<Integer>get("potions.quiet_domain.dust_interval_ticks"));
+			assertEquals(12.0D, file.<Double>get("potions.quiet_domain.dust_span_blocks"));
+		}
 	}
 
 	@Test
@@ -221,8 +240,9 @@ class ServerConfigLayoutTest {
 		for (String path : ThreatConfigApi.snapshot().keySet()) {
 			String old = ServerConfigLayout.legacyPath(path);
 			assertTrue(aliases.add(old), old);
-			// SE 护盾配置是重排后新增的键，自始使用现路径。
-			assertEquals(path.equals("defense.eximus_shield.eximus_shield_tl20_ratio_se"), old.equals(path), path);
+			// 重排后新增的键自始使用现路径。
+			assertEquals(path.startsWith("potions.") || path.equals("defense.eximus_shield.break_guard_ticks")
+					|| path.equals("defense.eximus_shield.eximus_shield_tl20_ratio_se"), old.equals(path), path);
 			assertEquals(path, ServerConfigLayout.canonicalPath(old), old);
 		}
 		for (String locale : List.of("zh_cn", "en_us")) {
@@ -231,7 +251,7 @@ class ServerConfigLayoutTest {
 				var labels = JsonParser.parseReader(source).getAsJsonObject();
 				var used = new HashSet<String>();
 				checkLabels(Config.SPEC.getSpec(), List.of(), labels, used);
-				assertEquals(labels.keySet().stream().filter(k -> k.startsWith("summy_threat.configuration.")).count(),
+				assertEquals(labels.keySet().stream().filter(k -> k.startsWith("summy_threat.configuration.") && !k.endsWith(".description")).count(),
 						used.size(), locale);
 			}
 		}

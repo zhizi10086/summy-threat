@@ -1,5 +1,6 @@
 package com.summy.threat.potion;
 
+import com.summy.threat.Config;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.item.ModItems;
 import net.minecraft.core.registries.Registries;
@@ -40,9 +41,6 @@ public final class ThreatPotions {
 	private static final DeferredRegister<MobEffect> EFFECTS = DeferredRegister.create(Registries.MOB_EFFECT, SummyThreat.MOD_ID);
 	private static final DeferredRegister<Potion> POTIONS = DeferredRegister.create(Registries.POTION, SummyThreat.MOD_ID);
 	private static final double ARMOR_STEP = 0.20D;
-	private static final int MAGIC_STEP = 15;
-	private static final int VITALITY_STEP = 20;
-	private static final int SHIELD_BREAK_STEP = 15;
 	private static final String MAIL_UP = "11df819b-6d26-4cef-a9d0-94a4c4c432c3";
 	private static final String MAIL_DOWN = "6d7741e8-3ea0-4d15-be60-f09339bd67e4";
 	public static final Family STONESKIN = family("stoneskin", MobEffectCategory.BENEFICIAL, 0xD3A56C,
@@ -160,13 +158,17 @@ public final class ThreatPotions {
 			if (potion != family.normal() && potion != family.extended() && potion != family.strong()) continue;
 			String key = "tooltip.summy_threat.potion." + family.id();
 			if (family == SPELL_BARRIER || family == SPELL_BREAK) {
-				event.getToolTip().add(Component.translatable(key, MAGIC_STEP * (potion == family.strong() ? 2 : 1))
+				event.getToolTip().add(Component.translatable(key, PotionClientSettings.current().magicPoints() * (potion == family.strong() ? 2 : 1))
 						.withStyle(ChatFormatting.GRAY));
 			} else if (family == VITALITY || family == WITHERED_VITALITY || family == SHIELD_BREAK) {
-				int step = family == SHIELD_BREAK ? SHIELD_BREAK_STEP : VITALITY_STEP;
+				int step = family == SHIELD_BREAK ? PotionClientSettings.current().shieldDamagePercent()
+						: PotionClientSettings.current().healingPercent();
 				event.getToolTip().add(Component.translatable(key, step * (potion == family.strong() ? 2 : 1))
 						.withStyle(ChatFormatting.GRAY));
-			} else if (family == ANCHORING || family == QUIET_DOMAIN || family == UNRANKED) {
+			} else if (family == QUIET_DOMAIN) {
+				int width = PotionClientSettings.current().sectionRadius() * 2 + 1;
+				event.getToolTip().add(Component.translatable(key, width, width, width).withStyle(ChatFormatting.GRAY));
+			} else if (family == ANCHORING || family == UNRANKED) {
 				event.getToolTip().add(Component.translatable(key).withStyle(ChatFormatting.GRAY));
 			}
 			return;
@@ -183,11 +185,11 @@ public final class ThreatPotions {
 	}
 
 	public static int magicResistanceDelta(LivingEntity target) {
-		return MAGIC_STEP * (effectLevel(target, SPELL_BARRIER) - effectLevel(target, SPELL_BREAK));
+		return Config.POTION_MAGIC_POINTS.get() * (effectLevel(target, SPELL_BARRIER) - effectLevel(target, SPELL_BREAK));
 	}
 
 	public static double shieldDamageMultiplier(LivingEntity target) {
-		return 1.0D + SHIELD_BREAK_STEP * effectLevel(target, SHIELD_BREAK) / 100.0D;
+		return 1.0D + Config.POTION_SHIELD_DAMAGE_PERCENT.get() * effectLevel(target, SHIELD_BREAK) / 100.0D;
 	}
 
 	@SubscribeEvent
@@ -196,7 +198,7 @@ public final class ThreatPotions {
 		if (target.level().isClientSide()) return;
 		// 同组先按百分比相抵，再乘当前事件量，和其它减疗各自结算。
 		int netLevel = effectLevel(target, VITALITY) - effectLevel(target, WITHERED_VITALITY);
-		if (netLevel != 0) event.setAmount((float) (event.getAmount() * (1.0D + VITALITY_STEP * netLevel / 100.0D)));
+		if (netLevel != 0) event.setAmount((float) (event.getAmount() * (1.0D + Config.POTION_HEALING_PERCENT.get() * netLevel / 100.0D)));
 	}
 
 	private static int effectLevel(LivingEntity entity, Family family) {

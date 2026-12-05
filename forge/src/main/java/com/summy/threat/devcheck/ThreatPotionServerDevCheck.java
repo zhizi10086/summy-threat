@@ -10,6 +10,8 @@ import com.summy.threat.pcf.PcfManager;
 import com.summy.threat.pcf.SpawnRegion;
 import com.summy.threat.pcf.TlSelector;
 import com.summy.threat.potion.QuietDomain;
+import com.summy.threat.potion.PotionClientSettings;
+import com.summy.threat.api.ThreatConfigApi;
 import com.summy.threat.potion.ThreatPotions;
 import com.summy.threat.scaling.CombatMeter;
 import com.summy.threat.scaling.MonsterScaler;
@@ -65,6 +67,79 @@ final class ThreatPotionServerDevCheck {
 		quietDomain(level, player, failures);
 		anchoring(level, player, failures);
 		secondBatch(level, player, failures);
+		configuredPotions(level, player, failures);
+	}
+
+	private static void configuredPotions(ServerLevel level, ServerPlayer player, List<String> failures) {
+		var changed = java.util.Map.of(
+				"difficulty.mode", "FREE",
+				"potions.combat.magic_points_per_level", 9,
+				"potions.combat.healing_percent_per_level", 35,
+				"potions.combat.shield_damage_percent_per_level", 40,
+				"potions.quiet_domain.section_radius", 0,
+				"defense.eximus_shield.break_guard_ticks", 4);
+		var previous = new java.util.LinkedHashMap<String, Object>();
+		changed.keySet().forEach(key -> previous.put(key, ThreatConfigApi.get(key)));
+		var mob = EntityType.ZOMBIE.create(level);
+		var oldPos = player.position();
+		var worldData = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
+		long tick = level.getGameTime();
+		try {
+			var center = new BlockPos(240, 80, 240);
+			var adjacent = center.east(16);
+			player.setPos(center.getX(), center.getY(), center.getZ());
+			QuietDomain.activate(player, 120);
+			ThreatConfigApi.setMany(changed);
+			check(failures, QuietDomain.activeAt(level, adjacent), "新半径不追改已存在的静域");
+			var drink = bottle(Items.POTION, ThreatPotions.QUIET_DOMAIN.normal());
+			drink.getItem().finishUsingItem(drink, level, player);
+			check(failures, QuietDomain.activeAt(level, center) && !QuietDomain.activeAt(level, adjacent),
+					"半径 0 仅覆盖饮用点所在子区块");
+
+			applyPotion(mob, "strong_spell_barrier");
+			applyPotion(mob, "spell_break");
+			applyPotion(mob, "vitality");
+			applyPotion(mob, "strong_withered_vitality");
+			check(failures, ThreatPotions.magicResistanceDelta(mob) == 9 && near(heal(mob, 10), 6.5D),
+					"自定义 9/35 按强弱等级差结算法抗与实际治疗");
+			mob.removeAllEffects();
+			mob.getPersistentData().putBoolean(MonsterScaler.TAG_EXIMUS, true);
+			EximusShield.refresh(mob, 20, true);
+			applyPotion(mob, "strong_shield_break");
+			mob.getPersistentData().putDouble(EximusShield.TAG_SHIELD, 25);
+			float hp = mob.getHealth();
+			var damage = new net.minecraftforge.event.entity.living.LivingDamageEvent(mob,
+					level.damageSources().playerAttack(player), 10);
+			EximusShield.onLivingDamage(damage);
+			double shieldLeft = EximusShield.current(mob);
+			check(failures, near(shieldLeft, 7) && near(damage.getAmount(), 0),
+					"破卫 II 的自定义 40% 每级实扣 18 盾且无生命伤害");
+			damage.setAmount(10);
+			EximusShield.onLivingDamage(damage);
+			worldData.setGameTime(tick + 3);
+			check(failures, EximusShield.isGuarded(mob) && near(damage.getAmount(), 0) && near(mob.getHealth(), hp),
+					"保护 4 刻的配置在第 3 刻仍生效，破盾当击无溢伤");
+			worldData.setGameTime(tick + 4);
+			check(failures, !EximusShield.isGuarded(mob), "保护 4 刻的配置在第 4 刻结束");
+			ThreatConfigApi.set("defense.eximus_shield.break_guard_ticks", 0);
+			mob.getPersistentData().putDouble(EximusShield.TAG_SHIELD, 2);
+			damage.setAmount(10);
+			EximusShield.onLivingDamage(damage);
+			check(failures, near(damage.getAmount(), 0) && !EximusShield.isGuarded(mob),
+					"保护 0 刻关闭后续无敌，仍阻挡破盾当击的溢伤");
+			var snapshot = com.summy.threat.network.RegistrySyncPacket.current().data().getCompound("potion_config");
+			PotionClientSettings.apply(snapshot);
+			check(failures, PotionClientSettings.current().equals(new PotionClientSettings(9, 35, 40, 0)),
+					"提示快照传递当前服端配置");
+			com.summy.threat.SummyThreat.LOGGER.info("[POTION-CONFIG] 25 点护盾首次受击后余量={}；已对账法抗、治疗、静域半径及破盾期限", shieldLeft);
+		} finally {
+			PotionClientSettings.clear();
+			worldData.setGameTime(tick);
+			QuietDomain.activate(player, 0);
+			player.setPos(oldPos);
+			EximusShield.clear(mob);
+			ThreatConfigApi.setMany(previous);
+		}
 	}
 
 	private static void mixedLevels(ServerLevel level, List<String> failures) {

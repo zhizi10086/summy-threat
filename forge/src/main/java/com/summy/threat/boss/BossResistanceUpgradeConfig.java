@@ -65,7 +65,7 @@ public final class BossResistanceUpgradeConfig {
 		weight = values.upgrade("deepdark_resonance", "深暗共鸣");
 		resonance = new Resonance(weight,
 				values.time("stack_window_ticks", "深暗共鸣累计受击层数的窗口（刻）。", 100),
-				values.count("required_stacks", "触发深暗共鸣所需的层数；0 不触发。", 4),
+				values.count("required_stacks", "触发深暗共鸣所需的层数（层）；0 不触发。", 4),
 				values.time("duration_ticks", "深暗共鸣的持续时间（刻）。", 60),
 				values.percent("damage_reduction_percent", "深暗共鸣生效时的减伤（%）。", 20),
 				values.decimal("slow_multiplier", "受影响目标的移速倍率。", 0.75D, 10),
@@ -116,7 +116,7 @@ public final class BossResistanceUpgradeConfig {
 				values.percent("heal_percent", "阻止致死后恢复的最大生命比例（%）。", 10),
 				values.percent("damage_reduction_percent", "涅槃后获得的减伤（%）。", 25),
 				values.time("duration_ticks", "涅槃后减伤的持续时间（刻）。", 60),
-				values.decimal("push_strength", "涅槃触发时推开攻击者的强度。", 0.8D, 10));
+				values.decimal("push_strength", "涅槃触发时推开攻击者的速度增量（格/刻）。", 0.8D, 10));
 		values.end();
 
 		weight = values.upgrade("bladebreak_carapace", "断锋甲壳");
@@ -244,8 +244,8 @@ public final class BossResistanceUpgradeConfig {
 		}
 
 		Charges charges(int initial, int restore) {
-			return new Charges(count("initial_charges", "初始层数。", initial),
-					count("max_charges", "层数上限。", initial),
+			return new Charges(count("initial_charges", "初始层数（层）。", initial),
+					count("max_charges", "层数上限（层）。", initial),
 					time("restore_ticks", "恢复一层所需时间（刻）。", restore));
 		}
 	}

@@ -770,24 +770,14 @@ public final class ThreatConfigScreen extends Screen {
 	}
 
 	private static Component unit(Entry entry) {
-		String comment = entry.spec().getComment();
-		if (comment == null) return null;
-		comment = Normalizer.normalize(comment, Normalizer.Form.NFKC);
-		String unit;
-		if (comment.contains("(%)")) unit = "percent";
-		else if (comment.contains("(百分点)")) unit = "percentage_points";
-		else if (comment.contains("(秒)")) unit = "seconds";
-		else if (comment.contains("(刻)")) unit = "ticks";
-		else if (comment.contains("(游戏日)")) unit = "days";
-		else if (comment.contains("(点)")) unit = "points";
-		else if (comment.contains("(格)")) unit = "blocks";
-		else return null;
-		return tr("unit." + unit);
+		if (!(entry.spec().getDefault() instanceof Number) || entry.spec().getComment() == null) return null;
+		String unit = ThreatConfigUnits.fromComment(entry.spec().getComment());
+		return unit == null ? null : tr("unit." + unit);
 	}
 
 	private static Component settingTitle(Entry entry) {
 		Component title = entryTitle(entry);
-		Component unit = entry.spec().getDefault() instanceof Number ? unit(entry) : null;
+		Component unit = unit(entry);
 		if (unit == null) return title;
 		// 译名可能已带单位；只比对后缀，不改变译名、输入的数值或 TOML 注释。
 		String name = Normalizer.normalize(title.getString(), Normalizer.Form.NFKC).strip();
@@ -796,9 +786,12 @@ public final class ThreatConfigScreen extends Screen {
 		String suffix = start >= 0 && name.endsWith(")") ? folded.substring(start + 1, folded.length() - 1).strip() : "";
 		String expected = unit.getString().toLowerCase(Locale.ROOT);
 		boolean present = suffix.equals(expected) || switch (expected) {
-			case "%" -> folded.endsWith(" percent") || folded.endsWith("百分比") || suffix.startsWith("% of ");
+			case "%" -> folded.endsWith(" percent") || folded.endsWith("%") || folded.endsWith("百分比") || suffix.startsWith("% of ");
 			case "刻", "ticks" -> suffix.equals("tick") || suffix.equals("ticks") || suffix.equals("刻");
 			case "秒", "s" -> List.of("秒", "s", "sec", "second", "seconds").contains(suffix);
+			case "格", "blocks" -> suffix.equals("格") || suffix.equals("block") || suffix.equals("blocks");
+			case "点", "points" -> suffix.equals("点") || suffix.equals("point") || suffix.equals("points");
+			case "倍", "×" -> suffix.equals("倍") || suffix.equals("×") || suffix.equals("x");
 			case "百分点", "pp" -> folded.endsWith("百分点") || folded.endsWith(" percentage points")
 					|| suffix.equals("pp") || suffix.equals("百分点");
 			default -> false;
@@ -833,6 +826,9 @@ public final class ThreatConfigScreen extends Screen {
 		else {
 			Component unit = unit(entry);
 			if (unit != null) detail.append(tr("unit_label", unit)).append("\n");
+			if (unit != null && unit.getString().equals(tr("unit.ratio").getString())) {
+				detail.append(tr("ratio_hint")).append("\n");
+			}
 		}
 		detail.append(tr("default_value", formattedValue(entry.spec().getDefault())));
 		if (!entry.range().isEmpty()) detail.append("\n").append(tr("number_range", entry.range()));
@@ -875,6 +871,7 @@ public final class ThreatConfigScreen extends Screen {
 			case "skills" -> Items.BLAZE_POWDER;
 			case "rewards" -> Items.CHEST;
 			case "equipment" -> Items.AMETHYST_SHARD;
+			case "potions" -> Items.GLASS_BOTTLE;
 			default -> Items.WRITABLE_BOOK;
 		});
 	}

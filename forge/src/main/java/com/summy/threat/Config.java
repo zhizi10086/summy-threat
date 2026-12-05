@@ -419,6 +419,15 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue[] LEADER_BOSS_MAGIC_RESISTANCE_PER_TL;
 
 	public static final ForgeConfigSpec.BooleanValue DIRECTIONAL_SKILL_HOSTILITY;
+	public static final ForgeConfigSpec.IntValue EXIMUS_SHIELD_BREAK_GUARD_TICKS;
+	public static final ForgeConfigSpec.IntValue POTION_MAGIC_POINTS;
+	public static final ForgeConfigSpec.IntValue POTION_HEALING_PERCENT;
+	public static final ForgeConfigSpec.IntValue POTION_SHIELD_DAMAGE_PERCENT;
+	public static final ForgeConfigSpec.IntValue QUIET_DOMAIN_SECTION_RADIUS;
+	public static final ForgeConfigSpec.IntValue QUIET_DOMAIN_DUST_SAMPLES;
+	public static final ForgeConfigSpec.IntValue QUIET_DOMAIN_DUST_INTERVAL;
+	public static final ForgeConfigSpec.DoubleValue QUIET_DOMAIN_DUST_SPAN;
+
 	public static final ForgeConfigSpec SPEC;
 
 	static {
@@ -516,10 +525,10 @@ public final class Config {
 				.comment("群系探索分上限。")
 				.defineInRange("biome_cap", 8.0D, 0.0D, 100.0D);
 		PCF_BIOME_DIMINISH_1 = builder
-				.comment("超过此群系数量后，每个按半分计。")
+				.comment("超过此群系数量（个）后，每个按半分计。")
 				.defineInRange("biome_diminish_1", 10, 1, 100000);
 		PCF_BIOME_DIMINISH_2 = builder
-				.comment("超过此群系数量后，每个按五分之一计。")
+				.comment("超过此群系数量（个）后，每个按五分之一计。")
 				.defineInRange("biome_diminish_2", 20, 1, 100000);
 		builder.pop();
 		builder.comment("钻石、远古残骸及模组材料。").push("resources");
@@ -530,10 +539,10 @@ public final class Config {
 				.comment("钻石资源分上限。")
 				.defineInRange("diamond_cap", 8.0D, 0.0D, 100.0D);
 		PCF_DIAMOND_DIMINISH_1 = builder
-				.comment("超过此钻石数量后，每个按半分计。")
+				.comment("超过此钻石数量（个）后，每个按半分计。")
 				.defineInRange("diamond_diminish_1", 10, 1, 100000);
 		PCF_DIAMOND_DIMINISH_2 = builder
-				.comment("超过此钻石数量后，每个按六分之一计。")
+				.comment("超过此钻石数量（个）后，每个按六分之一计。")
 				.defineInRange("diamond_diminish_2", 30, 1, 100000);
 		PCF_DEBRIS_PER_UNIT = builder
 				.comment("每个远古残骸的资源分。")
@@ -783,10 +792,10 @@ public final class Config {
 				.comment("抬升护甲、韧性和最大生命的属性上限。关闭后恢复原版。")
 				.define("enable_attribute_cap_override", true);
 		ARMOR_MAX_VALUE = builder
-				.comment("护甲属性上限。")
+				.comment("护甲属性上限（点）。")
 				.defineInRange("armor_max_value", 500.0D, 30.0D, 1_000_000.0D);
 		ARMOR_TOUGHNESS_MAX_VALUE = builder
-				.comment("护甲韧性属性上限。")
+				.comment("护甲韧性属性上限（点）。")
 				.defineInRange("armor_toughness_max_value", 100.0D, 20.0D, 1_000_000.0D);
 		MAX_HEALTH_MAX_VALUE = builder
 				.comment("最大生命属性上限（点）。")
@@ -814,13 +823,13 @@ public final class Config {
 				.comment("怪物减伤参数", "怪物护甲减伤上限（0.9 = 90%）。")
 				.defineInRange("monster_max", 0.90D, 0.0D, 1.0D);
 		MONSTER_EFFECTIVE_EA_CAP = builder
-				.comment("怪物参与减伤计算的有效护甲上限。")
+				.comment("怪物参与减伤计算的有效护甲上限（点）。")
 				.defineInRange("monster_effective_ea_cap", 100.0D, 0.0D, 10_000.0D);
 		CORROSION_PER_STACK_PERCENT = builder
 				.comment("共用腐蚀规则：普通能力、区域首领能力和 API 均可使用", "每层腐蚀削减的护甲比例（%）。多层相加。")
 				.defineInRange("corrosion_per_stack_percent", 10.0D, 0.0D, 100.0D);
 		CORROSION_MAX_STACKS = builder
-				.comment("腐蚀层数上限。")
+				.comment("腐蚀层数上限（层）。")
 				.defineInRange("corrosion_max_stacks", 3, 1, 10);
 		CORROSION_DURATION_SECONDS = builder
 				.comment("每层腐蚀的持续时间（秒）。")
@@ -859,6 +868,9 @@ public final class Config {
 		EXIMUS_SHIELD_TL20_RATIO_SE = builder
 				.comment("SE 档 TL20 卓越护盾占最大生命的比例（0.5 = 50%）。")
 				.defineInRange("eximus_shield_tl20_ratio_se", 0.50D, 0.0D, 10.0D);
+		EXIMUS_SHIELD_BREAK_GUARD_TICKS = builder
+				.comment("破盾后的无敌时间（刻）。0 只保护破盾当击。")
+				.defineInRange("break_guard_ticks", 10, 0, 200);
 		builder.pop(2);
 
 		builder.comment("目标规则与独立技能池。").push("skills");
@@ -899,10 +911,10 @@ public final class Config {
 		builder.comment("裂界环击").push("sundering_ring");
 		BOSS_SUNDERING_RING = defineBossCastValues(builder, 130, 20, 160);
 		BOSS_SUNDERING_PUSH = builder
-				.comment("裂界环击的水平击退强度。")
+				.comment("裂界环击的水平击退速度增量（格/刻）。")
 				.defineInRange("push_strength", 0.8D, 0.0D, 4.0D);
 		BOSS_SUNDERING_LIFT = builder
-				.comment("裂界环击的上抛强度。")
+				.comment("裂界环击的上抛速度增量（格/刻）。")
 				.defineInRange("lift_strength", 0.25D, 0.0D, 4.0D);
 		builder.pop();
 		builder.comment("重力锁链").push("gravity_tether");
@@ -911,7 +923,7 @@ public final class Config {
 				.comment("重力锁链的牵引时长（刻）。")
 				.defineInRange("pull_duration_ticks", 20, 1, 200);
 		BOSS_TETHER_PULL = builder
-				.comment("重力锁链每刻的牵引强度。")
+				.comment("重力锁链每刻施加的牵引速度增量（格/刻）。")
 				.defineInRange("pull_per_tick", 0.12D, 0.0D, 2.0D);
 		builder.pop();
 		builder.comment("连锁惩戒").push("chain_punishment");
@@ -940,7 +952,7 @@ public final class Config {
 				.comment("镇域怒吼生效时 Boss 的减伤（%）。")
 				.defineInRange("damage_reduction_percent", 12.0D, 0.0D, 100.0D);
 		BOSS_ROAR_PUSH = builder
-				.comment("镇域怒吼的水平击退强度。")
+				.comment("镇域怒吼的水平击退速度增量（格/刻）。")
 				.defineInRange("push_strength", 0.4D, 0.0D, 4.0D);
 		builder.pop();
 		builder.comment("应激甲壳").push("reactive_carapace");
@@ -988,10 +1000,10 @@ public final class Config {
 		builder.comment("翼压风暴").push("wing_gale");
 		BOSS_WING_GALE = defineBossCastValues(builder, 220, 18, 160);
 		BOSS_WING_GALE_PUSH = builder
-				.comment("翼压风暴的水平击退强度。")
+				.comment("翼压风暴的水平击退速度增量（格/刻）。")
 				.defineInRange("push_strength", 0.9D, 0.0D, 10.0D);
 		BOSS_WING_GALE_LIFT = builder
-				.comment("翼压风暴的上抛强度。")
+				.comment("翼压风暴的上抛速度增量（格/刻）。")
 				.defineInRange("lift_strength", 0.25D, 0.0D, 10.0D);
 		builder.pop();
 		BOSS_SKULL_BARRAGE = defineBossCast(builder, "skull_barrage", "凋亡齐射", 220, 20, 180);
@@ -1023,7 +1035,7 @@ public final class Config {
 				.comment("启用区域首领与 Boss 的基础传奇抗性。")
 				.define("enable", true);
 		LEGENDARY_NEGATIVE_EFFECT_LEVEL_CAP = builder
-				.comment("未免疫负面效果的显示等级上限（4 = IV）。")
+				.comment("未免疫负面效果的显示等级上限（级；4 = IV）。")
 				.defineInRange("negative_effect_level_cap", 4, 1, 10);
 		LEGENDARY_IMMUNE_NEGATIVE_EFFECTS = builder
 				.comment("传奇抗性直接免疫的负面效果 ID。")
@@ -1082,7 +1094,7 @@ public final class Config {
 				.comment("连势壁垒累计受击的时间窗口（刻）。")
 				.defineInRange("window_ticks", 60, 1, 12000);
 		BOSS_TEMPO_REQUIRED = builder
-				.comment("触发连势壁垒所需的受击次数。")
+				.comment("触发连势壁垒所需的受击次数（次）。")
 				.defineInRange("required_hits", 3, 1, 64);
 		BOSS_TEMPO_DURATION = builder
 				.comment("连势壁垒触发后的持续时间（刻）。")
@@ -1102,10 +1114,10 @@ public final class Config {
 				.comment("折羽屏障的抽取权重。")
 				.defineInRange("weight", 1.0D, 0.0D, 100.0D);
 		BOSS_AEGIS_INITIAL = builder
-				.comment("折羽屏障的初始层数。")
+				.comment("折羽屏障的初始层数（层）。")
 				.defineInRange("initial_charges", 3, 0, 3);
 		BOSS_AEGIS_MAX = builder
-				.comment("折羽屏障的层数上限。")
+				.comment("折羽屏障的层数上限（层）。")
 				.defineInRange("max_charges", 3, 1, 3);
 		BOSS_AEGIS_RESTORE = builder
 				.comment("折羽屏障恢复一层所需时间（刻）。")
@@ -1138,28 +1150,28 @@ public final class Config {
 				.comment("启用回响碎片额外掉落，含监守者保底。")
 				.define("enable", true);
 		ECHO_CREDIT_TL5 = builder
-				.comment("击杀非刷怪笼普通生物时，TL5～9 每只给的回响点数。")
+				.comment("击杀非刷怪笼普通生物时，TL5～9 每只给的回响点数（点）。")
 				.defineInRange("ordinary_credit_tl5", ThreatRewardRules.echoCredit(5), 0, 10_000);
 		ECHO_CREDIT_TL10 = builder
-				.comment("击杀非刷怪笼普通生物时，TL10～14 每只给的回响点数。")
+				.comment("击杀非刷怪笼普通生物时，TL10～14 每只给的回响点数（点）。")
 				.defineInRange("ordinary_credit_tl10", ThreatRewardRules.echoCredit(10), 0, 10_000);
 		ECHO_CREDIT_TL15 = builder
-				.comment("击杀非刷怪笼普通生物时，TL15～19 每只给的回响点数。")
+				.comment("击杀非刷怪笼普通生物时，TL15～19 每只给的回响点数（点）。")
 				.defineInRange("ordinary_credit_tl15", ThreatRewardRules.echoCredit(15), 0, 10_000);
 		ECHO_CREDIT_TL20 = builder
-				.comment("击杀非刷怪笼普通生物时，TL20 每只给的回响点数。")
+				.comment("击杀非刷怪笼普通生物时，TL20 每只给的回响点数（点）。")
 				.defineInRange("ordinary_credit_tl20", ThreatRewardRules.echoCredit(20), 0, 10_000);
 		ECHO_LEADER = builder
-				.comment("区域首领 TL1～14 的回响碎片掉落数量。")
+				.comment("区域首领 TL1～14 的回响碎片掉落数量（个）。")
 				.defineInRange("leader_tl1", 1, 0, 64);
 		ECHO_LEADER_HIGH = builder
-				.comment("区域首领 TL15～20 的回响碎片掉落数量。")
+				.comment("区域首领 TL15～20 的回响碎片掉落数量（个）。")
 				.defineInRange("leader_tl15", 2, 0, 64);
 		ECHO_BOSS = builder
-				.comment("Boss TL1～14 的回响碎片掉落数量。")
+				.comment("Boss TL1～14 的回响碎片掉落数量（个）。")
 				.defineInRange("boss_tl1", 2, 0, 64);
 		ECHO_BOSS_HIGH = builder
-				.comment("Boss TL15～20 的回响碎片掉落数量。")
+				.comment("Boss TL15～20 的回响碎片掉落数量（个）。")
 				.defineInRange("boss_tl15", 3, 0, 64);
 		builder.pop(2);
 
@@ -1177,16 +1189,16 @@ public final class Config {
 				.comment("区域首领掉落 1 个卓越精华的概率（%）。")
 				.defineInRange("leader_essence_chance_percent", 50.0D, 0.0D, 100.0D);
 		BOSS_ESSENCE_COUNT_LOW_TL = builder
-				.comment("低于分档阈值时，Boss 固定掉落的卓越精华数量。")
+				.comment("低于分档阈值时，Boss 固定掉落的卓越精华数量（个）。")
 				.defineInRange("boss_essence_count_low_tl", 1, 0, 16);
 		BOSS_ESSENCE_COUNT_HIGH_TL = builder
-				.comment("达到分档阈值时，Boss 固定掉落的卓越精华数量。")
+				.comment("达到分档阈值时，Boss 固定掉落的卓越精华数量（个）。")
 				.defineInRange("boss_essence_count_high_tl", 2, 0, 16);
 		BOSS_PRISM_CHANCE_LOW_TL_PERCENT = builder
 				.comment("低于分档阈值时，Boss 掉落 1 个星渊棱晶的概率（%）。")
 				.defineInRange("boss_prism_chance_low_tl_percent", 10.0D, 0.0D, 100.0D);
 		BOSS_PRISM_COUNT_HIGH_TL = builder
-				.comment("达到分档阈值时，Boss 固定掉落的星渊棱晶数量。")
+				.comment("达到分档阈值时，Boss 固定掉落的星渊棱晶数量（个）。")
 				.defineInRange("boss_prism_count_high_tl", 1, 0, 8);
 		BOSS_PRISM_TL_THRESHOLD = builder
 				.comment("Boss 卓越精华与星渊棱晶共用的 TL 分档阈值。")
@@ -1229,10 +1241,10 @@ public final class Config {
 				.comment("最大耐久除以此值，向上取整，再按配置区间限制。")
 				.defineInRange("armor_durability_cap_divisor", 100, 1, 1000);
 		ARMOR_DURABILITY_CAP_MIN = builder
-				.comment("单次耐久损耗上限的最小值。")
+				.comment("单次耐久损耗上限的最小值（点）。")
 				.defineInRange("armor_durability_cap_min", 5, 1, 100);
 		ARMOR_DURABILITY_CAP_MAX = builder
-				.comment("单次耐久损耗上限的最大值。")
+				.comment("单次耐久损耗上限的最大值（点）。")
 				.defineInRange("armor_durability_cap_max", 6, 1, 100);
 		builder.pop();
 
@@ -1320,6 +1332,33 @@ public final class Config {
 		LOG_PLAYER_TAKEN = builder
 				.comment("记录玩家逐击承伤。关闭不影响战斗统计。")
 				.define("log_player_taken", true);
+		builder.pop(2);
+
+		builder.comment("药水强度与静域范围；强效药水按两级结算。").push("potions");
+		builder.comment("按目标当前状态等级结算，对称药效共用同一数值。").push("combat");
+		POTION_MAGIC_POINTS = builder
+				.comment("法障／破法每级增减的 ST 法抗（百分点）。")
+				.defineInRange("magic_points_per_level", 15, 0, 100);
+		POTION_HEALING_PERCENT = builder
+				.comment("润生／枯生每级增减的治疗量（%）。")
+				.defineInRange("healing_percent_per_level", 20, 0, 50);
+		POTION_SHIELD_DAMAGE_PERCENT = builder
+				.comment("破卫每级增加的卓越护盾承伤（%）。")
+				.defineInRange("shield_damage_percent_per_level", 15, 0, 1000);
+		builder.pop();
+		builder.comment("范围在饮用时锁定；浮尘设置实时生效。").push("quiet_domain");
+		QUIET_DOMAIN_SECTION_RADIUS = builder
+				.comment("新静域向六面各延伸的范围（子区块）。0 仅含饮用处子区块。")
+				.defineInRange("section_radius", 2, 0, 16);
+		QUIET_DOMAIN_DUST_SAMPLES = builder
+				.comment("每轮每名玩家的浮尘采样数（次）。0 关闭浮尘。")
+				.defineInRange("dust_samples_per_player", 8, 0, 32);
+		QUIET_DOMAIN_DUST_INTERVAL = builder
+				.comment("两轮浮尘采样的间隔（刻）。")
+				.defineInRange("dust_interval_ticks", 10, 2, 1200);
+		QUIET_DOMAIN_DUST_SPAN = builder
+				.comment("以玩家为中心的水平浮尘采样宽度（格）。")
+				.defineInRange("dust_span_blocks", 12.0D, 0.0D, 32.0D);
 		builder.pop(2);
 
 		SPEC = builder.build();

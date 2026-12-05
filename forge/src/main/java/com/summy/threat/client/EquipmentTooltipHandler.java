@@ -11,6 +11,7 @@ import com.summy.threat.equipment.EximusUpgradeValues;
 import com.summy.threat.equipment.StarPrismAffix;
 import com.summy.threat.equipment.StarPrismData;
 import com.summy.threat.item.ModItems;
+import com.summy.threat.potion.PotionClientSettings;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.Tag;
@@ -37,6 +38,7 @@ public final class EquipmentTooltipHandler {
 	public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
 		PlayerArmorRefill.setClientRules(ScriptedArmorRules.EMPTY);
 		EquipmentClientConfig.clear();
+		PotionClientSettings.clear();
 	}
 	private static final int VALUE_COLOR = 0xD7DEE8;
 

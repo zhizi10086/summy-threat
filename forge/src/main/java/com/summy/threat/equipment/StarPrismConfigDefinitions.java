@@ -28,7 +28,7 @@ public final class StarPrismConfigDefinitions {
 			d("melee.prism_edge.attack_bonus", "额外攻击力（点）。", 8.5D, 0.0D, 1000.0D),
 			d("melee.astral_haste.attack_speed_percent", "攻速加成（%）。", 30.0D, 0.0D, 1000.0D),
 			d("melee.weakpoint_prism.crit_chance_percent", "额外暴击的触发概率（%）。接入外部暴击属性时改为概率加成。", 45.0D, 0.0D, 100.0D),
-			d("melee.weakpoint_prism.crit_multiplier_bonus", "追加到暴击倍率的值（0.25 = 加 0.25 倍）。", 0.25D, 0.0D, 100.0D),
+			d("melee.weakpoint_prism.crit_multiplier_bonus", "追加的暴击倍率（倍）。", 0.25D, 0.0D, 100.0D),
 			d("melee.concussive_prism.knockback_bonus", "攻击击退加成（点）。", 1.0D, 0.0D, 10.0D),
 			d("melee.concussive_prism.damage_per_resistance_percent", "目标击退抗性为 1 时的增伤（%），随抗性等比变化。", 35.0D, 0.0D, 100.0D),
 			d("melee.breach_constellation.armor_reduction_points", "降低目标的护甲减伤率（百分点）。", 5.0D, 0.0D, 100.0D),
@@ -60,19 +60,19 @@ public final class StarPrismConfigDefinitions {
 	);
 
 	public static final List<IntDef> INT_VALUES = List.of(
-			i("armor.basic_stack_limit", "可叠加的基础护甲词条份数上限。", 2, 1, 4),
+			i("armor.basic_stack_limit", "可叠加的基础护甲词条份数上限（层）。", 2, 1, 4),
 			i("armor.steady_heart.duration_ticks", "效果持续时间（刻）。", 80, 1, 72000),
 			i("armor.steady_heart.cooldown_ticks", "词条冷却（刻）。", 200, 1, 72000),
 			i("armor.last_light.guard_ticks", "保命效果的锁血时长（刻）。", 40, 1, 72000),
 			i("armor.last_light.cooldown_ticks", "词条冷却（刻）。", 3600, 1, 72000),
 			i("armor.phase_anchor.cooldown_ticks", "词条冷却（刻）。", 400, 1, 72000),
-			i("melee.starfire_cycle.hits", "触发额外魔法伤害所需的命中次数。", 4, 1, 100),
-			i("melee.abyssal_pursuit.max_stacks", "追猎层数上限。", 5, 1, 100),
+			i("melee.starfire_cycle.hits", "触发额外魔法伤害所需的命中次数（次）。", 4, 1, 100),
+			i("melee.abyssal_pursuit.max_stacks", "追猎层数上限（层）。", 5, 1, 100),
 			i("melee.abyssal_pursuit.reset_ticks", "追猎层数的重置时间（刻）。", 60, 1, 72000),
-			i("ranged.comet_fletching.pierce_bonus", "额外穿透等级。", 1, 0, 20),
+			i("ranged.comet_fletching.pierce_bonus", "额外穿透等级（级）。", 1, 0, 20),
 			i("ranged.starlight_dew.cooldown_ticks", "词条冷却（刻）。", 40, 1, 72000),
-			i("ranged.starfall_cycle_arrow.hits", "触发额外魔法伤害所需的命中次数。", 3, 1, 100),
-			i("ranged.abyssal_hunt_arrow.max_stacks", "追猎层数上限。", 5, 1, 100),
+			i("ranged.starfall_cycle_arrow.hits", "触发额外魔法伤害所需的命中次数（次）。", 3, 1, 100),
+			i("ranged.abyssal_hunt_arrow.max_stacks", "追猎层数上限（层）。", 5, 1, 100),
 			i("ranged.abyssal_hunt_arrow.reset_ticks", "追猎层数的重置时间（刻）。", 100, 1, 72000)
 	);
 

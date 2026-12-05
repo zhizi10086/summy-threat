@@ -56,7 +56,6 @@ public final class EximusShield {
 	private static final Map<UUID, Float> ABSORBED = new HashMap<>();
 	/** 破盾后的真无敌截止 gameTime：0.5 秒 = 10 tick。 */
 	private static final Map<UUID, Long> GUARD_UNTIL = new HashMap<>();
-	private static final int BREAK_GUARD_TICKS = 10;
 	private static final UUID ID_KNOCKBACK_RESISTANCE =
 			UUID.fromString("6f5c1a2e-0009-4a0b-9d1e-000000000201");
 	private static final String SHIELD_MODIFIER_NAME = "summy_threat:eximus_shield";
@@ -185,7 +184,7 @@ public final class EximusShield {
 		GUARD_UNTIL.remove(entity.getUUID());
 	}
 
-	/** 护盾破碎后的 0.5 秒真无敌；不依赖护盾剩余值，护盾已归零仍会生效。 */
+	/** 护盾破碎后的短暂无敌；不依赖护盾剩余值，护盾已归零仍会生效。 */
 	public static boolean isGuarded(LivingEntity entity) {
 		if (entity == null || !com.summy.threat.scaling.ScalingState.enabled()) {
 			return false;
@@ -214,7 +213,7 @@ public final class EximusShield {
 		if (isGuarded(event.getEntity())) {
 			event.setAmount(0.0F);
 			event.setCanceled(true);
-			// 清掉原版受击帧，保证 0.5 秒窗口结束后能立刻重新受伤，不被这次取消的命中额外延长。
+			// 清掉原版受击帧，保证保护窗口结束后能立刻重新受伤，不被这次取消的命中额外延长。
 			event.getEntity().invulnerableTime = 0;
 		}
 	}
@@ -289,14 +288,16 @@ public final class EximusShield {
 			ABSORBED.merge(victim.getUUID(), (float) absorbed, Float::sum);
 		}
 		if (left <= 0.0D) {
-			// 破盾当击的溢出伤害清零，并开启 0.5 秒真无敌；后续命中在 onLivingHurt 整击取消。
-			GUARD_UNTIL.put(victim.getUUID(), victim.level().getGameTime() + BREAK_GUARD_TICKS);
+			// 破盾当击的溢出伤害清零，并按配置开启短暂无敌；后续命中在 onLivingHurt 整击取消。
+			int guardTicks = Config.EXIMUS_SHIELD_BREAK_GUARD_TICKS.get();
+			if (guardTicks > 0) GUARD_UNTIL.put(victim.getUUID(), victim.level().getGameTime() + guardTicks);
+			else GUARD_UNTIL.remove(victim.getUUID());
 			event.setAmount(0.0F);
 			victim.invulnerableTime = 0;
 			removeShieldModifiers(victim);
 			breakFx(victim);
 			clearSnapshot(victim);
-			SummyThreat.LOGGER.info("[Summy Threat] 卓越护盾破碎：{}（0.5 秒真无敌）", victim.getName().getString());
+			SummyThreat.LOGGER.info("[Summy Threat] 卓越护盾破碎：{}（保护 {} 刻）", victim.getName().getString(), guardTicks);
 		} else {
 			aura(victim);
 		}

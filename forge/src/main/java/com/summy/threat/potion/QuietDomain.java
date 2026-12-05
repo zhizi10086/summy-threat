@@ -1,5 +1,6 @@
 package com.summy.threat.potion;
 
+import com.summy.threat.Config;
 import com.summy.threat.pcf.SpawnRegion;
 import com.summy.threat.scaling.ScalingState;
 import com.summy.threat.SummyThreat;
@@ -32,8 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID)
 public final class QuietDomain extends SavedData {
 	private static final String DATA_NAME = "summy_threat_quiet_domains";
-	private static final int SECTION_RADIUS = 2;
-	private static final int DUST_SAMPLES_PER_PLAYER = 8;
+	private static final int LEGACY_SECTION_RADIUS = 2;
 	private static final DustParticleOptions DUST = new DustParticleOptions(new Vector3f(0.70F, 1.0F, 0.92F), 1.05F);
 	private static final Map<ServerLevel, QuietDomain> LEVELS = new ConcurrentHashMap<>();
 	private final Map<UUID, Field> fields = new HashMap<>();
@@ -43,7 +43,8 @@ public final class QuietDomain extends SavedData {
 
 	public static void activate(ServerPlayer player, int ticks) {
 		ServerLevel level = player.serverLevel();
-		data(level).activate(player.getUUID(), SectionPos.of(player.blockPosition()), level.getGameTime(), ticks);
+		data(level).activate(player.getUUID(), SectionPos.of(player.blockPosition()), level.getGameTime(), ticks,
+				Config.QUIET_DOMAIN_SECTION_RADIUS.get());
 	}
 
 	/** 静域的效果条目只提供药瓶颜色和时长。 */
@@ -64,20 +65,22 @@ public final class QuietDomain extends SavedData {
 	public static void onLevelTick(TickEvent.LevelTickEvent event) {
 		if (event.phase != TickEvent.Phase.END || !(event.level instanceof ServerLevel level)) return;
 		long now = level.getGameTime();
-		if (now % 10 != 0) return;
+		if (now % Config.QUIET_DOMAIN_DUST_INTERVAL.get() != 0) return;
 		QuietDomain domain = LEVELS.get(level);
 		if (domain == null) return;
 		domain.prune(now);
-		if (domain.fields.isEmpty()) return;
+		int samples = Config.QUIET_DOMAIN_DUST_SAMPLES.get();
+		if (samples == 0 || domain.fields.isEmpty()) return;
+		double span = Config.QUIET_DOMAIN_DUST_SPAN.get();
 
-		// 每半秒按在场玩家分配采样预算，重叠场地不额外增加数量。
+		// 按在场玩家分配每轮采样预算，重叠场地不额外增加数量。
 		var random = level.getRandom();
 		for (ServerPlayer player : level.players()) {
 			if (!domain.activeAt(player.blockPosition(), now, false)) continue;
-			for (int i = 0; i < DUST_SAMPLES_PER_PLAYER; i++) {
-				double x = player.getX() + (random.nextDouble() - 0.5D) * 12;
+			for (int i = 0; i < samples; i++) {
+				double x = player.getX() + (random.nextDouble() - 0.5D) * span;
 				double y = player.getY() + random.nextDouble() * 2;
-				double z = player.getZ() + (random.nextDouble() - 0.5D) * 12;
+				double z = player.getZ() + (random.nextDouble() - 0.5D) * span;
 				BlockPos pos = BlockPos.containing(x, y, z);
 				if (level.isOutsideBuildHeight(pos) || !level.hasChunkAt(pos) || !level.isEmptyBlock(pos)
 						|| !domain.activeAt(pos, now, false)) continue;
@@ -86,10 +89,10 @@ public final class QuietDomain extends SavedData {
 		}
 	}
 
-	private synchronized void activate(UUID owner, SectionPos center, long now, int ticks) {
+	private synchronized void activate(UUID owner, SectionPos center, long now, int ticks, int radius) {
 		prune(now);
 		long end = now + ticks;
-		fields.put(owner, new Field(center, end));
+		fields.put(owner, new Field(center, end, radius));
 		nextExpiry = Math.min(nextExpiry, end);
 		setDirty();
 	}
@@ -149,7 +152,9 @@ public final class QuietDomain extends SavedData {
 			CompoundTag field = (CompoundTag) element;
 			if (!field.hasUUID("Owner")) continue;
 			long end = field.getLong("End");
-			data.fields.put(field.getUUID("Owner"), new Field(SectionPos.of(field.getLong("Center")), end));
+			// 已生成的静域保留原范围；旧存档没有半径字段，一律沿用 2。
+			int radius = field.contains("Radius", Tag.TAG_INT) ? field.getInt("Radius") : LEGACY_SECTION_RADIUS;
+			data.fields.put(field.getUUID("Owner"), new Field(SectionPos.of(field.getLong("Center")), end, radius));
 			data.nextExpiry = Math.min(data.nextExpiry, end);
 		}
 		return data;
@@ -163,17 +168,18 @@ public final class QuietDomain extends SavedData {
 			field.putUUID("Owner", entry.getKey());
 			field.putLong("Center", entry.getValue().center().asLong());
 			field.putLong("End", entry.getValue().end());
+			field.putInt("Radius", entry.getValue().radius());
 			entries.add(field);
 		}
 		tag.put("Fields", entries);
 		return tag;
 	}
 
-	private record Field(SectionPos center, long end) {
+	private record Field(SectionPos center, long end, int radius) {
 		private boolean contains(SectionPos point) {
-			return Math.abs(center.x() - point.x()) <= SECTION_RADIUS
-					&& Math.abs(center.y() - point.y()) <= SECTION_RADIUS
-					&& Math.abs(center.z() - point.z()) <= SECTION_RADIUS;
+			return Math.abs(center.x() - point.x()) <= radius
+					&& Math.abs(center.y() - point.y()) <= radius
+					&& Math.abs(center.z() - point.z()) <= radius;
 		}
 	}
 }
