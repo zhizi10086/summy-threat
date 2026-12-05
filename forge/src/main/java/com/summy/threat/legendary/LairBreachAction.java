@@ -18,7 +18,6 @@ final class LairBreachAction implements LegendaryActionHandler {
 	static final int DURATION_TICKS = WARNING_TICKS + 22;
 	static final double VENT_OFFSET = 6.0D;
 	static final double VENT_RADIUS = 3.2D;
-	static final float VISUAL_CULL_RADIUS = 10.0F;
 
 	static int ventIndex(int age) {
 		if (age < WARNING_TICKS || age >= DURATION_TICKS) {
@@ -65,23 +64,26 @@ final class LairBreachAction implements LegendaryActionHandler {
 		Vec3 center = target.position();
 		List<Vec3> vents = List.of(ventCenter(center, 0), ventCenter(center, 1),
 				ventCenter(center, 2), ventCenter(center, 3));
+		double radius = context.parameters().get("radius", VENT_RADIUS);
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.LAIR_BREACH, center, DURATION_TICKS + 20,
-				VISUAL_CULL_RADIUS, 0.0F, 0.0F);
-		return new Instance(center, vents, visual);
+				(float) radius, 0.0F, 0.0F);
+		return new Instance(center, vents, visual, radius);
 	}
 
 	private static final class Instance implements LegendaryActionInstance {
 		private final Vec3 center;
 		private final List<Vec3> vents;
+		private final double radius;
 		private final List<Boolean> erupted = new ArrayList<>(List.of(false, false, false, false));
 		@javax.annotation.Nullable
 		private final ThreatVisualEntity visual;
 
 		private Instance(Vec3 center, List<Vec3> vents,
-				@javax.annotation.Nullable ThreatVisualEntity visual) {
+				@javax.annotation.Nullable ThreatVisualEntity visual, double radius) {
 			this.center = center;
 			this.vents = vents;
+			this.radius = radius;
 			this.visual = visual;
 		}
 
@@ -91,7 +93,7 @@ final class LairBreachAction implements LegendaryActionHandler {
 			if (age < WARNING_TICKS) {
 				if (visual != null && !visual.isRemoved()) {
 					visual.update(ThreatVisualEntity.WARNING, age / (float) DURATION_TICKS,
-							VISUAL_CULL_RADIUS, Math.min(3, age / 9),
+							(float) radius, Math.min(3, age / 9),
 							0.25F + 0.45F * (age % 9) / 8.0F, 0, Vec3.ZERO);
 				}
 				if (age % 8 == 0) {
@@ -109,7 +111,7 @@ final class LairBreachAction implements LegendaryActionHandler {
 			if (visual != null && !visual.isRemoved()) {
 				int vent = Math.min(3, (age - WARNING_TICKS) / VENT_INTERVAL);
 				visual.update(ThreatVisualEntity.IMPACT,
-						age / (float) DURATION_TICKS, VISUAL_CULL_RADIUS, vent,
+						age / (float) DURATION_TICKS, (float) radius, vent,
 						ventGlow(age, vent), eruptedFlags(age), Vec3.ZERO);
 			}
 			return age < DURATION_TICKS;
@@ -118,7 +120,7 @@ final class LairBreachAction implements LegendaryActionHandler {
 		private void erupt(LegendaryActionContext context, Vec3 vent) {
 			ServerLevel level = context.level();
 			for (LivingEntity target : LegendaryActionCombat.cylinderTargets(
-					context, vent, 3.2D, 4.0D, 4.0D)) {
+					context, vent, radius, 4.0D, 4.0D)) {
 				if (LegendaryActionCombat.hit(context, target,
 						LegendaryActionCombat.DamageKind.EXPLOSION, 75.0D)) {
 					LegendaryActionCombat.push(target, vent, 0.4D, 0.25D,

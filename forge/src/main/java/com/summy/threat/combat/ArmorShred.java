@@ -18,7 +18,7 @@ import java.util.UUID;
  * 内部临时削甲引擎。
  *
  * <p>每个来源独立保存层数，层百分比按加法汇总后一次性写入后台护甲 modifier。
- * 当前生产来源只有 TL 腐蚀；Boss / 领袖的破甲能力后续复用同一入口。
+ * TL 腐蚀、首领破甲与公开 API 共用一套腐蚀规则。
  */
 public final class ArmorShred {
 	private static final UUID ID_ARMOR_SHRED =

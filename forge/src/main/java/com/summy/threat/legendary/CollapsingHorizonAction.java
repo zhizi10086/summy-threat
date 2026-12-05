@@ -18,46 +18,46 @@ final class CollapsingHorizonAction implements LegendaryActionHandler {
 			return null;
 		}
 		Vec3 center = LegendaryActionCombat.groundProjection(target, 20.0D);
-		return new Instance(center, ThreatVisualEntity.spawnGround(context.level(),
-				LegendaryActionId.COLLAPSING_HORIZON, center, WARNING_TICKS + ACTIVE_TICKS + 20,
-				10.0F, 0.0F, 0.0F));
+		var params = context.parameters();
+		int warning = params.ticks("windup_ticks", WARNING_TICKS);
+		int duration = params.ticks("duration_ticks", ACTIVE_TICKS);
+		int interval = params.ticks("hit_interval_ticks", 10);
+		double outer = params.get("radius", OUTER_RADIUS);
+		double safeStart = Math.min(outer, params.get("safe_start_radius", 10.0D));
+		double safeEnd = Math.min(safeStart, params.get("safe_end_radius", 3.0D));
+		return new Instance(center, warning, duration, interval, outer, safeStart, safeEnd,
+				ThreatVisualEntity.spawnGround(context.level(), LegendaryActionId.COLLAPSING_HORIZON,
+						center, warning + duration + 20, (float) safeStart, (float) outer, 0.0F));
 	}
 
-	private static final class Instance implements LegendaryActionInstance {
-		private final Vec3 center;
-
-		@javax.annotation.Nullable
-		private final ThreatVisualEntity visual;
-
-		private Instance(Vec3 center, @javax.annotation.Nullable ThreatVisualEntity visual) {
-			this.center = center;
-			this.visual = visual;
-		}
+	private record Instance(Vec3 center, int warning, int duration, int interval,
+			double outer, double safeStart, double safeEnd,
+			@javax.annotation.Nullable ThreatVisualEntity visual) implements LegendaryActionInstance {
 
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
 			ServerLevel level = context.level();
-			if (age < WARNING_TICKS) {
+			if (age < warning) {
 				if (age % 7 == 0) {
 					LegendaryVisuals.sound(level, center,
 							SoundEvents.BEACON_AMBIENT, 0.5F, 0.55F + age * 0.01F);
 				}
 				return true;
 			}
-			int activeAge = age - WARNING_TICKS;
-			if (activeAge >= ACTIVE_TICKS) {
+			int activeAge = age - warning;
+			if (activeAge >= duration) {
 				return false;
 			}
-			double safeRadius = 10.0D - 7.0D * activeAge / ACTIVE_TICKS;
-			int pulseAge = activeAge % 10;
+			double safeRadius = safeStart - (safeStart - safeEnd) * activeAge / duration;
+			int pulseAge = activeAge % interval;
 			if (visual != null && !visual.isRemoved()) {
 				float flash = Math.max(0.0F, 1.0F - pulseAge / 4.0F);
 				visual.update(pulseAge == 0 ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE,
-						activeAge / (float) ACTIVE_TICKS, (float) safeRadius, 0.0F, flash, 0, Vec3.ZERO);
+						activeAge / (float) duration, (float) safeRadius, (float) outer, flash, 0, Vec3.ZERO);
 			}
 			if (pulseAge == 0) {
 				for (LivingEntity target : LegendaryActionCombat.cylinderTargets(
-					context, center, OUTER_RADIUS, 8.0D, 8.0D)) {
+					context, center, outer, 8.0D, 8.0D)) {
 					double distance = horizontalDistance(target.position(), center);
 					if (distance > safeRadius) {
 						LegendaryActionCombat.hit(context, target,

@@ -22,27 +22,29 @@ final class DragonfallEdictAction implements LegendaryActionHandler {
 		if (context.target() == null || !context.target().isAlive()) {
 			return null;
 		}
-		return new Instance(ThreatVisualEntity.spawnGround(context.level(),
+		var params = context.parameters();
+		int warning = params.ticks("windup_ticks", WARNING_TICKS);
+		int duration = params.ticks("duration_ticks", ACTIVE_TICKS);
+		int interval = params.ticks("hit_interval_ticks", 20);
+		double radius = params.get("radius", RADIUS);
+		double minAirHeight = params.get("min_air_height", 4.0D);
+		return new Instance(warning, duration, interval, radius, minAirHeight, ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.DRAGONFALL_EDICT, context.owner().position(),
-				WARNING_TICKS + ACTIVE_TICKS + 1, RADIUS, 0.0F, 0.0F));
+				warning + duration + 1, (float) radius, 0.0F, 0.0F));
 	}
 
-	private static final class Instance implements LegendaryActionInstance {
-		private final ThreatVisualEntity visual;
-
-		private Instance(@javax.annotation.Nullable ThreatVisualEntity visual) {
-			this.visual = visual;
-		}
+	private record Instance(int warningTicks, int duration, int interval, double radius, double minAirHeight,
+			@javax.annotation.Nullable ThreatVisualEntity visual) implements LegendaryActionInstance {
 
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
 			ServerLevel level = context.level();
-			int activeAge = age - WARNING_TICKS;
-			if (activeAge >= ACTIVE_TICKS) {
+			int activeAge = age - warningTicks;
+			if (activeAge >= duration) {
 				return false;
 			}
 			boolean warning = activeAge < 0;
-			boolean damageTick = !warning && activeAge % 20 == 0;
+			boolean damageTick = !warning && activeAge % interval == 0;
 			if (warning) {
 				if (age % 7 == 0) {
 					LegendaryVisuals.sound(level, context.center(),
@@ -51,9 +53,9 @@ final class DragonfallEdictAction implements LegendaryActionHandler {
 			}
 			List<Integer> airborneIds = new ArrayList<>();
 			for (LivingEntity target : LegendaryActionCombat.defaultTargets(
-					context, context.owner().position(), RADIUS, true)) {
+					context, context.owner().position(), radius, true)) {
 				double support = supportDistance(level, target);
-				boolean airborne = target.isFallFlying() || support < 0.0D || support > 4.0D;
+				boolean airborne = target.isFallFlying() || support < 0.0D || support > minAirHeight;
 				if (!airborne) {
 					continue;
 				}
@@ -78,10 +80,10 @@ final class DragonfallEdictAction implements LegendaryActionHandler {
 			if (visual != null && !visual.isRemoved()) {
 				Vec3 center = context.owner().position();
 				visual.setPos(center.x, center.y, center.z);
-				float flash = warning ? 0.0F : Math.max(0.0F, 1.0F - (activeAge % 20) / 5.0F);
+				float flash = warning ? 0.0F : Math.max(0.0F, 1.0F - (activeAge % interval) / 5.0F);
 				visual.update(warning ? ThreatVisualEntity.WARNING : ThreatVisualEntity.ACTIVE,
-						warning ? age / (float) WARNING_TICKS : activeAge / (float) ACTIVE_TICKS,
-						RADIUS, 0.0F, flash, 0, Vec3.ZERO);
+						warning ? age / (float) warningTicks : activeAge / (float) duration,
+						(float) radius, 0.0F, flash, 0, Vec3.ZERO);
 				visual.updateDetails(airborneIds.stream().mapToInt(Integer::intValue).sorted().toArray(), new ListTag());
 			}
 			return true;

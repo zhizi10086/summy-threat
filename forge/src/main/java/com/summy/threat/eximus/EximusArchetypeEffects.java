@@ -120,8 +120,7 @@ public final class EximusArchetypeEffects {
 	private static final Map<UUID, List<Cloud>> CLOUDS = new HashMap<>();
 	private static final Map<UUID, Long> NEXT_CLOUD = new HashMap<>();
 	// 两种云共享同一受击限制，避免在重叠区域重复结算。
-	private static final int CLOUD_HIT_INTERVAL = 20;
-	private static final Map<UUID, Long> CLOUD_HIT = new HashMap<>();
+	private static final Map<UUID, Long> CLOUD_NEXT_HIT = new HashMap<>();
 	private static final Set<UUID> CREEPER_FUSING = new HashSet<>();
 	/** 当前被前摇定身的实体，避免对全部非卓越者每 tick 做属性查询。 */
 	private static final Set<UUID> ROOTED = new HashSet<>();
@@ -1231,11 +1230,12 @@ public final class EximusArchetypeEffects {
 				double slow = vampire ? number(archetype, "movement_slow_ratio") : 0.0D;
 				int slowDuration = vampire ? ticks(archetype, "slow_duration_ticks") : 0;
 				double pull = vampire ? 0.0D : number(archetype, "pull_strength");
+				int interval = ticks(archetype, "hit_interval_ticks");
 				for (int index = 0; index < positions.size(); index++) {
 					Vec3 pos = positions.get(index);
 					// 每团的中心和阶段固定，进行中的云不随重载跳变。
 					clouds.add(new Cloud(pos.x, pos.y, pos.z, now + windup, windup, duration,
-							"cloud_" + now + "_" + index, radius, damage, heal, slow, slowDuration, pull));
+							"cloud_" + now + "_" + index, radius, damage, heal, slow, slowDuration, pull, interval));
 				}
 			}
 		}
@@ -1249,7 +1249,7 @@ public final class EximusArchetypeEffects {
 						center, cloud.radius, progress, 0.0F, Vec3.ZERO, 2);
 				continue;
 			}
-			boolean pulse = now >= cloud.nextTick || cloud.nextTick - now >= CLOUD_HIT_INTERVAL - 3;
+			boolean pulse = now >= cloud.nextTick || cloud.nextTick - now >= Math.max(1, cloud.interval - 3);
 			float progress = Mth.clamp((now - cloud.armUntil) / (float) cloud.duration, 0.0F, 1.0F);
 			show(owner, archetype, cloud.slot, ThreatVisualEntity.PRIMARY,
 					pulse ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE,
@@ -1263,10 +1263,10 @@ public final class EximusArchetypeEffects {
 						linked = true;
 					}
 				}
-				if (now < cloud.nextTick || now - CLOUD_HIT.getOrDefault(target.getUUID(), -100L) < CLOUD_HIT_INTERVAL) {
+				if (now < cloud.nextTick || now < CLOUD_NEXT_HIT.getOrDefault(target.getUUID(), Long.MIN_VALUE)) {
 					continue;
 				}
-				CLOUD_HIT.put(target.getUUID(), now);
+				CLOUD_NEXT_HIT.put(target.getUUID(), now + cloud.interval);
 				boolean landed = hurt(owner, target,
 						owner.damageSources().indirectMagic(owner, owner),
 						skillDamage(owner, target, cloud.damage),
@@ -1279,7 +1279,7 @@ public final class EximusArchetypeEffects {
 							6, 0.4D, 0.3D, 0.4D, 0.01D);
 				}
 				if (archetype == EximusArchetype.VAMPIRE && landed) {
-					// 不同目标分别回血；同一目标已由 CLOUD_HIT 限制为每秒一次。
+					// 不同目标分别回血；同一目标已由 共享的下一命中刻限制重叠云团。
 					float beforeHeal = owner.getHealth();
 					if (cloud.heal > 0.0D) owner.heal((float) (owner.getMaxHealth() * cloud.heal));
 					if (!linked) {
@@ -1297,7 +1297,7 @@ public final class EximusArchetypeEffects {
 				SkillVisuals.finish(owner, archetype.id(), cloud.linkSlot);
 			}
 			if (now >= cloud.nextTick) {
-				cloud.nextTick += CLOUD_HIT_INTERVAL;
+				cloud.nextTick += cloud.interval;
 			}
 		}
 		root(owner, warning);
@@ -1506,7 +1506,7 @@ public final class EximusArchetypeEffects {
 		SHOCK_READY.remove(id);
 		CLOUDS.remove(id);
 		NEXT_CLOUD.remove(id);
-		CLOUD_HIT.remove(id);
+		CLOUD_NEXT_HIT.remove(id);
 		CREEPER_FUSING.remove(id);
 		ROOTED.remove(id);
 		FROST_SHIELDS.remove(id);
@@ -1562,7 +1562,7 @@ public final class EximusArchetypeEffects {
 		FROST_PENDING.clear();
 		SHOCK.clear();
 		CLOUDS.clear();
-		CLOUD_HIT.clear();
+		CLOUD_NEXT_HIT.clear();
 	}
 
 	@SubscribeEvent
@@ -1580,7 +1580,7 @@ public final class EximusArchetypeEffects {
 		SHOCK_READY.clear();
 		CLOUDS.clear();
 		NEXT_CLOUD.clear();
-		CLOUD_HIT.clear();
+		CLOUD_NEXT_HIT.clear();
 		CREEPER_FUSING.clear();
 		ROOTED.clear();
 	}
@@ -1659,10 +1659,11 @@ public final class EximusArchetypeEffects {
 		private final double slow;
 		private final int slowDuration;
 		private final double pull;
+		private final int interval;
 		private long nextTick;
 
 		private Cloud(double x, double y, double z, long armUntil, int windup, int duration,
-				String slot, double radius, double damage, double heal, double slow, int slowDuration, double pull) {
+				String slot, double radius, double damage, double heal, double slow, int slowDuration, double pull, int interval) {
 			this.x = x;
 			this.y = y;
 			this.z = z;
@@ -1679,6 +1680,7 @@ public final class EximusArchetypeEffects {
 			this.slow = slow;
 			this.slowDuration = slowDuration;
 			this.pull = pull;
+			this.interval = interval;
 		}
 	}
 }

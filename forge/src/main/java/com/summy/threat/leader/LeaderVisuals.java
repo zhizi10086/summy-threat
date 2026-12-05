@@ -40,13 +40,12 @@ public final class LeaderVisuals {
 		return id.aura() ? LeaderSkillConfig.number(id.id(), "radius") : 0.0D;
 	}
 
-	static void tectonicWarning(LivingEntity owner, Vec3 point, long elapsed) {
-		warning(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, 4.5F, elapsed,
-				LeaderActiveEffects.TECTONIC_WARNING_TICKS, Vec3.ZERO);
+	static void tectonicWarning(LivingEntity owner, Vec3 point, long elapsed, int windup, double radius) {
+		warning(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, (float) radius, elapsed, windup, Vec3.ZERO);
 	}
 
-	static void tectonicImpact(LivingEntity owner, Vec3 point) {
-		impact(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, 4.5F, 0, Vec3.ZERO);
+	static void tectonicImpact(LivingEntity owner, Vec3 point, double radius) {
+		impact(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, (float) radius, 0, Vec3.ZERO);
 		if (owner.level() instanceof ServerLevel level) {
 			level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.COARSE_DIRT.defaultBlockState()),
 					point.x, point.y + 0.15D, point.z, 12, 2.0D, 0.25D, 2.0D, 0.04D);
@@ -55,11 +54,11 @@ public final class LeaderVisuals {
 		}
 	}
 
-	static void armorWarning(LivingEntity owner, LivingEntity target, long elapsed) {
+	static void armorWarning(LivingEntity owner, LivingEntity target, long elapsed, int windup) {
 		var id = LeaderAbilityId.ARMOR_BREAKER;
 		SkillVisuals.show(owner, ThreatVisualEntity.LEADER, id.id(), id.color(), "main",
 				ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING, target.position(), 1.2F,
-				progress(elapsed, 16), target.getBbHeight(), 0, Vec3.ZERO, 3, target.getId());
+				progress(elapsed, windup), target.getBbHeight(), 0, Vec3.ZERO, 3, target.getId());
 	}
 
 	static void armorImpact(LivingEntity owner, LivingEntity target) {
@@ -97,12 +96,12 @@ public final class LeaderVisuals {
 		SkillVisuals.rayBlockBurst(level, point);
 	}
 
-	static void gravityWarning(LivingEntity owner, long elapsed) {
-		warning(owner, LeaderAbilityId.GRAVITY_PULSE, owner.position(), 8.0F, elapsed, 20, Vec3.ZERO);
+	static void gravityWarning(LivingEntity owner, long elapsed, int windup, double radius) {
+		warning(owner, LeaderAbilityId.GRAVITY_PULSE, owner.position(), (float) radius, elapsed, windup, Vec3.ZERO);
 	}
 
-	static void gravityImpact(LivingEntity owner) {
-		impact(owner, LeaderAbilityId.GRAVITY_PULSE, owner.position(), 8.0F, 0, Vec3.ZERO);
+	static void gravityImpact(LivingEntity owner, double radius) {
+		impact(owner, LeaderAbilityId.GRAVITY_PULSE, owner.position(), (float) radius, 0, Vec3.ZERO);
 		if (owner.level() instanceof ServerLevel level) {
 			level.sendParticles(ParticleTypes.DRAGON_BREATH,
 					owner.getX(), owner.getY() + 0.5D, owner.getZ(), 12, 2.5D, 0.5D, 2.5D, 0.03D);
@@ -118,8 +117,8 @@ public final class LeaderVisuals {
 				start, 0.18F, 1.0F, 1.0F, 0, end.subtract(start), 2);
 	}
 
-	static void phaseWarning(LivingEntity owner, Vec3 start, Vec3 end, long elapsed) {
-		warning(owner, LeaderAbilityId.PHASE_LUNGE, start, 1.0F, elapsed, 16, end.subtract(start));
+	static void phaseWarning(LivingEntity owner, Vec3 start, Vec3 end, long elapsed, int windup) {
+		warning(owner, LeaderAbilityId.PHASE_LUNGE, start, 1.0F, elapsed, windup, end.subtract(start));
 	}
 
 	static void phaseImpact(LivingEntity owner, Vec3 start, Vec3 end) {
@@ -130,11 +129,11 @@ public final class LeaderVisuals {
 		}
 	}
 
-	static void ironGuard(LivingEntity owner, int hits, long remaining) {
+	static void ironGuard(LivingEntity owner, int hits, long remaining, int duration, int hitsRequired) {
 		float width = Math.max(0.72F, owner.getBbWidth() * 0.62F);
 		show(owner, LeaderAbilityId.IRON_GUARD, ThreatVisualEntity.ACTIVE,
-				owner.position(), width, progress(60L - remaining, 60), owner.getBbHeight(),
-				hits, Vec3.ZERO, 3);
+				owner.position(), width, progress(duration - remaining, duration), owner.getBbHeight(),
+				hits * 3 / hitsRequired, Vec3.ZERO, 3);
 	}
 
 	static void ironHit(LivingEntity owner, int hits) {
@@ -148,8 +147,8 @@ public final class LeaderVisuals {
 				0.5F, 1.15F + Math.min(2, hits) * 0.08F);
 	}
 
-	static void ironCounter(LivingEntity owner) {
-		impact(owner, LeaderAbilityId.IRON_GUARD, owner.position(), 5.0F, 3, Vec3.ZERO);
+	static void ironCounter(LivingEntity owner, double radius) {
+		impact(owner, LeaderAbilityId.IRON_GUARD, owner.position(), (float) radius, 3, Vec3.ZERO);
 		if (owner.level() instanceof ServerLevel level) {
 			level.sendParticles(ParticleTypes.CRIT,
 					owner.getX(), owner.getY() + 0.35D, owner.getZ(),
@@ -157,15 +156,15 @@ public final class LeaderVisuals {
 		}
 	}
 
-	static void collapseWarning(LivingEntity owner, Vec3 point, long elapsed, double radius) {
+	static void collapseWarning(LivingEntity owner, Vec3 point, long elapsed, int windup, double radius) {
 		warning(owner, LeaderAbilityId.COLLAPSE_FIELD, point, (float) radius, elapsed,
-				LeaderActiveEffects.COLLAPSE_WARNING_TICKS, Vec3.ZERO);
+				windup, Vec3.ZERO);
 	}
 
-	static void collapseField(LivingEntity owner, Vec3 point, long elapsed, long sincePulse, double radius) {
+	static void collapseField(LivingEntity owner, Vec3 point, long elapsed, long sincePulse, int duration, double radius) {
 		float pulse = 1.0F - progress(sincePulse, 6);
 		show(owner, LeaderAbilityId.COLLAPSE_FIELD, ThreatVisualEntity.ACTIVE,
-				point, (float) radius, progress(elapsed, LeaderActiveEffects.COLLAPSE_ACTIVE_TICKS), pulse, 0, Vec3.ZERO, 3);
+				point, (float) radius, progress(elapsed, duration), pulse, 0, Vec3.ZERO, 3);
 	}
 
 	static void collapsePulse(ServerLevel level, Vec3 point) {

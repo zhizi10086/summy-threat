@@ -810,7 +810,7 @@ public final class Config {
 		builder.pop(2);
 
 		builder.comment("承伤公式、法抗及卓越护盾。").push("defense");
-		builder.comment("护甲减伤与腐蚀。有效护甲 = 护甲 ×（1 + 韧性 ÷ 协同除数）。").push("damage_reduction");
+		builder.comment("护甲减伤。有效护甲 = 护甲 ×（1 + 韧性 ÷ 协同除数）。").push("damage_reduction");
 		ENABLE_CUSTOM_ARMOR_FORMULA = builder
 				.comment("总开关与共用公式常量", "启用 ST 护甲减伤公式。关闭后使用原版公式。")
 				.define("enable_custom_armor_formula", true);
@@ -832,15 +832,6 @@ public final class Config {
 		MONSTER_EFFECTIVE_EA_CAP = builder
 				.comment("怪物参与减伤计算的有效护甲上限（点）。")
 				.defineInRange("monster_effective_ea_cap", 100.0D, 0.0D, 10_000.0D);
-		CORROSION_PER_STACK_PERCENT = builder
-				.comment("共用腐蚀规则：普通能力、区域首领能力和 API 均可使用", "每层腐蚀削减的护甲比例（%）。多层相加。")
-				.defineInRange("corrosion_per_stack_percent", 10.0D, 0.0D, 100.0D);
-		CORROSION_MAX_STACKS = builder
-				.comment("腐蚀层数上限（层）。")
-				.defineInRange("corrosion_max_stacks", 3, 1, 10);
-		CORROSION_DURATION_SECONDS = builder
-				.comment("每层腐蚀的持续时间（秒）。")
-				.defineInRange("corrosion_duration_seconds", 6, 1, 60);
 		builder.pop();
 
 		builder.comment("ST 法抗作用于符合条件的绕甲伤害。").push("magic_resistance");
@@ -891,18 +882,13 @@ public final class Config {
 		TL_ABILITIES_ENABLED = builder
 				.comment("启用普通生物与卓越者的 TL 能力抽取和效果。")
 				.define("enable_tl_abilities", true);
-		REGENERATION_PERCENT_PER_SECOND = builder
-				.comment("再生每秒恢复的最大生命比例（%）。")
-				.defineInRange("regeneration_percent_per_second", 1.0D, 0.0D, 100.0D);
-		REDUCED_REGENERATION_PERCENT_PER_SECOND = builder
-				.comment("低恢复名单内的生物每秒恢复的最大生命比例（%）。")
-				.defineInRange("reduced_regeneration_percent_per_second", 0.25D, 0.0D, 100.0D);
-		REDUCED_REGENERATION_ENTITY_IDS = builder
-				.comment("使用低恢复比例的实体 ID。")
-				.defineListAllowEmpty("reduced_regeneration_entity_ids",
-						DEFAULT_REDUCED_REGENERATION_ENTITY_IDS,
-						element -> element instanceof String);
-		TlSkillConfig.define(builder);
+		var settings = TlSkillConfig.define(builder, DEFAULT_REDUCED_REGENERATION_ENTITY_IDS);
+		REGENERATION_PERCENT_PER_SECOND = settings.regeneration();
+		REDUCED_REGENERATION_PERCENT_PER_SECOND = settings.reducedRegeneration();
+		REDUCED_REGENERATION_ENTITY_IDS = settings.reducedEntities();
+		CORROSION_PER_STACK_PERCENT = settings.corrosionPercent();
+		CORROSION_MAX_STACKS = settings.corrosionStacks();
+		CORROSION_DURATION_SECONDS = settings.corrosionSeconds();
 		builder.pop();
 
 		EximusSkillConfig.define(builder);

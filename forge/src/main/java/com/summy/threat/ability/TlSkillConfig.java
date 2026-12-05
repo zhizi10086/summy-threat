@@ -3,6 +3,7 @@ package com.summy.threat.ability;
 import net.minecraftforge.common.ForgeConfigSpec;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** 原生 TL 能力的自然权重与结算参数。 */
@@ -35,7 +36,12 @@ public final class TlSkillConfig {
 
 	private TlSkillConfig() { }
 
-	public static void define(ForgeConfigSpec.Builder builder) {
+	public record SharedSettings(ForgeConfigSpec.DoubleValue regeneration, ForgeConfigSpec.DoubleValue reducedRegeneration,
+			ForgeConfigSpec.ConfigValue<List<? extends String>> reducedEntities,
+			ForgeConfigSpec.DoubleValue corrosionPercent, ForgeConfigSpec.IntValue corrosionStacks,
+			ForgeConfigSpec.IntValue corrosionSeconds) {}
+
+	public static SharedSettings define(ForgeConfigSpec.Builder builder, List<String> reducedIds) {
 		builder.push("swift");
 		WEIGHTS.put(AbilityId.SWIFT, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));
 		SWIFT_SPEED_BONUS = builder.comment("移速加成（0.1 = 10%）。").defineInRange("speed_bonus", 0.15D, 0.0D, 4.0D);
@@ -46,6 +52,12 @@ public final class TlSkillConfig {
 		builder.pop();
 		builder.push("regeneration");
 		WEIGHTS.put(AbilityId.REGENERATION, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));
+		var regeneration = builder.comment("每秒恢复的最大生命比例（%）。")
+				.defineInRange("regeneration_percent_per_second", 1.0D, 0.0D, 100.0D);
+		var reducedRegeneration = builder.comment("低恢复名单内的生物每秒恢复的最大生命比例（%）。")
+				.defineInRange("reduced_regeneration_percent_per_second", 0.25D, 0.0D, 100.0D);
+		var reducedEntities = builder.comment("使用低恢复比例的实体 ID。")
+				.defineListAllowEmpty("reduced_regeneration_entity_ids", reducedIds, element -> element instanceof String);
 		builder.pop();
 		builder.push("strength");
 		WEIGHTS.put(AbilityId.STRENGTH, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));
@@ -89,6 +101,12 @@ public final class TlSkillConfig {
 		builder.pop();
 		builder.push("corrosion");
 		WEIGHTS.put(AbilityId.CORROSION, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));
+		var corrosionPercent = builder.comment("每层削减的护甲比例（%）。多层相加；普通腐蚀、首领破甲和 API 共用。")
+				.defineInRange("corrosion_per_stack_percent", 10.0D, 0.0D, 100.0D);
+		var corrosionStacks = builder.comment("腐蚀的叠加上限（层）。")
+				.defineInRange("corrosion_max_stacks", 3, 1, 10);
+		var corrosionSeconds = builder.comment("每层腐蚀的持续时间（秒）。")
+				.defineInRange("corrosion_duration_seconds", 6, 1, 60);
 		builder.pop();
 		builder.push("death_burst");
 		WEIGHTS.put(AbilityId.DEATH_BURST, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));
@@ -102,6 +120,7 @@ public final class TlSkillConfig {
 		PHASE_DURATION_TICKS = builder.comment("相位隐身持续时间（刻）。").defineInRange("duration_ticks", 30, 0, 12000);
 		PHASE_COOLDOWN_TICKS = builder.comment("相位冷却（刻）。").defineInRange("cooldown_ticks", 400, 0, 12000);
 		builder.pop();
+		return new SharedSettings(regeneration, reducedRegeneration, reducedEntities, corrosionPercent, corrosionStacks, corrosionSeconds);
 	}
 
 	static int weight(AbilityId id) {

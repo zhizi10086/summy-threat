@@ -5,6 +5,8 @@ import com.summy.threat.SummyThreat;
 import com.summy.threat.Config;
 import com.summy.threat.ability.AbilityEffects;
 import com.summy.threat.api.ThreatConfigApi;
+import com.summy.threat.combat.ArmorShred;
+import com.summy.threat.leader.LeaderActiveEffects;
 import com.summy.threat.eximus.EximusArchetype;
 import com.summy.threat.leader.LeaderAbilityPool;
 import com.summy.threat.legendary.LegendaryActionPool;
@@ -110,6 +112,9 @@ public final class SkillHostilityServerDevCheck {
 			jade(level, player, failures);
 			configuredSkills(level, failures);
 			configuredFrost(level, failures);
+			configuredCorrosion(level, failures);
+			configuredHorizon(level, failures);
+			configuredCollapseField(level, failures);
 		} catch (RuntimeException ex) {
 			SummyThreat.LOGGER.error("[SKILL-HOSTILITY] 测试异常", ex);
 			failures.add(ex.toString());
@@ -342,6 +347,109 @@ public final class SkillHostilityServerDevCheck {
 			worldData.setGameTime(now);
 			for (Mob entity : List.of(caster, ally, outside)) entity.discard();
 		}
+	}
+
+	private static void configuredCorrosion(ServerLevel level, List<String> failures) {
+		String key = "skills.tl_abilities.corrosion.";
+		ThreatConfigApi.setMany(java.util.Map.of("damage_reduction.corrosion_per_stack_percent", 15.0D,
+				"defense.damage_reduction.corrosion_per_stack_percent", 18.0D, key + "corrosion_per_stack_percent", 25.0D,
+				key + "corrosion_max_stacks", 2, key + "corrosion_duration_seconds", 2));
+		var source = spawn(level, EntityType.ZOMBIE, 0);
+		var victim = spawn(level, EntityType.ZOMBIE, 1);
+		victim.getAttribute(Attributes.ARMOR).setBaseValue(80);
+		double base = victim.getAttributeValue(Attributes.ARMOR);
+		AbilityEffects.setAbilities(source, 20, "corrosion");
+		source.setTarget(victim);
+		var world = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
+		long now = level.getGameTime();
+		try {
+			double[] armor = new double[3];
+			for (int index = 0; index < armor.length; index++) {
+				victim.invulnerableTime = 0;
+				victim.hurt(source.damageSources().mobAttack(source), 4);
+				armor[index] = victim.getAttributeValue(Attributes.ARMOR);
+			}
+			check(failures, "腐蚀真实命中：每层削甲 25%，两层封顶", near(armor[0], base * .75) && near(armor[1], base * .5) && near(armor[2], base * .5));
+			world.setGameTime(now + 39);
+			ArmorShred.tick(victim);
+			check(failures, "腐蚀第 39 刻仍有效", near(victim.getAttributeValue(Attributes.ARMOR), base * .5));
+			world.setGameTime(now + 40);
+			ArmorShred.tick(victim);
+			check(failures, "腐蚀第 40 刻过期", near(victim.getAttributeValue(Attributes.ARMOR), base));
+			SummyThreat.LOGGER.info("[SKILL-CONFIG] 腐蚀初始护甲={}，三击后护甲={}/{}/{}，40 刻恢复={}",
+					base, armor[0], armor[1], armor[2], victim.getAttributeValue(Attributes.ARMOR));
+		} finally {
+			world.setGameTime(now);
+			source.discard();
+			victim.discard();
+		}
+	}
+
+	private static void configuredHorizon(ServerLevel level, List<String> failures) {
+		String key = "skills.legendary_actions.collapsing_horizon.";
+		ThreatConfigApi.setMany(java.util.Map.of(key + "radius", 6.0D, key + "safe_start_radius", 4.0D,
+				key + "safe_end_radius", 1.0D, key + "windup_ticks", 22, key + "duration_ticks", 10,
+				key + "hit_interval_ticks", 4, key + "damage_base", 7.0D));
+		var source = spawn(level, EntityType.ZOMBIE, -2);
+		var anchor = spawn(level, EntityType.COW, 0);
+		var victim = spawn(level, EntityType.VILLAGER, 3.5);
+		var outside = spawn(level, EntityType.VILLAGER, 6.1);
+		var id = LegendaryActionId.COLLAPSING_HORIZON;
+		var context = new LegendaryActionContext(level, source, anchor, id, source.position(), true);
+		var cast = LegendaryActionRuntime.handlers().handler(id).orElseThrow().start(context);
+		var visual = level.getEntitiesOfClass(ThreatVisualEntity.class, anchor.getBoundingBox().inflate(32),
+				entity -> id.id().equals(entity.visualId())).stream().findFirst().orElseThrow();
+		try {
+			victim.setPos(visual.getX() + 3.5, visual.getY(), visual.getZ());
+			outside.setPos(visual.getX() + 6.1, visual.getY(), visual.getZ());
+			source.setNoAi(false);
+			source.setTarget(victim);
+			source.setLastHurtByMob(outside);
+			check(failures, "天穹两只范围探针都在仇恨名单", LegendaryActionCombat.canAffect(context, victim)
+					&& LegendaryActionCombat.canAffect(context, outside));
+			cast.tick(context, 21);
+			check(failures, "天穹第 21 刻同步外圈 6、安全圈 4", near(visual.radius(), 4) && near(visual.angle(), 6));
+			cast.tick(context, 22);
+			check(failures, "天穹首轮安全圈内无伤", near(victim.getHealth(), 1000));
+			cast.tick(context, 26);
+			check(failures, "天穹第二轮安全圈缩到 2.8，圈内外按新边界结算",
+					near(visual.radius(), 2.8) && victim.getHealth() < 1000 && near(outside.getHealth(), 1000));
+			check(failures, "天穹第 32 刻结束", !cast.tick(context, 32));
+			SummyThreat.LOGGER.info("[SKILL-CONFIG] 天穹第二轮外圈={}、安全圈={}，3.5 / 6.1 格目标生命={}/{}",
+					visual.angle(), visual.radius(), victim.getHealth(), outside.getHealth());
+		} finally {
+			cast.stop(context, LegendaryActionInstance.StopReason.COMPLETED);
+			for (Mob mob : List.of(source, anchor, victim, outside)) mob.discard();
+		}
+	}
+
+	private static void configuredCollapseField(ServerLevel level, List<String> failures) {
+		String key = "skills.leader_abilities.collapse_field.";
+		ThreatConfigApi.setMany(java.util.Map.of(key + "radius", 2.0D, key + "windup_ticks", 22,
+				key + "duration_ticks", 15, key + "hit_interval_ticks", 6,
+				key + "movement_slow_ratio", 0.35D, key + "damage_base", 3.0D));
+		var source = spawn(level, EntityType.ZOMBIE, -2);
+		var victim = spawn(level, EntityType.COW, 0);
+		var outside = spawn(level, EntityType.VILLAGER, 2.1);
+		source.getPersistentData().putBoolean(MonsterScaler.TAG_LEADER, true);
+		source.getPersistentData().putInt(MonsterScaler.TAG_TL, 20);
+		source.setTarget(victim);
+		LeaderAbilityState.setAbilities(source, List.of(LeaderAbilityId.COLLAPSE_FIELD));
+		long now = level.getGameTime();
+		double move = victim.getAttributeValue(Attributes.MOVEMENT_SPEED);
+		LeaderActiveEffects.tickLeader(source, now);
+		LeaderActiveEffects.tickLeader(source, now + 21);
+		check(failures, "坍缩场第 21 刻仍预警", near(victim.getHealth(), 1000));
+		LeaderActiveEffects.tickLeader(source, now + 22);
+		float firstHit = victim.getHealth();
+		check(failures, "坍缩场首击与 35% 减速，圈外不受伤", firstHit < 1000 && near(outside.getHealth(), 1000)
+				&& near(victim.getAttributeValue(Attributes.MOVEMENT_SPEED), 0.65D * move));
+		LeaderActiveEffects.tickLeader(source, now + 27);
+		check(failures, "坍缩场第 27 刻尚无第二击", near(firstHit, victim.getHealth()));
+		LeaderActiveEffects.tickLeader(source, now + 28);
+		check(failures, "坍缩场第 28 刻第二击", victim.getHealth() < firstHit);
+		SummyThreat.LOGGER.info("[SKILL-CONFIG] 坍缩场第 22/28 刻生命={}/{}，圈外={}", firstHit, victim.getHealth(), outside.getHealth());
+		for (Mob entity : List.of(source, victim, outside)) entity.discard();
 	}
 
 	private static <T extends Mob> T spawn(ServerLevel level, EntityType<T> type, double offset) {

@@ -82,7 +82,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			if (LegendaryActionId.COLLAPSING_HORIZON.id().equals(entity.visualId())) {
 				drawHorizon(entity, pose, buffers, color, fade);
 				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(entity.radius(),
-						CollapsingHorizonAction.OUTER_RADIUS), 0, 24, partialTick, color, fade, 2.0F, false);
+						entity.angle()), 0, 24, partialTick, color, fade, 2.0F, false);
 			} else if (LegendaryActionId.DOOM_CLOCK.id().equals(entity.visualId())) {
 				drawClock(entity, pose, buffers, color, fade);
 				if (entity.intensity() > 0.0F) {
@@ -749,7 +749,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static void drawHorizon(ThreatVisualEntity entity, PoseStack pose,
 			MultiBufferSource buffers, int color, float fade) {
 		float flash = entity.intensity();
-		drawGround(pose, buffers, RING, (float) CollapsingHorizonAction.OUTER_RADIUS / RING_OUTER_DIAMETER_UV,
+		drawGround(pose, buffers, RING, entity.angle() / RING_OUTER_DIAMETER_UV,
 				0.025F, color, fade * (0.70F + flash * 0.25F));
 		drawGround(pose, buffers, RING, entity.radius() / RING_OUTER_DIAMETER_UV,
 				0.035F, 0xFFE099, fade * (0.78F + flash * 0.22F));
@@ -777,10 +777,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			PoseStack pose, MultiBufferSource buffers, float partialTick, int color, float fade) {
 		if (entity.phase() == ThreatVisualEntity.WARNING) {
 			drawGround(pose, buffers, RING, (float) pattern.warningRadius / RING_OUTER_DIAMETER_UV,
-					0.035F, color, fade * (0.42F + 0.40F * entity.progress() * pattern.endAge() / pattern.warningTicks));
+					0.035F, color, fade * (0.42F + 0.40F * entity.progress() * pattern.endAge(entity.radius()) / pattern.warningTicks));
 			return;
 		}
-		int age = Math.round(entity.progress() * pattern.endAge());
+		int age = Math.round(entity.progress() * pattern.endAge(entity.radius()));
 		boolean fading = entity.phase() == ThreatVisualEntity.FADING;
 		float interpolation = fading ? 0.0F : partialTick;
 		int newest = Math.min(LegendaryWavePattern.COUNT - 1, (age - pattern.warningTicks) / LegendaryWavePattern.INTERVAL);
@@ -790,10 +790,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		var matrix = pose.last();
 		for (int index = 0; index <= newest; index++) {
 			int waveAge = pattern.waveAge(age, index);
-			if (!pattern.isPresent(waveAge)) {
+			if (!pattern.isPresent(waveAge, entity.radius())) {
 				continue;
 			}
-			float radius = (float) pattern.radiusAt(waveAge + interpolation);
+			float radius = (float) pattern.radiusAt(waveAge + interpolation, entity.radius());
 			if (radius < 0.01F) {
 				continue;
 			}
@@ -802,7 +802,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				alpha = Mth.lerp(blend, 0.90F, alpha);
 			}
 			if (index < LegendaryWavePattern.COUNT - 1) {
-				alpha *= Mth.clamp((33.0F - waveAge - interpolation) / 3.0F, 0.0F, 1.0F);
+				alpha *= Mth.clamp(((float) (entity.radius() / LegendaryWavePattern.SPEED + 3.0D) - waveAge - interpolation) / 3.0F, 0.0F, 1.0F);
 			}
 			float inner = Math.max(0.0F, radius - (float) pattern.width);
 			double start = pattern.gapCenter(entity.angle(), index) + pattern.gapHalfWidth;
@@ -820,10 +820,10 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		// 先提交所有波带顶点，再切换贴图绘制光点。
 		for (int index = 0; index <= newest; index++) {
 			int waveAge = pattern.waveAge(age, index);
-			if (!pattern.isPresent(waveAge)) {
+			if (!pattern.isPresent(waveAge, entity.radius())) {
 				continue;
 			}
-			double outer = pattern.radiusAt(waveAge + interpolation);
+			double outer = pattern.radiusAt(waveAge + interpolation, entity.radius());
 			if (outer < 0.8D) {
 				continue;
 			}
@@ -832,7 +832,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					outer, start, ThreatFieldMotes.FULL_CIRCLE - 2 * pattern.gapHalfWidth);
 			float alpha = index == newest ? 0.90F * blend : 0.48F;
 			if (index < LegendaryWavePattern.COUNT - 1) {
-				alpha *= Mth.clamp((33.0F - waveAge - interpolation) / 3.0F, 0.0F, 1.0F);
+				alpha *= Mth.clamp(((float) (entity.radius() / LegendaryWavePattern.SPEED + 3.0D) - waveAge - interpolation) / 3.0F, 0.0F, 1.0F);
 			}
 			drawMotes(entity, pose, buffers, band, index * 6, 6, partialTick, color,
 					alpha * fade, dragon ? 1.35F : 1.05F, false);
@@ -941,24 +941,24 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			pose.pushPose();
 			pose.translate(offset.x, 0.0D, offset.z);
 			drawGround(pose, buffers, RUNE, 1.55F, 0.032F, color, fade * alpha);
-			drawAuraRim(pose, buffers, (float) LairBreachAction.VENT_RADIUS, 0.04F, 0.0F, 0, color,
+			drawAuraRim(pose, buffers, entity.radius(), 0.04F, 0.0F, 0, color,
 					fade * (hasErupted ? 0.22F : isCurrent ? 0.64F : 0.36F));
 			if (hasErupted && elapsed < 8.0F) {
-				drawLairBurst(pose, buffers, Math.max(0.0F, elapsed), fade);
+				drawLairBurst(pose, buffers, Math.max(0.0F, elapsed), entity.radius(), fade);
 			}
 			float moteElapsed = age - LairBreachAction.burstTick(vent);
 			if (!fading && (warning || !hasErupted || moteElapsed < 3.0F)) {
-				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.0D, LairBreachAction.VENT_RADIUS),
+				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.0D, entity.radius()),
 						vent * 4, 4, partialTick, color, fade * 0.61F, 1.30F, false);
 			}
 			pose.popPose();
 		}
 	}
 
-	private void drawLairBurst(PoseStack pose, MultiBufferSource buffers, float elapsed, float fade) {
+	private void drawLairBurst(PoseStack pose, MultiBufferSource buffers, float elapsed, float radius, float fade) {
 		float travel = Mth.clamp(elapsed / 5.0F, 0.0F, 1.0F);
 		float ringRadius = Mth.lerp(1.0F - (1.0F - travel) * (1.0F - travel),
-				0.55F, (float) LairBreachAction.VENT_RADIUS);
+				Math.min(0.55F, radius), radius);
 		float flash = Math.max(0.0F, 1.0F - elapsed / 3.5F);
 		drawGround(pose, buffers, CRACK, 1.75F + travel * 0.65F, 0.055F,
 				0xFFF3D4, fade * flash);
@@ -1127,7 +1127,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			CompoundTag echo = (CompoundTag) tag;
 			Vec3 point = EchoSentenceAction.echoPosition(echo).subtract(origin);
 			float elapsed = entity.level().getGameTime() - echo.getLong("tick") + partialTick;
-			float radius = EchoSentenceAction.ECHO_RADIUS / RING_OUTER_DIAMETER_UV;
+			float radius = entity.radius() / RING_OUTER_DIAMETER_UV;
 			pose.pushPose();
 			pose.translate(point.x, point.y, point.z);
 			if (echo.getBoolean("impact")) {
@@ -1136,7 +1136,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				drawRing(pose, buffers, radius * (0.58F + 0.42F * expansion), 0xB4FFFF, flash);
 				drawGround(pose, buffers, RUNE, radius * 0.78F, 0.065F, color, flash * 0.68F);
 			} else {
-				float charge = Mth.clamp(1.0F + elapsed / EchoSentenceAction.ECHO_DELAY, 0.0F, 1.0F);
+				float charge = Mth.clamp(1.0F + elapsed / Math.max(1.0F, entity.angle()), 0.0F, 1.0F);
 				drawRing(pose, buffers, radius, color, fade * (0.65F + 0.35F * charge));
 				drawGround(pose, buffers, RUNE, radius * 0.78F, 0.052F, color, fade * 0.72F);
 				// 十颗音点随倒计时逐个亮起，完整外环始终标出原地爆发半径。
@@ -1144,7 +1144,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				for (int i = 0; i < EchoSentenceAction.ECHO_DELAY; i++) {
 					double angle = Math.PI * 2.0D * i / EchoSentenceAction.ECHO_DELAY;
 					pose.pushPose();
-					pose.translate(2.0D * Math.cos(angle), 0.12D, 2.0D * Math.sin(angle));
+					pose.translate(0.8D * entity.radius() * Math.cos(angle), 0.12D, 0.8D * entity.radius() * Math.sin(angle));
 					drawGround(pose, buffers, SHARD, 0.23F, 0.0F,
 							i < lit ? 0xB4FFFF : color, fade * (i < lit ? 1.0F : 0.28F));
 					pose.popPose();

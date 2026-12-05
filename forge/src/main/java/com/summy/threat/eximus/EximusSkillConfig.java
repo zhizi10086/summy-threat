@@ -89,6 +89,7 @@ public final class EximusSkillConfig {
 		VALUES.define(builder, "vampire", "heal_percent", "每次命中回复自身最大生命的比例（%）。", 5.0D, 0.0D, 100.0D);
 		VALUES.define(builder, "vampire", "movement_slow_ratio", "命中目标的移速降低比例（0.15 = 15%）。", 0.15D, 0.0D, 1.0D);
 		VALUES.define(builder, "vampire", "slow_duration_ticks", "命中后减速的时长（刻）。", 30, 1, 200);
+		VALUES.define(builder, "vampire", "hit_interval_ticks", "云团伤害结算间隔（刻）。多团重叠时同一目标仍受间隔限制。", 20, 1, 200);
 		builder.pop();
 		builder.comment("磁力。").push("magnet");
 		VALUES.define(builder, "magnet", "weight", "自然抽取权重。0 不参与自然抽取。", 1, 0, 100);
@@ -100,6 +101,7 @@ public final class EximusSkillConfig {
 		VALUES.define(builder, "magnet", "duration_ticks", "预警结束后云团的生效时长（刻）。", 200, 1, 1200);
 		VALUES.define(builder, "magnet", "cloud_count", "每次布置的云团数量（个）。", 3, 1, 8);
 		VALUES.define(builder, "magnet", "pull_strength", "无击退抗性目标的牵引速度（格/刻）。", 0.25D, 0.0D, 4.0D);
+		VALUES.define(builder, "magnet", "hit_interval_ticks", "云团伤害结算间隔（刻）。多团重叠时同一目标仍受间隔限制。", 20, 1, 200);
 		builder.pop();
 		builder.pop();
 	}

@@ -20,22 +20,25 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 		if (context.target() == null || !context.target().isAlive()) {
 			return null;
 		}
+		var params = context.parameters();
+		int warning = params.ticks("windup_ticks", WARNING_TICKS);
+		double radius = params.get("radius", RADIUS);
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.FRIGHTFUL_PRESENCE, context.owner().position(),
-				WARNING_TICKS + 1, RADIUS, 0.0F, 0.0F, LegendaryVisuals.dragonColor(context.owner()));
-		return new Instance(visual);
+				warning + 1, (float) radius, 0.0F, 0.0F, LegendaryVisuals.dragonColor(context.owner()));
+		return new Instance(visual, warning, radius);
 	}
 
-	private static List<LivingEntity> visibleTargets(LegendaryActionContext context) {
+	private static List<LivingEntity> visibleTargets(LegendaryActionContext context, double radius) {
 		List<? extends LivingEntity> targets = SkillHostility.enabled()
-				? LegendaryActionCombat.defaultTargets(context, context.owner().position(), RADIUS, true)
-				: LegendaryActionCombat.playerTargets(context, context.owner().position(), RADIUS);
+				? LegendaryActionCombat.defaultTargets(context, context.owner().position(), radius, true)
+				: LegendaryActionCombat.playerTargets(context, context.owner().position(), radius);
 		return targets.stream().map(LivingEntity.class::cast)
 				.filter(player -> LegendaryActionCombat.hasLineOfSight(context.owner(), player))
 				.toList();
 	}
 
-	private record Instance(@javax.annotation.Nullable ThreatVisualEntity visual) implements LegendaryActionInstance {
+	private record Instance(@javax.annotation.Nullable ThreatVisualEntity visual, int warning, double radius) implements LegendaryActionInstance {
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
 			ServerLevel level = context.level();
@@ -43,15 +46,15 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 				Vec3 ground = LegendaryActionCombat.groundProjection(context.owner(), 48.0D);
 				visual.setPos(ground.x, ground.y, ground.z);
 				float sky = (float) (context.owner().getY() - ground.y) + context.owner().getBbHeight() + 6.0F;
-				visual.update(age < WARNING_TICKS ? ThreatVisualEntity.WARNING : ThreatVisualEntity.IMPACT,
-						age / (float) WARNING_TICKS, RADIUS, 0.0F, sky, 0, Vec3.ZERO);
+				visual.update(age < warning ? ThreatVisualEntity.WARNING : ThreatVisualEntity.IMPACT,
+						age / (float) warning, (float) radius, 0.0F, sky, 0, Vec3.ZERO);
 				if (age % 5 == 0) {
-					int[] ids = age == WARNING_TICKS ? new int[0]
-							: visibleTargets(context).stream().mapToInt(Entity::getId).sorted().toArray();
+					int[] ids = age == warning ? new int[0]
+							: visibleTargets(context, radius).stream().mapToInt(Entity::getId).sorted().toArray();
 					visual.updateDetails(ids, new ListTag());
 				}
 			}
-			if (age < WARNING_TICKS) {
+			if (age < warning) {
 				if (age % 7 == 0) {
 					LegendaryVisuals.sound(level, context.center(),
 							SoundEvents.ENDER_DRAGON_GROWL, 0.85F,
@@ -59,8 +62,8 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 				}
 				return true;
 			}
-			if (age == WARNING_TICKS) {
-				FrightfulPresenceService.apply(context, visibleTargets(context), level.getGameTime());
+			if (age == warning) {
+				FrightfulPresenceService.apply(context, visibleTargets(context, radius), level.getGameTime());
 				LegendaryVisuals.sound(level, context.center(),
 						SoundEvents.ENDER_DRAGON_GROWL, 1.0F, 0.55F);
 			}

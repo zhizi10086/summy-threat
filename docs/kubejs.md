@@ -385,6 +385,7 @@ SummyThreatConfig.setMany(changes)
 - `setMany` 先验证全部键，成功后才写入并保存。
 - 配置以存档 TOML 中的真实路径为准，例如 `difficulty.global_tl`、`growth.boss.warden` 和 `skills.skill_targeting.directional_skill_hostility`。keys() 可按大组或子目录查询。
 - 两代旧配置键仍可读写，旧组名也可传给 keys()；旧路径不会出现在 groups()、snapshot() 或 configChanged 事件中。setMany 同时收到同一项的多个路径时，依次采用现行路径、上一版路径、最早路径；返回值仍按传入的键索引。
+- 腐蚀比例、层数与时长在 `skills.tl_abilities.corrosion`；再生比例和低恢复名单在 `skills.tl_abilities.regeneration`。旧完整键仍可读写；腐蚀规则同时用于首领破甲与公开腐蚀 API。
 - 配置立即作用于之后的生成和计算，不回溯已有实体。
 - `configChanged` 内再次写配置会被拒绝，防止递归。
 

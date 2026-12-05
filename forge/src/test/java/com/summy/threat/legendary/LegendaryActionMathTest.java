@@ -52,27 +52,31 @@ class LegendaryActionMathTest {
 		int[] bursts = {30, 45, 60, 75};
 		for (int sector = 0; sector < bursts.length; sector++) {
 			int burst = bursts[sector];
-			var warning = DoomClockAction.visualCue(burst - 5);
+			var warning = DoomClockAction.visualCue(burst - 5, 30, 15);
+			int custom = 40 + sector * 11;
+			assertEquals(sector, DoomClockAction.detonationAt(custom, 40, 11));
+			assertEquals(sector, DoomClockAction.visualCue(custom - 5, 40, 11).sector());
+			assertEquals(ThreatVisualEntity.WARNING, DoomClockAction.visualCue(custom - 5, 40, 11).phase());
 			assertEquals(sector, warning.sector());
 			assertEquals(ThreatVisualEntity.WARNING, warning.phase());
-			assertTrue(warning.intensity() > DoomClockAction.visualCue(burst - 6).intensity());
-			var impact = DoomClockAction.visualCue(burst);
+			assertTrue(warning.intensity() > DoomClockAction.visualCue(burst - 6, 30, 15).intensity());
+			var impact = DoomClockAction.visualCue(burst, 30, 15);
 			assertEquals(sector, impact.sector());
 			assertEquals(ThreatVisualEntity.IMPACT, impact.phase());
-			assertEquals(sector, DoomClockAction.detonationAt(burst));
-			assertEquals(-1, DoomClockAction.detonationAt(burst + 1));
+			assertEquals(sector, DoomClockAction.detonationAt(burst, 30, 15));
+			assertEquals(-1, DoomClockAction.detonationAt(burst + 1, 30, 15));
 		}
-		assertEquals(ThreatVisualEntity.IMPACT, DoomClockAction.visualCue(78).phase());
-		assertEquals(0.0F, DoomClockAction.visualCue(79).intensity());
-		assertEquals(0.0F, DoomClockAction.visualCue(89).intensity());
+		assertEquals(ThreatVisualEntity.IMPACT, DoomClockAction.visualCue(78, 30, 15).phase());
+		assertEquals(0.0F, DoomClockAction.visualCue(79, 30, 15).intensity());
+		assertEquals(0.0F, DoomClockAction.visualCue(89, 30, 15).intensity());
 	}
 
 	@Test
 	void mirrorStepArrivalRingExpandsDuringTheExistingTenTickWarning() {
-		assertEquals(0.75F, MirrorStepAction.arrivalRadius(30), 1.0E-6F);
-		assertEquals(2.875F, MirrorStepAction.arrivalRadius(35), 1.0E-6F);
-		assertEquals(5.0F, MirrorStepAction.arrivalRadius(40), 1.0E-6F);
-		assertEquals(5.0F, MirrorStepAction.arrivalRadius(50), 1.0E-6F);
+		assertEquals(0.75F, MirrorStepAction.arrivalRadius(0, 10, 5.0F), 1.0E-6F);
+		assertEquals(2.875F, MirrorStepAction.arrivalRadius(5, 10, 5.0F), 1.0E-6F);
+		assertEquals(5.0F, MirrorStepAction.arrivalRadius(10, 10, 5.0F), 1.0E-6F);
+		assertEquals(5.0F, MirrorStepAction.arrivalRadius(20, 10, 5.0F), 1.0E-6F);
 	}
 
 	@Test
@@ -118,12 +122,12 @@ class LegendaryActionMathTest {
 	void waveGeometryKeepsTheLastWaveAndRotatesTheDragonGap() {
 		var dragon = LegendaryWavePattern.DRAGON;
 		var decay = LegendaryWavePattern.DECAY;
-		assertEquals(113, dragon.endAge());
-		assertEquals(108, decay.endAge());
-		assertEquals(32, dragon.waveAge(dragon.endAge() - 1, 3));
-		assertTrue(dragon.isPresent(dragon.waveAge(dragon.endAge() - 1, 3)));
-		assertTrue(!dragon.isPresent(dragon.waveAge(dragon.endAge(), 3)));
-		assertEquals(7.2D, dragon.radiusAt(dragon.waveAge(62, 1)), 1.0E-9D);
+		assertEquals(113, dragon.endAge(LegendaryWavePattern.MAX_RADIUS));
+		assertEquals(108, decay.endAge(LegendaryWavePattern.MAX_RADIUS));
+		assertEquals(32, dragon.waveAge(dragon.endAge(LegendaryWavePattern.MAX_RADIUS) - 1, 3));
+		assertTrue(dragon.isPresent(dragon.waveAge(dragon.endAge(LegendaryWavePattern.MAX_RADIUS) - 1, 3), LegendaryWavePattern.MAX_RADIUS));
+		assertTrue(!dragon.isPresent(dragon.waveAge(dragon.endAge(LegendaryWavePattern.MAX_RADIUS), 3), LegendaryWavePattern.MAX_RADIUS));
+		assertEquals(7.2D, dragon.radiusAt(dragon.waveAge(62, 1), LegendaryWavePattern.MAX_RADIUS), 1.0E-9D);
 		assertEquals(1.2D, decay.width, 1.0E-9D);
 		double base = 2.8D;
 		double gap = dragon.gapCenter(base, 1);

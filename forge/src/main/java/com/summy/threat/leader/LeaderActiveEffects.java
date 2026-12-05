@@ -71,34 +71,38 @@ public final class LeaderActiveEffects {
 	private static final String COLLAPSE_SLOW_NAME = "summy_threat:leader_ability/collapse_slow";
 	// 圆心只跟随前 10 刻，之后留 24 刻给玩家离开落点。
 	private static final int TECTONIC_TRACK_TICKS = 10;
-	static final int TECTONIC_WARNING_TICKS = TECTONIC_TRACK_TICKS + 24;
-	static final int COLLAPSE_WARNING_TICKS = 30;
-	static final int COLLAPSE_ACTIVE_TICKS = 160;
+	private static final int TECTONIC_WARNING_TICKS = TECTONIC_TRACK_TICKS + 24;
+	private static final int COLLAPSE_WARNING_TICKS = 30;
+	private static final int COLLAPSE_ACTIVE_TICKS = 160;
 
-	private record TectonicCast(long triggerTick, LivingEntity target, Vec3 point, double damage) {
+	private record TectonicCast(long triggerTick, LivingEntity target, Vec3 point, double damage, int windup, double radius, double slow, int slowDuration) {
 	}
 
-	private record ArmorCast(long triggerTick, LivingEntity target, double damage) {
+	private record ArmorCast(long triggerTick, LivingEntity target, double damage, int windup, double range, double penetration) {
 	}
 
 	private record RayCast(long start, int windup, LivingEntity target, Vec3 origin, Vec3 direction, double range, double damage) {
 		long triggerTick() { return start + windup; }
 	}
 
-	private record GravityCast(long triggerTick, double damage) {
+	private record GravityCast(long triggerTick, double damage, int windup, double radius, int pullDuration) {
 	}
 
 	private record PullState(LivingEntity target, UUID owner, long until, String movementId) {
 	}
 
 	private record PhaseCast(long triggerTick, Vec3 start, Vec3 end, Vec3 direction,
-			LivingEntity target, double damage) {
+			LivingEntity target, double damage, int windup, double range) {
 	}
 
-	private record IronState(long endTick, int hits, double damage) {
+	private record IronState(long endTick, int hits, double damage, int duration, double radius, double reduction, int hitsRequired) {
+		IronState withHits(int count) { return new IronState(endTick, count, damage, duration, radius, reduction, hitsRequired); }
 	}
 
-	private record CollapseState(long warningEnd, long nextDamage, long endTick, Vec3 point, double damage, double radius) {
+	private record CollapseState(long warningEnd, long nextDamage, long endTick, Vec3 point, double damage, double radius,
+			int windup, int duration, int interval, double slow) {
+		CollapseState next() { return new CollapseState(warningEnd, nextDamage + interval, endTick, point, damage, radius,
+				windup, duration, interval, slow); }
 	}
 
 	private record Slow(LivingEntity target, UUID source, long until, UUID modifier, String name,
@@ -128,7 +132,7 @@ public final class LeaderActiveEffects {
 	private static final List<PullState> PULLS = new java.util.ArrayList<>();
 	private static final Map<UUID, PhaseCast> PHASE = new HashMap<>();
 	private static final Map<UUID, IronState> IRON = new HashMap<>();
-	private static final Map<UUID, Double> IRON_PENDING = new HashMap<>();
+	private static final Map<UUID, IronState> IRON_PENDING = new HashMap<>();
 	private static final Map<UUID, CollapseState> COLLAPSE = new HashMap<>();
 	private static final Map<UUID, Long> COLLAPSE_LAST_HIT = new HashMap<>();
 	private static final Map<String, Long> READY = new HashMap<>();
@@ -338,13 +342,13 @@ public final class LeaderActiveEffects {
 	private static void tickTectonic(LivingEntity owner, long now) {
 		TectonicCast cast = TECTONIC.get(owner.getUUID());
 		if (cast != null) {
-			long elapsed = now - (cast.triggerTick() - TECTONIC_WARNING_TICKS);
+			long elapsed = now - (cast.triggerTick() - cast.windup());
 			if (elapsed >= 0L && elapsed < TECTONIC_TRACK_TICKS && canTrack(owner, cast.target())) {
-				cast = new TectonicCast(cast.triggerTick(), cast.target(), cast.target().position(), cast.damage());
+				cast = new TectonicCast(cast.triggerTick(), cast.target(), cast.target().position(), cast.damage(), cast.windup(), cast.radius(), cast.slow(), cast.slowDuration());
 				TECTONIC.put(owner.getUUID(), cast);
 			}
 			if (elapsed >= 0L && now < cast.triggerTick()) {
-				LeaderVisuals.tectonicWarning(owner, cast.point(), elapsed);
+				LeaderVisuals.tectonicWarning(owner, cast.point(), elapsed, cast.windup(), cast.radius());
 			}
 			if (now >= cast.triggerTick()) {
 				resolveTectonic(owner, cast);
@@ -358,9 +362,12 @@ public final class LeaderActiveEffects {
 		}
 		Vec3 point = target.position();
 		var params = parameters(owner, LeaderAbilityId.TECTONIC_RUPTURE);
-		TECTONIC.put(owner.getUUID(), new TectonicCast(now + TECTONIC_WARNING_TICKS, target, point, params.get(DAMAGE, 120)));
+		int windup = params.ticks(WINDUP, TECTONIC_WARNING_TICKS);
+		double radius = params.get(RADIUS, 4.5D);
+		TECTONIC.put(owner.getUUID(), new TectonicCast(now + windup, target, point, params.get(DAMAGE, 120),
+				windup, radius, params.get("movement_slow_ratio", 0.30D), params.ticks("slow_duration_ticks", 40)));
 		READY.put(cooldownKey(owner, LeaderAbilityId.TECTONIC_RUPTURE), now + params.ticks(COOLDOWN, 160));
-		LeaderVisuals.tectonicWarning(owner, point, 0L);
+		LeaderVisuals.tectonicWarning(owner, point, 0L, windup, radius);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, point, SoundEvents.POINTED_DRIPSTONE_LAND, 0.85F, 0.65F);
 		}
@@ -369,18 +376,18 @@ public final class LeaderActiveEffects {
 	private static void tickArmor(LivingEntity owner, long now) {
 		ArmorCast cast = ARMOR.get(owner.getUUID());
 		if (cast != null) {
-			long elapsed = now - (cast.triggerTick() - 16L);
+			long elapsed = now - (cast.triggerTick() - cast.windup());
 			if (now < cast.triggerTick() && canTrack(owner, cast.target())) {
-				LeaderVisuals.armorWarning(owner, cast.target(), elapsed);
+				LeaderVisuals.armorWarning(owner, cast.target(), elapsed, cast.windup());
 			}
 			if (now >= cast.triggerTick()) {
 				LivingEntity target = cast.target();
-				if (canTrack(owner, target) && owner.distanceTo(target) <= 5.0D) {
+				if (canTrack(owner, target) && owner.distanceTo(target) <= cast.range()) {
 					target.invulnerableTime = 0;
 					DamageSource source = owner.damageSources().mobAttack(owner);
 					float amount = skillDamage(owner, target, cast.damage());
 					boolean landed = amount > 0 && skillHurt(owner, target, source,
-							() -> ArmorPenetration.hurt(target, source, amount, 0.50D));
+							() -> ArmorPenetration.hurt(target, source, amount, cast.penetration()));
 					if (landed) {
 						ArmorShred.applyCorrosion(target);
 						LeaderVisuals.armorImpact(owner, target);
@@ -401,14 +408,17 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		LivingEntity target = LeaderTargeting.currentTarget(owner);
-		if (ready(owner, LeaderAbilityId.ARMOR_BREAKER) > now || !canTrack(owner, target)
-				|| owner.distanceTo(target) > 5.0D) {
+		if (ready(owner, LeaderAbilityId.ARMOR_BREAKER) > now || !canTrack(owner, target)) return;
+		var params = parameters(owner, LeaderAbilityId.ARMOR_BREAKER);
+		double range = params.get(RANGE, 5.0D);
+		if (owner.distanceTo(target) > range) {
 			return;
 		}
-		var params = parameters(owner, LeaderAbilityId.ARMOR_BREAKER);
-		ARMOR.put(owner.getUUID(), new ArmorCast(now + 16L, target, params.get(DAMAGE, 120)));
+		int windup = params.ticks(WINDUP, 16);
+		ARMOR.put(owner.getUUID(), new ArmorCast(now + windup, target, params.get(DAMAGE, 120),
+				windup, range, params.get("armor_penetration", 0.50D)));
 		READY.put(cooldownKey(owner, LeaderAbilityId.ARMOR_BREAKER), now + params.ticks(COOLDOWN, 140));
-		LeaderVisuals.armorWarning(owner, target, 0L);
+		LeaderVisuals.armorWarning(owner, target, 0L, windup);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, target.position(), SoundEvents.ANVIL_HIT, 0.75F, 0.65F);
 		}
@@ -460,24 +470,25 @@ public final class LeaderActiveEffects {
 	private static void tickGravity(LivingEntity owner, long now) {
 		GravityCast cast = GRAVITY.get(owner.getUUID());
 		if (cast != null) {
-			long elapsed = now - (cast.triggerTick() - 20L);
+			long elapsed = now - (cast.triggerTick() - cast.windup());
 			if (now < cast.triggerTick()) {
-				LeaderVisuals.gravityWarning(owner, elapsed);
+				LeaderVisuals.gravityWarning(owner, elapsed, cast.windup(), cast.radius());
 			}
 			if (now >= cast.triggerTick()) {
-				resolveGravity(owner, now, cast.damage());
+				resolveGravity(owner, now, cast);
 				GRAVITY.remove(owner.getUUID());
 			}
 			return;
 		}
-		if (ready(owner, LeaderAbilityId.GRAVITY_PULSE) > now
-				|| targetsAt(owner, owner.position(), 8.0D).isEmpty()) {
-			return;
-		}
+		if (ready(owner, LeaderAbilityId.GRAVITY_PULSE) > now) return;
 		var params = parameters(owner, LeaderAbilityId.GRAVITY_PULSE);
-		GRAVITY.put(owner.getUUID(), new GravityCast(now + 20L, params.get(DAMAGE, 40)));
+		double radius = params.get(RADIUS, 8.0D);
+		if (targetsAt(owner, owner.position(), radius).isEmpty()) return;
+		int windup = params.ticks(WINDUP, 20);
+		GRAVITY.put(owner.getUUID(), new GravityCast(now + windup, params.get(DAMAGE, 40),
+				windup, radius, params.ticks("pull_duration_ticks", 10)));
 		READY.put(cooldownKey(owner, LeaderAbilityId.GRAVITY_PULSE), now + params.ticks(COOLDOWN, 160));
-		LeaderVisuals.gravityWarning(owner, 0L);
+		LeaderVisuals.gravityWarning(owner, 0L, windup, radius);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, owner.position(), SoundEvents.AMETHYST_BLOCK_RESONATE,
 					0.8F, 0.7F);
@@ -487,16 +498,16 @@ public final class LeaderActiveEffects {
 	private static void tickPhase(LivingEntity owner, long now) {
 		PhaseCast cast = PHASE.get(owner.getUUID());
 		if (cast != null) {
-			long elapsed = now - (cast.triggerTick() - 16L);
+			long elapsed = now - (cast.triggerTick() - cast.windup());
 			if (elapsed >= 0L && elapsed < 8L && canTrack(owner, cast.target())) {
-				PhaseCast updated = phaseCast(owner, cast.target(), cast.triggerTick(), cast.damage());
+				PhaseCast updated = phaseCast(owner, cast.target(), cast.triggerTick(), cast.damage(), cast.windup(), cast.range());
 				if (updated != null) {
 					cast = updated;
 					PHASE.put(owner.getUUID(), cast);
 				}
 			}
 			if (now < cast.triggerTick()) {
-				LeaderVisuals.phaseWarning(owner, cast.start(), cast.end(), elapsed);
+				LeaderVisuals.phaseWarning(owner, cast.start(), cast.end(), elapsed, cast.windup());
 			}
 			if (now >= cast.triggerTick()) {
 				resolvePhase(owner, cast);
@@ -505,18 +516,18 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		LivingEntity target = LeaderTargeting.currentTarget(owner);
-		if (ready(owner, LeaderAbilityId.PHASE_LUNGE) > now || !canTrack(owner, target)
-				|| owner.distanceTo(target) > 12.0D) {
-			return;
-		}
+		if (ready(owner, LeaderAbilityId.PHASE_LUNGE) > now || !canTrack(owner, target)) return;
 		var params = parameters(owner, LeaderAbilityId.PHASE_LUNGE);
-		PhaseCast started = phaseCast(owner, target, now + 16L, params.get(DAMAGE, 120));
+		double range = params.get(RANGE, 12.0D);
+		if (owner.distanceTo(target) > range) return;
+		int windup = params.ticks(WINDUP, 16);
+		PhaseCast started = phaseCast(owner, target, now + windup, params.get(DAMAGE, 120), windup, range);
 		if (started == null) {
 			return;
 		}
 		PHASE.put(owner.getUUID(), started);
 		READY.put(cooldownKey(owner, LeaderAbilityId.PHASE_LUNGE), now + params.ticks(COOLDOWN, 180));
-		LeaderVisuals.phaseWarning(owner, started.start(), started.end(), 0L);
+		LeaderVisuals.phaseWarning(owner, started.start(), started.end(), 0L, windup);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, started.start(), SoundEvents.TRIDENT_RIPTIDE_1, 0.75F, 0.8F);
 		}
@@ -529,7 +540,7 @@ public final class LeaderActiveEffects {
 				IRON.remove(owner.getUUID());
 				LeaderVisuals.finish(owner, LeaderAbilityId.IRON_GUARD);
 			} else {
-				LeaderVisuals.ironGuard(owner, state.hits(), state.endTick() - now);
+				LeaderVisuals.ironGuard(owner, state.hits(), state.endTick() - now, state.duration(), state.hitsRequired());
 			}
 			return;
 		}
@@ -539,9 +550,12 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		var params = parameters(owner, LeaderAbilityId.IRON_GUARD);
-		IRON.put(owner.getUUID(), new IronState(now + 60L, 0, params.get(DAMAGE, 180)));
+		int duration = params.ticks("duration_ticks", 60);
+		int hitsRequired = params.ticks("hits_required", 3);
+		IRON.put(owner.getUUID(), new IronState(now + duration, 0, params.get(DAMAGE, 180), duration,
+				params.get(RADIUS, 5.0D), params.get("damage_reduction", 0.30D), hitsRequired));
 		READY.put(cooldownKey(owner, LeaderAbilityId.IRON_GUARD), now + params.ticks(COOLDOWN, 220));
-		LeaderVisuals.ironGuard(owner, 0, 60L);
+		LeaderVisuals.ironGuard(owner, 0, duration, duration, hitsRequired);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, owner.position(), SoundEvents.ANVIL_PLACE, 0.7F, 1.2F);
 		}
@@ -555,12 +569,16 @@ public final class LeaderActiveEffects {
 				return;
 			}
 			Vec3 point = target.position();
-			long warningEnd = now + COLLAPSE_WARNING_TICKS;
 			var params = parameters(owner, LeaderAbilityId.COLLAPSE_FIELD);
+			int windup = params.ticks(WINDUP, COLLAPSE_WARNING_TICKS);
+			int duration = params.ticks("duration_ticks", COLLAPSE_ACTIVE_TICKS);
+			long warningEnd = now + windup;
 			COLLAPSE.put(owner.getUUID(),
-					new CollapseState(warningEnd, warningEnd, warningEnd + COLLAPSE_ACTIVE_TICKS, point, params.get(DAMAGE, 12), params.get(RADIUS, 5)));
+					new CollapseState(warningEnd, warningEnd, warningEnd + duration, point, params.get(DAMAGE, 12),
+							params.get(RADIUS, 5), windup, duration, params.ticks("hit_interval_ticks", 20),
+							params.get("movement_slow_ratio", 0.20D)));
 			READY.put(cooldownKey(owner, LeaderAbilityId.COLLAPSE_FIELD), now + params.ticks(COOLDOWN, 240));
-			LeaderVisuals.collapseWarning(owner, point, 0L, params.get(RADIUS, 5));
+			LeaderVisuals.collapseWarning(owner, point, 0L, windup, params.get(RADIUS, 5));
 			if (owner.level() instanceof ServerLevel level) {
 				LeaderVisuals.play(level, point, SoundEvents.DEEPSLATE_BREAK, 0.8F, 0.6F);
 			}
@@ -572,18 +590,18 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		if (now < state.warningEnd()) {
-			long elapsed = now - (state.warningEnd() - COLLAPSE_WARNING_TICKS);
-			LeaderVisuals.collapseWarning(owner, state.point(), elapsed, state.radius());
+			long elapsed = now - (state.warningEnd() - state.windup());
+			LeaderVisuals.collapseWarning(owner, state.point(), elapsed, state.windup(), state.radius());
 			return;
 		}
 		List<LivingEntity> targets = targetsAt(owner, state.point(), state.radius());
 		for (LivingEntity target : targets) {
-			applySlow(owner, target, now, 10L, COLLAPSE_SLOW, COLLAPSE_SLOW_NAME, -0.20D);
+			if (state.slow() > 0) applySlow(owner, target, now, 10L, COLLAPSE_SLOW, COLLAPSE_SLOW_NAME, -state.slow());
 		}
 		if (now >= state.nextDamage()) {
 			for (LivingEntity target : targets) {
 				Long last = COLLAPSE_LAST_HIT.get(target.getUUID());
-				if (last != null && now - last < 20L) {
+				if (last != null && now < last) {
 					continue;
 				}
 				target.invulnerableTime = 0;
@@ -591,10 +609,10 @@ public final class LeaderActiveEffects {
 						owner.damageSources().indirectMagic(owner, owner),
 						skillDamage(owner, target, state.damage()));
 				if (landed) {
-					COLLAPSE_LAST_HIT.put(target.getUUID(), now);
+					COLLAPSE_LAST_HIT.put(target.getUUID(), now + state.interval());
 				}
 			}
-			state = new CollapseState(state.warningEnd(), state.nextDamage() + 20L, state.endTick(), state.point(), state.damage(), state.radius());
+			state = state.next();
 			COLLAPSE.put(owner.getUUID(), state);
 			if (owner.level() instanceof ServerLevel level) {
 				LeaderVisuals.collapsePulse(level, state.point());
@@ -605,7 +623,7 @@ public final class LeaderActiveEffects {
 			}
 		}
 		LeaderVisuals.collapseField(owner, state.point(), now - state.warningEnd(),
-				now - (state.nextDamage() - 20L), state.radius());
+				now - (state.nextDamage() - state.interval()), state.duration(), state.radius());
 	}
 
 	private static void resolveRay(LivingEntity owner, RayCast cast) {
@@ -630,23 +648,23 @@ public final class LeaderActiveEffects {
 				SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 0.95F, 1.35F);
 	}
 
-	private static void resolveGravity(LivingEntity owner, long now, double damage) {
+	private static void resolveGravity(LivingEntity owner, long now, GravityCast cast) {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
-		for (LivingEntity target : targetsAt(owner, owner.position(), 8.0D)) {
+		for (LivingEntity target : targetsAt(owner, owner.position(), cast.radius())) {
 			target.invulnerableTime = 0;
 			boolean landed = skillHurt(owner, target,
 					owner.damageSources().indirectMagic(owner, owner),
-					skillDamage(owner, target, damage));
-			if (landed && MonsterScaler.kindOf(target) != MonsterScaler.Kind.BOSS
+					skillDamage(owner, target, cast.damage()));
+			if (landed && cast.pullDuration() > 0 && MonsterScaler.kindOf(target) != MonsterScaler.Kind.BOSS
 					&& MonsterScaler.kindOf(target) != MonsterScaler.Kind.LEADER) {
 				String movementId = "leader_gravity_pulse:" + owner.getUUID() + ":" + now
 						+ ":" + target.getUUID();
-				PULLS.add(new PullState(target, owner.getUUID(), now + 10L, movementId));
+				PULLS.add(new PullState(target, owner.getUUID(), now + cast.pullDuration(), movementId));
 			}
 		}
-		LeaderVisuals.gravityImpact(owner);
+		LeaderVisuals.gravityImpact(owner, cast.radius());
 		LeaderVisuals.play(level, owner.position(), SoundEvents.AMETHYST_BLOCK_CHIME,
 				0.9F, 1.15F);
 		LeaderVisuals.play(level, owner.position(), SoundEvents.BEACON_DEACTIVATE,
@@ -693,16 +711,16 @@ public final class LeaderActiveEffects {
 		LeaderVisuals.play(level, cast.start(), SoundEvents.ENDER_DRAGON_FLAP, 0.8F, 1.0F);
 	}
 
-	private static void resolveIronCounter(LivingEntity owner, double damage) {
+	private static void resolveIronCounter(LivingEntity owner, IronState state) {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
-		for (LivingEntity target : targetsAt(owner, owner.position(), 5.0D)) {
+		for (LivingEntity target : targetsAt(owner, owner.position(), state.radius())) {
 			target.invulnerableTime = 0;
 			skillHurt(owner, target, owner.damageSources().mobAttack(owner),
-					skillDamage(owner, target, damage));
+					skillDamage(owner, target, state.damage()));
 		}
-		LeaderVisuals.ironCounter(owner);
+		LeaderVisuals.ironCounter(owner, state.radius());
 		LeaderVisuals.play(level, owner.position(), SoundEvents.BELL_BLOCK, 1.0F, 0.65F);
 		LeaderVisuals.play(level, owner.position(), SoundEvents.ANVIL_LAND, 0.9F, 0.55F);
 	}
@@ -734,19 +752,19 @@ public final class LeaderActiveEffects {
 		}
 		boolean bypass = event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY);
 		if (!bypass) {
-			event.setAmount(event.getAmount() * 0.70F);
+			event.setAmount(event.getAmount() * (1.0F - (float) state.reduction()));
 		}
 		Entity sourceEntity = event.getSource().getEntity();
 		if (sourceEntity instanceof LivingEntity attacker
 				&& LeaderTargeting.isTarget(owner, attacker)) {
 			int hits = state.hits() + 1;
 			LeaderVisuals.ironHit(owner, hits);
-			if (hits >= 3) {
-				IRON_PENDING.put(owner.getUUID(), state.damage());
+			if (hits >= state.hitsRequired()) {
+				IRON_PENDING.put(owner.getUUID(), state);
 				IRON.remove(owner.getUUID());
 			} else {
-				IRON.put(owner.getUUID(), new IronState(state.endTick(), hits, state.damage()));
-				LeaderVisuals.ironGuard(owner, hits, state.endTick() - now);
+				IRON.put(owner.getUUID(), state.withHits(hits));
+				LeaderVisuals.ironGuard(owner, hits, state.endTick() - now, state.duration(), state.hitsRequired());
 			}
 		}
 	}
@@ -783,7 +801,7 @@ public final class LeaderActiveEffects {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
-		for (LivingEntity target : targetsAt(owner, cast.point(), 4.5D)) {
+		for (LivingEntity target : targetsAt(owner, cast.point(), cast.radius())) {
 			target.invulnerableTime = 0;
 			boolean landed = skillHurt(owner, target, owner.damageSources().mobAttack(owner),
 					skillDamage(owner, target, cast.damage()));
@@ -791,11 +809,11 @@ public final class LeaderActiveEffects {
 				pushFromPoint(target, cast.point(), 0.8D, 0.25D,
 						"leader_tectonic_rupture:" + owner.getUUID() + ":" + cast.triggerTick(),
 						cast.triggerTick() + 20L);
-				applySlow(owner, target, cast.triggerTick(), 40L,
-						TECTONIC_SLOW, SLOW_NAME, -0.30D);
+				if (cast.slow() > 0 && cast.slowDuration() > 0) applySlow(owner, target, cast.triggerTick(), cast.slowDuration(),
+						TECTONIC_SLOW, SLOW_NAME, -cast.slow());
 			}
 		}
-		LeaderVisuals.tectonicImpact(owner, cast.point());
+		LeaderVisuals.tectonicImpact(owner, cast.point(), cast.radius());
 		LeaderVisuals.play(level, cast.point(), SoundEvents.GENERIC_EXPLODE, 0.95F, 0.6F);
 		LeaderVisuals.play(level, cast.point(), SoundEvents.GRAVEL_BREAK, 0.8F, 0.55F);
 	}
@@ -915,16 +933,16 @@ public final class LeaderActiveEffects {
 				&& LeaderTargeting.isTarget(owner, target);
 	}
 
-	private static PhaseCast phaseCast(LivingEntity owner, LivingEntity target, long triggerTick, double damage) {
+	private static PhaseCast phaseCast(LivingEntity owner, LivingEntity target, long triggerTick, double damage, int windup, double range) {
 		Vec3 start = owner.position();
 		Vec3 diff = new Vec3(target.getX() - start.x, 0.0D, target.getZ() - start.z);
 		if (diff.lengthSqr() < 1.0E-5D) {
 			return null;
 		}
-		double distance = Math.max(0.0D, Math.min(12.0D, diff.length() - 1.0D));
+		double distance = Math.max(0.0D, Math.min(range, diff.length() - 1.0D));
 		Vec3 direction = diff.normalize();
 		Vec3 end = clipEndpoint(owner, start, start.add(direction.scale(distance)));
-		return new PhaseCast(triggerTick, start, end, direction, target, damage);
+		return new PhaseCast(triggerTick, start, end, direction, target, damage, windup, range);
 	}
 
 	// 预警沿用与猎杀射线命中检测相同的方块裁剪。

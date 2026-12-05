@@ -15,10 +15,9 @@ final class MirrorStepAction implements LegendaryActionHandler {
 	private static final float ARRIVAL_START_RADIUS = 0.75F;
 	private static final float ARRIVAL_RADIUS = 5.0F;
 
-	static float arrivalRadius(int age) {
-		int elapsed = Math.max(0, Math.min(ARRIVAL_WARNING_TICKS, age - WARNING_TICKS));
-		return ARRIVAL_START_RADIUS + (ARRIVAL_RADIUS - ARRIVAL_START_RADIUS)
-				* elapsed / ARRIVAL_WARNING_TICKS;
+	static float arrivalRadius(int elapsed, int duration, float radius) {
+		int clamped = Math.max(0, Math.min(duration, elapsed));
+		return ARRIVAL_START_RADIUS + (radius - ARRIVAL_START_RADIUS) * clamped / duration;
 	}
 
 	@Override
@@ -28,10 +27,14 @@ final class MirrorStepAction implements LegendaryActionHandler {
 				|| (!context.test() && target.distanceTo(context.owner()) > 24.0D)) {
 			return null;
 		}
+		var params = context.parameters();
+		int warning = params.ticks("windup_ticks", WARNING_TICKS);
+		int arrivalWarning = params.ticks("arrival_windup_ticks", ARRIVAL_WARNING_TICKS);
+		double radius = params.get("radius", ARRIVAL_RADIUS);
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
-				LegendaryActionId.MIRROR_STEP, target.position(), WARNING_TICKS + ARRIVAL_WARNING_TICKS + 20,
+				LegendaryActionId.MIRROR_STEP, target.position(), warning + arrivalWarning + 20,
 				1.2F, 0.0F, 0.0F);
-		return new Instance(target.getUUID(), visual);
+		return new Instance(target.getUUID(), visual, warning, arrivalWarning, radius);
 	}
 
 	private static final class Instance implements LegendaryActionInstance {
@@ -41,10 +44,16 @@ final class MirrorStepAction implements LegendaryActionHandler {
 		private Vec3 destination;
 		private Vec3 origin;
 		private boolean exploded;
+		private final int warning, arrivalWarning;
+		private final double radius;
 
-		private Instance(java.util.UUID targetId, @javax.annotation.Nullable ThreatVisualEntity visual) {
+		private Instance(java.util.UUID targetId, @javax.annotation.Nullable ThreatVisualEntity visual,
+				int warning, int arrivalWarning, double radius) {
 			this.targetId = targetId;
 			this.visual = visual;
+			this.warning = warning;
+			this.arrivalWarning = arrivalWarning;
+			this.radius = radius;
 		}
 
 		@Override
@@ -52,14 +61,14 @@ final class MirrorStepAction implements LegendaryActionHandler {
 			ServerLevel level = context.level();
 			LivingEntity target = level.getEntity(targetId) instanceof LivingEntity living
 					? living : null;
-			if (age <= WARNING_TICKS && !LegendaryActionCombat.canAffect(context, target)) {
+			if (age <= warning && !LegendaryActionCombat.canAffect(context, target)) {
 				return false;
 			}
-			if (age < WARNING_TICKS) {
+			if (age < warning) {
 				Vec3 shown = target.position();
 				if (visual != null && !visual.isRemoved()) {
 					visual.setPos(shown.x, shown.y, shown.z);
-					visual.update(ThreatVisualEntity.WARNING, age / (float) WARNING_TICKS,
+					visual.update(ThreatVisualEntity.WARNING, age / (float) warning,
 							1.2F, age * 12.0F, 0.0F, 0, Vec3.ZERO);
 				}
 				if (age % 6 == 0) {
@@ -68,7 +77,7 @@ final class MirrorStepAction implements LegendaryActionHandler {
 				}
 				return true;
 			}
-			if (age == WARNING_TICKS) {
+			if (age == warning) {
 				if (target == null) {
 					return false;
 				}
@@ -84,10 +93,10 @@ final class MirrorStepAction implements LegendaryActionHandler {
 						SoundEvents.ENDERMAN_TELEPORT, 0.9F, 1.25F);
 			}
 			Vec3 center = destination == null ? context.owner().position() : destination;
-			if (!exploded && age >= WARNING_TICKS + ARRIVAL_WARNING_TICKS) {
+			if (!exploded && age >= warning + arrivalWarning) {
 				exploded = true;
 				List<LivingEntity> targets = LegendaryActionCombat.defaultTargets(
-						context, center, 5.0D, true);
+						context, center, radius, true);
 				for (LivingEntity hit : targets) {
 					if (LegendaryActionCombat.hit(context, hit,
 							LegendaryActionCombat.DamageKind.MOB_ATTACK, 130.0D)) {
@@ -97,21 +106,21 @@ final class MirrorStepAction implements LegendaryActionHandler {
 					}
 				}
 				LegendaryVisuals.burst(level, center,
-						LegendaryActionId.MIRROR_STEP.color(), 56, 5.0D, 1.6F);
+						LegendaryActionId.MIRROR_STEP.color(), 56, radius, 1.6F);
 				LegendaryVisuals.sound(level, center, SoundEvents.GLASS_BREAK, 1.0F, 0.75F);
 			}
 			if (visual != null && !visual.isRemoved()) {
-				float progress = (age - WARNING_TICKS) / (float) ARRIVAL_WARNING_TICKS;
-				visual.update(age >= WARNING_TICKS + ARRIVAL_WARNING_TICKS
+				float progress = (age - warning) / (float) arrivalWarning;
+				visual.update(age >= warning + arrivalWarning
 						? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE,
-						progress, arrivalRadius(age), age * 12.0F,
-						age >= WARNING_TICKS + ARRIVAL_WARNING_TICKS ? 1.0F : 0.0F,
+						progress, arrivalRadius(age - warning, arrivalWarning, (float) radius), age * 12.0F,
+						age >= warning + arrivalWarning ? 1.0F : 0.0F,
 						0, arrivalOffset());
 				if (origin != null) {
 					visual.setPos(origin.x, origin.y, origin.z);
 				}
 			}
-			return age < WARNING_TICKS + ARRIVAL_WARNING_TICKS + 2;
+			return age < warning + arrivalWarning + 2;
 		}
 
 		private Vec3 arrivalOffset() {

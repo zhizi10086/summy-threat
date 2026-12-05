@@ -25,13 +25,53 @@ class ServerConfigLayoutTest {
 	Path directory;
 
 	@Test
+	void movesRegenerationAndCorrosionWithoutLosingPreviousOverrides() throws Exception {
+		Path path = directory.resolve("skill-groups.toml");
+		Files.writeString(path, """
+				[damage_reduction]
+				corrosion_per_stack_percent = 16.0
+				corrosion_max_stacks = 4
+				[defense.damage_reduction]
+				corrosion_per_stack_percent = 22.0
+				corrosion_max_stacks = 5
+				corrosion_duration_seconds = 12
+				[skills.tl_abilities]
+				regeneration_percent_per_second = 2.25
+				reduced_regeneration_percent_per_second = 0.75
+				reduced_regeneration_entity_ids = ["minecraft:husk"]
+				[skills.tl_abilities.corrosion]
+				corrosion_duration_seconds = 9
+				""");
+		try (var file = new ServerConfigFile.OrderedFile(path)) {
+			file.load();
+			Config.SPEC.acceptConfig(file);
+			String corrosion = "skills.tl_abilities.corrosion.";
+			String regen = "skills.tl_abilities.regeneration.";
+			assertEquals(22.0D, file.<Double>get(corrosion + "corrosion_per_stack_percent"));
+			assertEquals(5, Config.CORROSION_MAX_STACKS.get());
+			assertEquals(9, Config.CORROSION_DURATION_SECONDS.get());
+			assertEquals(2.25D, file.<Double>get(regen + "regeneration_percent_per_second"));
+			assertEquals(0.75D, Config.REDUCED_REGENERATION_PERCENT_PER_SECOND.get());
+			assertEquals(List.of("minecraft:husk"), Config.REDUCED_REGENERATION_ENTITY_IDS.get());
+			assertEquals(22.0D, ThreatConfigApi.get("defense.damage_reduction.corrosion_per_stack_percent"));
+			assertEquals(22.0D, ThreatConfigApi.get("damage_reduction.corrosion_per_stack_percent"));
+			assertEquals(2.25D, ThreatConfigApi.get("skills.tl_abilities.regeneration_percent_per_second"));
+			assertFalse(file.contains("defense.damage_reduction.corrosion_per_stack_percent"));
+			assertFalse(file.contains("skills.tl_abilities.regeneration_percent_per_second"));
+
+		} finally {
+			Config.SPEC.acceptConfig(null);
+		}
+	}
+
+	@Test
 	void specUsesApprovedLayoutAndCanonicalPaths() {
 		var spec = Config.SPEC.getSpec();
 		var groups = List.of("difficulty", "generation", "growth", "defense", "skills",
 				"rewards", "equipment", "compatibility", "potions");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(906, ThreatConfigApi.snapshot().size());
+		assertEquals(957, ThreatConfigApi.snapshot().size());
 		assertEquals(List.of("difficulty.mode", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));

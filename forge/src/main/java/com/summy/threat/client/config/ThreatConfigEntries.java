@@ -81,7 +81,9 @@ final class ThreatConfigEntries {
 	private static int entryOrder(List<String> path, String key) {
 		if (path.size() == 3 && path.get(0).equals("skills")) {
 			return position(key, "enabled", "weight", "damage_base", "windup_ticks", "duration_ticks",
-					"cooldown_ticks", "radius", "range", "target_range", "first_target_range", "jump_range");
+					"cooldown_ticks", "radius", "range", "target_range", "first_target_range", "jump_range",
+					"corrosion_per_stack_percent", "corrosion_max_stacks", "corrosion_duration_seconds",
+					"regeneration_percent_per_second", "reduced_regeneration_percent_per_second", "reduced_regeneration_entity_ids");
 		}
 		return switch (String.join(".", path)) {
 			case "growth.regional_leader" -> position(key, "pcf_base_factor", "pcf_scale_divisor",

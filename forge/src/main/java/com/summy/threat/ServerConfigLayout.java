@@ -18,6 +18,11 @@ public final class ServerConfigLayout {
 			"boss_health", "boss_scaling");
 	private static final String OLD_HOSTILITY = "directional_skill_hostility";
 	private static final List<Route> ROUTES = routes();
+	private static final List<Route> SKILL_MOVES = List.of(
+			new Route("defense.damage_reduction.corrosion_", "skills.tl_abilities.corrosion.corrosion_", true),
+			new Route("skills.tl_abilities.regeneration_percent_per_second",
+					"skills.tl_abilities.regeneration.regeneration_percent_per_second", false),
+			new Route("skills.tl_abilities.reduced_regeneration_", "skills.tl_abilities.regeneration.reduced_regeneration_", true));
 
 	private record Route(String oldPrefix, String newPrefix, boolean prefix) {
 		String forward(String path) {
@@ -123,29 +128,39 @@ public final class ServerConfigLayout {
 
 	public static String canonicalPath(String path) {
 		String previous = previousPath(path);
-		for (var route : ROUTES) {
-			String canonical = route.forward(previous);
-			if (canonical != null) {
-				return canonical;
-			}
-		}
-		return path;
+		return mapForward(mapForward(previous, ROUTES), SKILL_MOVES);
 	}
 
-	/** 新键优先，其次是上一版路径，最早路径最后补缺。 */
+	/** 现行键优先，迁移前的键优先于更老的别名。 */
 	public static int pathPriority(String path) {
 		String previous = previousPath(path);
-		return !path.equals(previous) ? 0 : path.equals(canonicalPath(path)) ? 2 : 1;
+		if (!path.equals(previous)) return 0;
+		if (!path.equals(mapForward(path, ROUTES))) return 1;
+		return path.equals(mapForward(path, SKILL_MOVES)) ? 3 : 2;
 	}
 
 	public static String legacyPath(String canonical) {
-		for (var route : ROUTES) {
+		String previous = canonical;
+		for (var route : SKILL_MOVES) {
 			String old = route.reverse(canonical);
-			if (old != null && canonicalPath(old).equals(canonical)) {
-				return old;
+			if (old != null) {
+				previous = old;
+				break;
 			}
 		}
-		return canonical;
+		for (var route : ROUTES) {
+			String old = route.reverse(previous);
+			if (old != null && canonicalPath(old).equals(canonical)) return old;
+		}
+		return previous;
+	}
+
+	private static String mapForward(String path, List<Route> routes) {
+		for (var route : routes) {
+			String mapped = route.forward(path);
+			if (mapped != null) return mapped;
+		}
+		return path;
 	}
 
 	public static String legacyGroupPrefix(String group) {

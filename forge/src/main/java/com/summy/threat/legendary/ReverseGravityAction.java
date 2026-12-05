@@ -32,24 +32,26 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.REVERSE_GRAVITY, center, warning + lift + 20,
 				(float) radius, 0.0F, 0.0F);
-		return new Instance(center, visual, warning, lift, radius);
+		return new Instance(center, visual, warning, lift, radius,
+				context.parameters().get("lift_speed", LegendaryActionMath.reverseGravityLiftVelocity()));
 	}
 
 	private static final class Instance implements LegendaryActionInstance {
 		private final Vec3 center;
 		private final int warning;
 		private final int lift;
-		private final double radius;
+		private final double radius, liftSpeed;
 		private final Map<UUID, Double> startHeights = new HashMap<>();
 		@javax.annotation.Nullable
 		private final ThreatVisualEntity visual;
 
-		private Instance(Vec3 center, @javax.annotation.Nullable ThreatVisualEntity visual, int warning, int lift, double radius) {
+		private Instance(Vec3 center, @javax.annotation.Nullable ThreatVisualEntity visual, int warning, int lift, double radius, double liftSpeed) {
 			this.center = center;
 			this.visual = visual;
 			this.warning = warning;
 			this.lift = lift;
 			this.radius = radius;
+			this.liftSpeed = liftSpeed;
 		}
 
 		@Override
@@ -79,7 +81,7 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 				Vec3 delta = target.getDeltaMovement();
 				LegendaryActionCombat.applyVelocity(target,
 						new Vec3(delta.x * 0.98D,
-								LegendaryActionMath.reverseGravityLiftVelocity(),
+								liftSpeed,
 								delta.z * 0.98D));
 			}
 			updateVisual(context, age, fallingWarning ? ThreatVisualEntity.IMPACT

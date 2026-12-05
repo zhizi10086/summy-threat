@@ -26,17 +26,17 @@ enum LegendaryWavePattern {
 		return age - warningTicks - index * INTERVAL;
 	}
 
-	int endAge() {
+	int endAge(double maxRadius) {
 		return LegendaryActionMath.waveEndExclusiveAge(warningTicks + (COUNT - 1) * INTERVAL,
-				MAX_RADIUS, SPEED);
+				maxRadius, SPEED);
 	}
 
-	boolean isPresent(int waveAge) {
-		return waveAge >= 0 && waveAge <= MAX_RADIUS / SPEED + 2;
+	boolean isPresent(int waveAge, double maxRadius) {
+		return waveAge >= 0 && waveAge <= maxRadius / SPEED + 2;
 	}
 
-	double radiusAt(double waveAge) {
-		return Math.min(MAX_RADIUS, waveAge * SPEED);
+	double radiusAt(double waveAge, double maxRadius) {
+		return Math.min(maxRadius, waveAge * SPEED);
 	}
 
 	double gapCenter(double baseAngle, int index) {

@@ -428,8 +428,12 @@ public final class ThreatVisualEntity extends Entity {
 			return frostShield == null ? bounds : frostShield.includeShards(bounds);
 		}
 		if (role() == PRIMARY && LegendaryActionId.COLLAPSING_HORIZON.id().equals(visualId())) {
-			// 同步半径是安全圈，裁剪仍须覆盖固定外圈。
-			horizontal = (float) CollapsingHorizonAction.OUTER_RADIUS;
+			// 同步半径是安全圈，同步角度通道同时携带真实外圈半径。
+			horizontal = Math.max(horizontal, angle());
+		} else if (role() == PRIMARY && LegendaryActionId.LAIR_BREACH.id().equals(visualId())) {
+			horizontal += (float) LairBreachAction.VENT_OFFSET;
+		} else if (role() == PRIMARY && LegendaryActionId.ECHO_SENTENCE.id().equals(visualId())) {
+			horizontal = Math.max(horizontal, 8.0F);
 		}
 		double height = JADE_BEAM_HEIGHT;
 		if (category() == LEADER && role() == AURA) {
@@ -469,8 +473,7 @@ public final class ThreatVisualEntity extends Entity {
 			}
 			for (Tag tag : echoes()) {
 				Vec3 point = EchoSentenceAction.echoPosition((CompoundTag) tag);
-				bounds = bounds.minmax(new AABB(point, point).inflate(EchoSentenceAction.ECHO_RADIUS, 2.0D,
-						EchoSentenceAction.ECHO_RADIUS));
+				bounds = bounds.minmax(new AABB(point, point).inflate(radius(), 2.0D, radius()));
 			}
 		}
 		return bounds;
