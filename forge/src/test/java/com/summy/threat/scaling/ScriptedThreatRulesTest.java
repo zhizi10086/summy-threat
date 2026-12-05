@@ -10,6 +10,39 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ScriptedThreatRulesTest {
 	@Test
+	void 技能参数按字段继承且不影响抽取() {
+		var draft = new ScriptedThreatRules.Draft();
+		draft.category("leader", Map.of("skills", Map.of("leader", Map.of("params", Map.of(
+				"hunt_ray", Map.of("damage_base", 48, "windup_ticks", 45, "range", 12),
+				"phase_lunge", Map.of("damage_base", 36))))));
+		draft.entity("minecraft:husk", Map.of("when", Map.of("dimension", "minecraft:overworld"), "skills",
+				Map.of("leader", Map.of("params", Map.of("hunt_ray", Map.of("damage_base", 0, "cooldown_ticks", 200))))));
+		var rules = draft.finish();
+		var policy = rules.skills(rules.entity(mob("minecraft:husk", "minecraft:overworld", "natural", 0)),
+				ScriptedThreatRules.Role.LEADER).get(ScriptedSkillRules.Family.LEADER);
+		assertEquals(Map.of("damage_base", 0.0, "windup_ticks", 45.0, "range", 12.0, "cooldown_ticks", 200.0),
+				policy.params().get("hunt_ray"));
+		assertEquals(Map.of("damage_base", 36.0), policy.params().get("phase_lunge"));
+		assertEquals(ScriptedSkillRules.Policy.EMPTY, policy.selection());
+		var elsewhere = rules.skills(rules.entity(mob("minecraft:husk", "minecraft:the_nether", "natural", 0)),
+				ScriptedThreatRules.Role.LEADER).get(ScriptedSkillRules.Family.LEADER);
+		assertEquals(48.0, elsewhere.params().get("hunt_ray").get("damage_base"));
+	}
+
+	@Test
+	void 非法技能参数使整份草稿不可提交() {
+		for (var params : List.of(Map.of("hunt_ray", Map.of("cooldown_ticks", 12.5)),
+				Map.of("hunt_ray", Map.of("windup_ticks", 10)), Map.of("hunt_ray", Map.of("range", 120)),
+				Map.of("hunt_ray", Map.of("damage_base", Double.NaN)), Map.of("hunt_ray", Map.of("damage", 40)),
+				Map.of("not_a_skill", Map.of("damage_base", 40)))) {
+			var draft = new ScriptedThreatRules.Draft();
+			draft.category("leader", Map.of("health", Map.of(20, 42)));
+			assertThrows(IllegalArgumentException.class,
+					() -> draft.category("leader", Map.of("skills", Map.of("leader", Map.of("params", params)))));
+			assertThrows(IllegalArgumentException.class, draft::finish);
+		}
+	}
+	@Test
 	void 零权重保留已有选择而禁用停止并在撤销后恢复() {
 		var data = new CompoundTag();
 		var family = ScriptedSkillRules.Family.TL;

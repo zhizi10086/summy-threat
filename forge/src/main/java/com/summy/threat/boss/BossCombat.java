@@ -1,6 +1,7 @@
 package com.summy.threat.boss;
 
 import com.summy.threat.Config;
+import com.summy.threat.scaling.ScriptedSkillParameters;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.leader.LeaderTargeting;
@@ -51,6 +52,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Predicate;
 
+import static com.summy.threat.scaling.ScriptedSkillParameters.COOLDOWN;
+import static com.summy.threat.scaling.ScriptedSkillParameters.DAMAGE;
+import static com.summy.threat.scaling.ScriptedSkillParameters.DURATION;
+import static com.summy.threat.scaling.ScriptedSkillParameters.WINDUP;
+
 /** Boss 常规能力与传奇抗性。绝对冷却存档，进行中的施法随实体离开清理。 */
 public final class BossCombat {
 	static final String ABILITIES = "summy_threat:boss_abilities";
@@ -75,15 +81,16 @@ public final class BossCombat {
 	private static final Map<LivingEntity, Cast> CASTS = new HashMap<>();
 	private static final Map<LivingEntity, Tether> TETHERS = new HashMap<>();
 	private static final Map<LivingEntity, Chain> CHAINS = new HashMap<>();
-	private static final Map<LivingEntity, Long> CARAPACES = new HashMap<>();
+	private static final Map<LivingEntity, Carapace> CARAPACES = new HashMap<>();
 	private static final Map<LivingEntity, Long> ROARS = new HashMap<>();
 	private static final Map<LivingEntity, ExclusiveGuard> EXCLUSIVE_GUARDS = new HashMap<>();
 
 	private record ExclusiveGuard(BossAbilityId ability, long end) {
 	}
+	private record Carapace(long end, int duration) { }
 
 	private record Cast(BossAbilityId ability, Vec3 origin, Vec3 direction, long start, long impact,
-			double damage, LivingEntity target, List<Vec3> points) {
+			double damage, int duration, LivingEntity target, List<Vec3> points) {
 	}
 
 	private record Chain(LivingEntity previous, Vec3 previousPoint, Set<UUID> used, int step, long next,
@@ -196,12 +203,12 @@ public final class BossCombat {
 			ROARS.remove(owner);
 			SkillVisuals.finish(owner, BossAbilityId.DOMINION_ROAR.id, "guard");
 		}
-		Long carapaceEnd = CARAPACES.get(owner);
-		if (carapaceEnd != null) {
-			if (now < carapaceEnd) {
+		Carapace carapaceState = CARAPACES.get(owner);
+		if (carapaceState != null) {
+			if (now < carapaceState.end) {
 				showShell(owner, "reactive_carapace", "cast", BossAbilityId.REACTIVE_CARAPACE.color,
 						ThreatVisualEntity.ACTIVE,
-						Math.min(1.0F, (carapaceEnd - now) / (float) Config.BOSS_CARAPACE_DURATION.get()), 0, 2);
+						Math.min(1.0F, (carapaceState.end - now) / (float) carapaceState.duration), 0, 2);
 			} else {
 				CARAPACES.remove(owner);
 				SkillVisuals.finish(owner, "reactive_carapace", "cast");
@@ -273,10 +280,13 @@ public final class BossCombat {
 					&& !LegendaryActionCombat.hasLineOfSight(owner, target))) {
 				continue;
 			}
-			int windup = carapace ? Config.BOSS_CARAPACE_WINDUP.get()
-					: roar ? Config.BOSS_ROAR_WINDUP.get() : guard != null ? guard.windup().get() : values.windup().get();
-			int cooldown = carapace ? Config.BOSS_CARAPACE_COOLDOWN.get()
-					: roar ? Config.BOSS_ROAR_COOLDOWN.get() : guard != null ? guard.cooldown().get() : values.cooldown().get();
+			var params = ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.BOSS, ability.id);
+			int windup = params.ticks(WINDUP, carapace ? Config.BOSS_CARAPACE_WINDUP.get()
+					: roar ? Config.BOSS_ROAR_WINDUP.get() : guard != null ? guard.windup().get() : values.windup().get());
+			int cooldown = params.ticks(COOLDOWN, carapace ? Config.BOSS_CARAPACE_COOLDOWN.get()
+					: roar ? Config.BOSS_ROAR_COOLDOWN.get() : guard != null ? guard.cooldown().get() : values.cooldown().get());
+			int duration = params.ticks(DURATION, carapace ? Config.BOSS_CARAPACE_DURATION.get()
+					: roar ? Config.BOSS_ROAR_DURATION.get() : guard != null ? guard.duration().get() : 0);
 			List<Vec3> points = switch (ability) {
 				case WING_GALE -> List.of(groundAt(owner, origin));
 				case SKULL_BARRAGE -> BossCombatRules.skullBarragePoints(origin, target.position().subtract(owner.position()))
@@ -284,7 +294,7 @@ public final class BossCombat {
 				default -> List.of();
 			};
 			cast = new Cast(ability, origin, direction, now, now + windup,
-					values == null ? 0 : values.damage().get(), target, points);
+					params.get(DAMAGE, values == null ? 0 : values.damage().get()), duration, target, points);
 			ability.startCooldown(state, now, cooldown);
 			data.put(STATE, state);
 			CASTS.put(owner, cast);
@@ -413,7 +423,7 @@ public final class BossCombat {
 
 	private static void resolve(LivingEntity owner, ServerLevel level, Cast cast) {
 		if (cast.ability.exclusiveGuard()) {
-			int duration = guardValues(cast.ability).duration().get();
+			int duration = cast.duration;
 			if (duration > 0) {
 				EXCLUSIVE_GUARDS.put(owner, new ExclusiveGuard(cast.ability, cast.impact + duration));
 				showExclusiveGuard(owner, cast.ability, ThreatVisualEntity.ACTIVE, 1);
@@ -425,7 +435,8 @@ public final class BossCombat {
 			return;
 		}
 		if (cast.ability == BossAbilityId.REACTIVE_CARAPACE) {
-			CARAPACES.put(owner, cast.impact + Config.BOSS_CARAPACE_DURATION.get());
+			if (cast.duration <= 0) return;
+			CARAPACES.put(owner, new Carapace(cast.impact + cast.duration, cast.duration));
 			showShell(owner, cast.ability.id, "cast", cast.ability.color, ThreatVisualEntity.ACTIVE, 1, 0, 2);
 			return;
 		}
@@ -496,7 +507,7 @@ public final class BossCombat {
 	private static void resolveRoar(LivingEntity owner, ServerLevel level, Cast cast) {
 		var ability = cast.ability;
 		Vec3 center = owner.getBoundingBox().getCenter();
-		ROARS.put(owner, cast.impact + Config.BOSS_ROAR_DURATION.get());
+		if (cast.duration > 0) ROARS.put(owner, cast.impact + cast.duration);
 		showCast(owner, cast, cast.impact, ThreatVisualEntity.IMPACT);
 		for (LivingEntity other : LeaderTargeting.offensiveTargets(owner, ability.radius)) {
 			if (unobstructed(level, owner, center, other)) {
@@ -642,10 +653,11 @@ public final class BossCombat {
 				spell &= regular >= pressure;
 				regular = Math.max(regular, pressure);
 			}
-			if (entity.level().getGameTime() < CARAPACES.getOrDefault(entity, 0L)) {
-				double carapace = Config.BOSS_CARAPACE_REDUCTION.get();
-				spell &= regular >= carapace;
-				regular = Math.max(regular, carapace);
+			Carapace carapace = CARAPACES.get(entity);
+			if (carapace != null && entity.level().getGameTime() < carapace.end) {
+				double reduction = Config.BOSS_CARAPACE_REDUCTION.get();
+				spell &= regular >= reduction;
+				regular = Math.max(regular, reduction);
 			}
 			if (entity.level().getGameTime() < ROARS.getOrDefault(entity, 0L)) {
 				double roar = Config.BOSS_ROAR_REDUCTION.get();

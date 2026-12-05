@@ -21,7 +21,7 @@ public final class LegendaryActionMath {
 	}
 
 	public static int jadeMultiplier(int previousHits, boolean playerSide) {
-		// 一次施法最多结算十六次；位移量上限只防整数溢出。
+		// 脚本可延长光柱；最多左移 30 位，以免非玩家目标的倍率发生整数溢出。
 		return playerSide ? jadeMultiplier(previousHits) : 1 << Math.max(0, Math.min(30, previousHits));
 	}
 

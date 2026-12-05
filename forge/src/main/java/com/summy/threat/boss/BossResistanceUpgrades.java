@@ -1,6 +1,8 @@
 package com.summy.threat.boss;
 
 import com.summy.threat.Config;
+import com.summy.threat.scaling.ScriptedSkillParameters;
+import com.summy.threat.scaling.ScriptedSkillRules;
 import com.summy.threat.combat.MagicResistance;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.leader.LeaderTargeting;
@@ -492,6 +494,10 @@ public final class BossResistanceUpgrades {
 		owner.getPersistentData().put(STATE, state);
 	}
 
+	private static ScriptedSkillParameters.Values parameters(LivingEntity owner, String id) {
+		return ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.RESISTANCE, id);
+	}
+
 	private static float healthPercent(LivingEntity owner, double percent) {
 		return (float) (owner.getMaxHealth() * percent / 100.0D);
 	}
@@ -510,7 +516,8 @@ public final class BossResistanceUpgrades {
 			return;
 		}
 		state.putInt("thresholds", next);
-		state.putLong(ACTIVE_UNTIL, now + dragonheart.duration().get());
+		state.putLong(ACTIVE_UNTIL, now + parameters(owner, DRAGONHEART).ticks(
+				ScriptedSkillParameters.DURATION, dragonheart.duration().get()));
 		saveState(owner, DRAGONHEART, state);
 		shell(owner, DRAGONHEART, "hit", ThreatVisualEntity.IMPACT, 1, ACTIVE | CONSUMED | REDUCING, 10);
 		ring(owner, DRAGONHEART, "pulse", ThreatVisualEntity.IMPACT,
@@ -602,8 +609,10 @@ public final class BossResistanceUpgrades {
 			return;
 		}
 		state.remove("hits");
-		state.putLong(ACTIVE_UNTIL, now + resonance.duration().get());
-		state.putLong(READY_AT, now + Math.max(resonance.cooldown().get(), resonance.duration().get()));
+		var params = parameters(owner, RESONANCE);
+		int duration = params.ticks(ScriptedSkillParameters.DURATION, resonance.duration().get());
+		state.putLong(ACTIVE_UNTIL, now + duration);
+		state.putLong(READY_AT, now + Math.max(params.ticks(ScriptedSkillParameters.COOLDOWN, resonance.cooldown().get()), duration));
 		if (resonance.slowDuration().get() > 0) {
 			for (LivingEntity target : LeaderTargeting.offensiveTargets(owner, NEAR)) {
 				if (SkillHostility.enabled() || LeaderTargeting.isPlayerSide(target)) {

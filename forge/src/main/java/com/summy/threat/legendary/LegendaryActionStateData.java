@@ -47,7 +47,11 @@ public final class LegendaryActionStateData {
 	}
 
 	public static void markStarted(CompoundTag data, long gameTime) {
-		data.putLong(TAG_NEXT_READY, gameTime + COOLDOWN_TICKS);
+		markStarted(data, gameTime, COOLDOWN_TICKS);
+	}
+
+	static void markStarted(CompoundTag data, long gameTime, int cooldown) {
+		data.putLong(TAG_NEXT_READY, gameTime + cooldown);
 	}
 
 	public static void clear(CompoundTag data) {

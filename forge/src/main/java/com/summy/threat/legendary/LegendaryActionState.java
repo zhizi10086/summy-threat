@@ -61,8 +61,8 @@ public final class LegendaryActionState {
 		return LegendaryActionStateData.ready(entity.getPersistentData(), gameTime);
 	}
 
-	public static void markStarted(LivingEntity entity, long gameTime) {
-		LegendaryActionStateData.markStarted(entity.getPersistentData(), gameTime);
+	static void markStarted(LivingEntity entity, long gameTime, int cooldown) {
+		LegendaryActionStateData.markStarted(entity.getPersistentData(), gameTime, cooldown);
 	}
 
 	public static void clear(LivingEntity entity) {

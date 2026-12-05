@@ -12,6 +12,8 @@ import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScriptedSkillRules;
 import com.summy.threat.scaling.ScriptedSkillSelection;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedSkillParameters;
+
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -53,6 +55,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+
+import static com.summy.threat.scaling.ScriptedSkillParameters.COOLDOWN;
+import static com.summy.threat.scaling.ScriptedSkillParameters.DAMAGE_RATIO;
+import static com.summy.threat.scaling.ScriptedSkillParameters.HEAL_PERCENT;
 
 /**
  * TL 能力效果层（交接文档 §6.5）：能力以逗号分隔的 id 存在 {@code summy_threat:abilities} 上，
@@ -409,7 +415,8 @@ public final class AbilityEffects {
 				attacker.heal(Math.max(nominal * 0.15F, attacker.getMaxHealth() * 0.005F));
 			}
 			if (has(attacker, AbilityId.EMBER)) {
-				damageExtra(victim, attacker.damageSources().onFire(), nominal * 0.10F, false,
+				float ratio = (float) parameters(attacker, AbilityId.EMBER).get(DAMAGE_RATIO, 0.10F);
+				damageExtra(victim, attacker.damageSources().onFire(), nominal * ratio, false,
 						ThreatCategory.TL_ABILITY, AbilityId.EMBER.id());
 			}
 			if (has(attacker, AbilityId.CORROSION) && !EximusShield.isActive(victim)) {
@@ -424,10 +431,11 @@ public final class AbilityEffects {
 			// 按攻击者全局冷却 0.25 秒（5 tick），防止 SRA 高频攻击瞬间反死玩家
 			long now = victim.level().getGameTime();
 			if (now >= THORNS_COOLDOWN.getOrDefault(attacker.getUUID(), 0L)) {
-				THORNS_COOLDOWN.put(attacker.getUUID(), now + 5L);
+				var params = parameters(victim, AbilityId.THORNS);
+				THORNS_COOLDOWN.put(attacker.getUUID(), now + params.ticks(COOLDOWN, 5));
 				// 荆棘：无击退（结算前后保存 / 还原目标速度）
 				int ownerTl = victim.getPersistentData().getInt(MonsterScaler.TAG_TL);
-				float reflected = (float) (nominal * 0.10D * ScalingState.relativeAttackMultiplier(ownerTl));
+				float reflected = (float) (nominal * params.get(DAMAGE_RATIO, 0.10D) * ScalingState.relativeAttackMultiplier(ownerTl));
 				damageExtra(attacker, victim.damageSources().thorns(victim), reflected, true,
 						ThreatCategory.TL_ABILITY, AbilityId.THORNS.id());
 			}
@@ -439,7 +447,8 @@ public final class AbilityEffects {
 				&& victim.level() instanceof ServerLevel level) {
 			int tl = victim.getPersistentData().getInt(MonsterScaler.TAG_TL);
 			if (tl >= 16) {
-				double chance = Math.min(0.60D, 0.05D + 0.02D * (tl - 16));
+				double chance = parameters(victim, AbilityId.NECRO_REINFORCEMENT).get("trigger_chance",
+						Math.min(0.60D, 0.05D + 0.02D * (tl - 16)));
 				if (level.random.nextDouble() < chance) {
 					summonReinforcement(victim, level);
 				}
@@ -465,7 +474,7 @@ public final class AbilityEffects {
 		}
 		if (has(victim, AbilityId.DEATH_BURST) && victim.level() instanceof ServerLevel level) {
 			// 尸爆：自身最大生命 100% 的魔法伤害（indirect_magic 无视护甲），允许连锁
-			float base = victim.getMaxHealth();
+			float base = (float) (victim.getMaxHealth() * parameters(victim, AbilityId.DEATH_BURST).get(DAMAGE_RATIO, 1));
 			deathBurstFx(level, victim);
 			DamageSource burst = victim.damageSources().indirectMagic(victim, victim);
 			AABB box = victim.getBoundingBox().inflate(3.0D);
@@ -533,7 +542,11 @@ public final class AbilityEffects {
 		double percent = usesReducedRegeneration(entity)
 				? Config.REDUCED_REGENERATION_PERCENT_PER_SECOND.get()
 				: Config.REGENERATION_PERCENT_PER_SECOND.get();
-		return (float) (entity.getMaxHealth() * percent / 100.0D);
+		return (float) (entity.getMaxHealth() * parameters(entity, AbilityId.REGENERATION).get(HEAL_PERCENT, percent) / 100.0D);
+	}
+
+	private static ScriptedSkillParameters.Values parameters(LivingEntity owner, AbilityId ability) {
+		return ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.TL, ability.id());
 	}
 
 	/** 低恢复名单按实体类型 ID 精确匹配，忽略大小写。 */

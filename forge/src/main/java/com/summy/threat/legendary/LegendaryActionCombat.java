@@ -7,6 +7,7 @@ import com.summy.threat.equipment.ThreatMovementContext;
 import com.summy.threat.leader.LeaderTargeting;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedSkillParameters;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -37,17 +38,23 @@ public final class LegendaryActionCombat {
 
 	public static boolean hit(LegendaryActionContext context, LivingEntity target,
 			DamageKind kind, double base) {
+		return hit(context, target, kind, base, 1);
+	}
+
+	static boolean hit(LegendaryActionContext context, LivingEntity target, DamageKind kind, double base, int multiplier) {
 		LivingEntity owner = context.owner();
 		if (!canAffect(context, target)) {
 			return false;
 		}
-		boolean landed = hitScaled(owner, target, kind, base, ThreatCategory.LEGENDARY_ACTION, context.action().id());
+		double amount = context.parameters().get(ScriptedSkillParameters.DAMAGE, base) * multiplier;
+		if (amount <= 0) return false;
+		boolean landed = hitScaled(owner, target, kind, amount, ThreatCategory.LEGENDARY_ACTION, context.action().id());
 		return landed && !context.cancelled();
 	}
 
 	public static boolean hitBossAbility(LivingEntity owner, LivingEntity target, String ability,
 			DamageKind kind, double base) {
-		return LeaderTargeting.isTarget(owner, target)
+		return base > 0 && LeaderTargeting.isTarget(owner, target)
 				&& hitScaled(owner, target, kind, base, ThreatCategory.BOSS_ABILITY, ability);
 	}
 

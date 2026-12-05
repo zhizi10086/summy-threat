@@ -1,5 +1,7 @@
 package com.summy.threat.legendary;
 
+import com.summy.threat.scaling.ScriptedSkillParameters;
+import com.summy.threat.scaling.ScriptedSkillRules;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
@@ -12,6 +14,7 @@ public final class LegendaryActionContext {
 	private final LegendaryActionId action;
 	private final Vec3 center;
 	private final boolean test;
+	private final ScriptedSkillParameters.Values parameters;
 	private boolean cancelled;
 
 	public LegendaryActionContext(ServerLevel level, LivingEntity owner, LivingEntity target,
@@ -22,6 +25,8 @@ public final class LegendaryActionContext {
 		this.action = action;
 		this.center = center;
 		this.test = test;
+		this.parameters = test ? ScriptedSkillParameters.Values.EMPTY
+				: ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.ACTION, action.id());
 	}
 
 	public ServerLevel level() { return level; }
@@ -30,6 +35,7 @@ public final class LegendaryActionContext {
 	public LegendaryActionId action() { return action; }
 	public Vec3 center() { return center; }
 	public boolean test() { return test; }
+	ScriptedSkillParameters.Values parameters() { return parameters; }
 	boolean cancelled() { return cancelled; }
 	void cancel() { cancelled = true; }
 }

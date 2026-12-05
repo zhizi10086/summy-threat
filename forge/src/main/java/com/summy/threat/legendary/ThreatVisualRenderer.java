@@ -161,6 +161,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		drawRing(pose, buffers, entity.radius() * 1.5F, color, fade * 0.52F);
 		boolean warning = entity.phase() == ThreatVisualEntity.WARNING;
 		float width = warning ? 0.115F + 0.115F * entity.progress() : 0.414F + 0.138F * impact;
+		float scale = entity.radius() / (float) JadeLightAction.CONTACT_RADIUS;
+		width *= scale;
 		float alpha = (warning ? 0.26F + 0.32F * entity.progress() : 0.88F + 0.12F * impact) * fade;
 		float scroll = (time * (warning ? 0.028F : 0.065F + 0.055F * impact)) % 1.0F;
 		pose.pushPose();
@@ -172,7 +174,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 		pose.popPose();
 		float orbSize = warning ? 0.25F + 0.12F * entity.progress() : 0.67F + 0.12F * impact;
-		drawJadeOrb(pose, buffers, orbSize, alpha);
+		drawJadeOrb(pose, buffers, orbSize * scale, alpha);
 		pose.popPose();
 	}
 

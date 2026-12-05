@@ -89,8 +89,8 @@ public final class LeaderVisuals {
 		SkillVisuals.clear(owner, "prowler_laser_lock");
 	}
 
-	static void rayCharge(LivingEntity owner, Vec3 origin, Vec3 end, long elapsed) {
-		warning(owner, LeaderAbilityId.HUNT_RAY, origin, 1.0F, elapsed, 25, end.subtract(origin));
+	static void rayCharge(LivingEntity owner, Vec3 origin, Vec3 end, long elapsed, int windup) {
+		warning(owner, LeaderAbilityId.HUNT_RAY, origin, 1.0F, elapsed, windup, end.subtract(origin));
 	}
 
 	static void rayImpact(LivingEntity owner, Vec3 origin, Vec3 end) {

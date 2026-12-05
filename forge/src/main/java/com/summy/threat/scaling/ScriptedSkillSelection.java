@@ -15,8 +15,13 @@ public final class ScriptedSkillSelection {
 	private ScriptedSkillSelection() { }
 
 	public static ScriptedSkillRules.Policy policy(LivingEntity entity, ScriptedSkillRules.Family family) {
+		return fullPolicy(entity, family).selection();
+	}
+
+	static ScriptedSkillRules.Policy fullPolicy(LivingEntity entity, ScriptedSkillRules.Family family) {
 		var rules = ScriptedThreatRules.active();
-		if (!rules.hasSkills() || !ScalingState.enabled() || !entity.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
+		if (!rules.hasSkills() || entity.level().isClientSide() || !ScalingState.enabled()
+				|| !entity.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED)
 				|| entity.getPersistentData().getBoolean(MonsterScaler.TAG_QUIET_SPAWN)) return ScriptedSkillRules.Policy.EMPTY;
 		var role = ScriptedThreatRules.Role.valueOf(MonsterScaler.kindOf(entity).name());
 		return rules.skills(ScriptedMobScaling.rule(entity, null), role).getOrDefault(family, ScriptedSkillRules.Policy.EMPTY);

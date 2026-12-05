@@ -18,13 +18,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+import static com.summy.threat.scaling.ScriptedSkillParameters.DURATION;
+import static com.summy.threat.scaling.ScriptedSkillParameters.RADIUS;
+import static com.summy.threat.scaling.ScriptedSkillParameters.WINDUP;
+
 /** 翠玉之光：两道三维慢速追踪光柱。 */
 final class JadeLightAction implements LegendaryActionHandler {
 	private static final int WARNING_TICKS = 30;
 	private static final int ACTIVE_TICKS = 160;
 	// 原版玩家平地基础步行约 4.317 格/秒，每秒 20 刻。
 	private static final double SPEED = 4.317D / 20.0D * 0.90D;
-	private static final double CONTACT_RADIUS = 0.4D;
+	static final double CONTACT_RADIUS = 0.4D;
 	private static final double CONTACT_HEIGHT = 4.0D;
 
 	@Override
@@ -34,7 +38,10 @@ final class JadeLightAction implements LegendaryActionHandler {
 			return null;
 		}
 		ServerLevel level = context.level();
-		long expiresAt = level.getGameTime() + WARNING_TICKS + ACTIVE_TICKS + 20L;
+		int warning = context.parameters().ticks(WINDUP, WARNING_TICKS);
+		int active = context.parameters().ticks(DURATION, ACTIVE_TICKS);
+		double radius = context.parameters().get(RADIUS, CONTACT_RADIUS);
+		long expiresAt = level.getGameTime() + warning + active + 20L;
 		List<Beam> beams = new ArrayList<>();
 		for (LivingEntity target : selected.values()) {
 			ThreatVisualEntity visual = ModLegendaryEntities.THREAT_VISUAL.get().create(level);
@@ -43,7 +50,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 				visual.initialize(ThreatVisualEntity.LEGENDARY, LegendaryActionId.JADE_LIGHT.id(),
 						ThreatVisualEntity.BEAM, LegendaryActionId.JADE_LIGHT.color(), expiresAt);
 				visual.setPos(feet.x, feet.y, feet.z);
-				visual.update(ThreatVisualEntity.WARNING, 0.0F, (float) CONTACT_RADIUS, 0.0F,
+				visual.update(ThreatVisualEntity.WARNING, 0.0F, (float) radius, 0.0F,
 						0.0F, ThreatVisualEntity.LOCKED, Vec3.ZERO);
 				if (!level.addFreshEntity(visual)) {
 					visual = null;
@@ -53,7 +60,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 		}
 		LegendaryVisuals.sound(level, context.center(), SoundEvents.BEACON_ACTIVATE,
 				0.7F, 1.7F);
-		return new Instance(beams);
+		return new Instance(beams, warning, active, radius);
 	}
 
 	private static Map<UUID, LivingEntity> selectTargets(LegendaryActionContext context) {
@@ -90,10 +97,16 @@ final class JadeLightAction implements LegendaryActionHandler {
 
 	private static final class Instance implements LegendaryActionInstance {
 		private final List<Beam> beams;
+		private final int warning;
+		private final int active;
+		private final double radius;
 		private final Map<UUID, Integer> hitCounts = new HashMap<>();
 
-		private Instance(List<Beam> beams) {
+		private Instance(List<Beam> beams, int warning, int active, double radius) {
 			this.beams = beams;
+			this.warning = warning;
+			this.active = active;
+			this.radius = radius;
 		}
 
 		@Override
@@ -109,7 +122,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 				}
 				return invalid;
 			});
-			if (beams.isEmpty() || age >= WARNING_TICKS + ACTIVE_TICKS) {
+			if (beams.isEmpty() || age >= warning + active) {
 				return false;
 			}
 			for (Beam beam : beams) {
@@ -132,18 +145,18 @@ final class JadeLightAction implements LegendaryActionHandler {
 							beam.contact.z - feet.z);
 				}
 			}
-			if (age < WARNING_TICKS) {
+			if (age < warning) {
 				for (Beam beam : beams) {
-					updateVisual(beam, ThreatVisualEntity.WARNING, age / (float) WARNING_TICKS);
+					updateVisual(beam, ThreatVisualEntity.WARNING, age / (float) warning);
 				}
 				if (age % 5 == 0) {
 					LegendaryVisuals.sound(level, context.center(),
 							SoundEvents.NOTE_BLOCK_CHIME.value(), 0.45F,
-							1.0F + age / (float) WARNING_TICKS);
+							1.0F + age / (float) warning);
 				}
 				return true;
 			}
-			boolean damageTick = (age - WARNING_TICKS) % 10 == 0;
+			boolean damageTick = (age - warning) % 10 == 0;
 			Set<UUID> hitThisCycle = new HashSet<>();
 			for (Beam beam : beams) {
 				beam.impactTicks = Math.max(0, beam.impactTicks - 1);
@@ -153,7 +166,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 						int previous = hitCounts.getOrDefault(victim.getUUID(), 0);
 						int multiplier = LegendaryActionMath.jadeMultiplier(previous, LeaderTargeting.isPlayerSide(victim));
 						if (LegendaryActionCombat.hit(context, victim,
-								LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, 12.0D * multiplier)) {
+								LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, 12.0D, multiplier)) {
 							hitCounts.put(victim.getUUID(), previous + 1);
 							victim.setSecondsOnFire(2);
 							beam.impactTicks = 5;
@@ -162,12 +175,12 @@ final class JadeLightAction implements LegendaryActionHandler {
 					}
 				}
 				byte phase = beam.impactTicks > 0 ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE;
-				updateVisual(beam, phase, (age - WARNING_TICKS) / (float) ACTIVE_TICKS);
+				updateVisual(beam, phase, (age - warning) / (float) active);
 			}
 			return true;
 		}
 
-		private static LivingEntity chooseVictim(LegendaryActionContext context, Beam beam,
+		private LivingEntity chooseVictim(LegendaryActionContext context, Beam beam,
 				Set<UUID> alreadyHit) {
 			List<LivingEntity> contacts = contacts(context, beam);
 			if (contacts.isEmpty()) {
@@ -186,15 +199,15 @@ final class JadeLightAction implements LegendaryActionHandler {
 					.orElse(null);
 		}
 
-		private static List<LivingEntity> contacts(LegendaryActionContext context, Beam beam) {
+		private List<LivingEntity> contacts(LegendaryActionContext context, Beam beam) {
 			AABB volume = new AABB(
-					beam.contact.x - CONTACT_RADIUS,
+					beam.contact.x - radius,
 					LegendaryActionMath.jadeContactMinY(
 							beam.contact.y, CONTACT_HEIGHT),
-					beam.contact.z - CONTACT_RADIUS,
-					beam.contact.x + CONTACT_RADIUS,
+					beam.contact.z - radius,
+					beam.contact.x + radius,
 					LegendaryActionMath.jadeContactMaxY(beam.contact.y),
-					beam.contact.z + CONTACT_RADIUS);
+					beam.contact.z + radius);
 			return context.level().getEntitiesOfClass(LivingEntity.class, volume.inflate(0.01D),
 					target -> LegendaryActionCombat.canAffect(context, target)
 							&& (SkillHostility.enabled() || target instanceof Player)
@@ -207,9 +220,9 @@ final class JadeLightAction implements LegendaryActionHandler {
 			return dx * dx + dz * dz;
 		}
 
-		private static void updateVisual(Beam beam, byte phase, float progress) {
+		private void updateVisual(Beam beam, byte phase, float progress) {
 			if (beam.hasVisual()) {
-				beam.visual.update(phase, progress, (float) CONTACT_RADIUS, 0.0F,
+				beam.visual.update(phase, progress, (float) radius, 0.0F,
 						beam.impactTicks == 0 ? 0.0F : beam.intensity, ThreatVisualEntity.LOCKED, beam.offset);
 			}
 		}

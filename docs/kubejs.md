@@ -76,12 +76,44 @@ SummyThreatRules.entity('iceandfire:fire_dragon', {
 | `boss` | Boss 常规能力 | 3 |
 | `action` | 传奇动作 | 1 |
 | `resistance` | Boss 传奇抗性升级；`legendary_resistance` 是原池的无升级选项 | 1 |
-| `base_resistance` | 基础传奇抗性；只支持 `enabled: { base: false }` 等开关，无基础传抗时也不运行升级 | — |
+| `base_resistance` | 基础传奇抗性；支持开关和基础击退抗性参数，无基础传抗时也不运行升级 | — |
 
 - `pool` 限制自动候选，`[]` 清除继承的随机池。`weights` 覆盖对应技能的相对抽取权重，`0` 只让它退出新抽取，已授予的能力仍有效。
 - `fixed` 替换整个对应槽位并跳过随机与 TL 解锁，`[]` 明确不授予。`enabled: { 技能ID: false }` 同时阻止随机、固定和手动授予生效。固定规则优先于手动选择；移除固定后恢复仍能使用的原选择。
 - 固定普通 TL 能力或通用传奇动作可跨身份授予。卓越原型、区域首领能力、Boss 能力与升级仍需要对应载体；物种专属技能、原生战斗保护及生态总开关继续检查。规则不会靠授予技能改变实体身份。未知技能 ID 会拒绝整次重载；引用自定义能力或原型时，在同一次服务器脚本加载中注册该 ID。
 - 重载会中断被移除的正式施法；未改变的选择保留。传奇动作沿用原冷却截止刻，基础传抗停用时移除保护与光边。已经结算的伤害、已授予且由受益者持有的冰盾按各自规则处理。
+
+### 技能伤害与触发参数
+
+技能数值写在 `skills.<子组>.params.<技能 ID>` 下。按生效分类和施法者 ID 逐字段覆盖，优先级为逐实体 → 分类 → TOML／内置值。参数声明不会授予技能或改变抽取。可与同一子组的 `pool`、`fixed`、`weights`、`enabled` 并用。
+
+```js
+SummyThreatRules.category('leader', {
+  skills: { leader: { params: { hunt_ray: {
+    damage_base: 65, windup_ticks: 30, range: 18, cooldown_ticks: 190
+  } } } }
+})
+
+// 只在尸壳是区域首领且实际具备猎杀射线时生效，其余三项继承。
+SummyThreatRules.entity('minecraft:husk', {
+  skills: { leader: { params: { hunt_ray: { damage_base: 52 } } } }
+})
+```
+
+| 子组 | 可覆盖的技能和字段 |
+|---|---|
+| `tl` | `regeneration.heal_percent`；`ember`、`thorns`、`death_burst` 的 `damage_ratio`；`thorns.cooldown_ticks`；`necro_reinforcement.trigger_chance`（仍需 TL16、合格亡灵和可召唤位置）。 |
+| `archetype` | `flame`、`poison`、`storm`、`shock`、`vampire`、`magnet` 的 `damage_base`；除 `poison` 外同组五项可设 `cooldown_ticks`；除 `shock` 外这六项可设 `radius`；`storm.wave_interval_ticks`。电涌的半径指单次落雷，间隔不改变第一波起手。 |
+| `leader` | `tectonic_rupture`、`armor_breaker`、`hunt_ray`、`gravity_pulse`、`phase_lunge`、`iron_guard`、`collapse_field` 的 `damage_base` 与 `cooldown_ticks`；`hunt_ray` 另可设 `windup_ticks` 与 `range`，起手和弹道共用射程。 |
+| `boss` | `verdict_ray`、`collapse_mark`、`sundering_ring`、`gravity_tether`、`chain_punishment`、`wing_gale`、`sculk_sonic`、`skull_barrage` 的 `damage_base`、`windup_ticks`、`cooldown_ticks`；`reactive_carapace`、`dominion_roar`、`prismatic_scale`、`withering_shroud`、`sculk_carapace` 可设起手、冷却和 `duration_ticks`。 |
+| `action` | 所有传奇动作可设 `cooldown_ticks`；有直接伤害的动作可设 `damage_base`。`jade_light` 另可设 `windup_ticks`、`duration_ticks`（仅生效段）和 `radius`。翠玉的基础伤害仍按连续命中叠乘。 |
+| `resistance` | `dragonheart_ignition`、`deepdark_resonance` 的 `duration_ticks`，后者也可设 `cooldown_ticks`。已有保护窗口按触发时记录的截止刻走完。 |
+| `base_resistance` | `base.knockback_resistance`，0～1，直接覆盖基础传抗这项的击退抗性加成。 |
+
+- `damage_base` 为缩放前伤害点（0～10000），仍走该技能原有 TL、生态档、合法目标和减伤规则。`damage_ratio` 为倍率（0～10，`0.1` = 10%）；再生的 `heal_percent` 为最大生命百分数（0～100，`2` = 2%）；`trigger_chance` 为 0～1。
+- 计时必须写整数刻。起手为 20～200，冷却为 0～12000（0 不额外等待，本次施法或技能自有门槛仍有效），电涌波间隔为 10～200。通常持续为 0～12000；翠玉生效段为 1～900。范围单位为格：射程 0.25～48，半径 0.25～32，翠玉半径上限 4。
+- 成功重载后，新一轮施法取新参数，已起手的伤害、时间和本次配置的范围沿用起手快照；已登记的冷却截止刻不重算。被移除或禁用的技能继续按原规则清场。剧毒光环、再生和基础传抗等持续被动在下次刷新时读新值。删除声明并重载即可回到 TOML 或内置值，无需重启。
+- 不认识的技能／字段、非有限数或越界值会回滚整次规则重载。只开放表中列出的字段；其余技能常量、贴图、第三方原生技能和玩家快捷测试的预设未纳入本接口。`NONE` 仍停用正式 ST 技能。
 
 ### 护甲减伤与盔甲重填
 

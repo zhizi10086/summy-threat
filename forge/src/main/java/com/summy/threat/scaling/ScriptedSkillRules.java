@@ -42,8 +42,15 @@ public final class ScriptedSkillRules {
 		}
 	}
 
-	public record Policy(List<String> pool, List<String> fixed, Map<String, Double> weights, Map<String, Boolean> switches) {
+	public record Policy(List<String> pool, List<String> fixed, Map<String, Double> weights,
+			Map<String, Boolean> switches, Map<String, Map<String, Double>> params) {
 		public static final Policy EMPTY = new Policy(null, null, Map.of(), Map.of());
+
+		public Policy(List<String> pool, List<String> fixed, Map<String, Double> weights, Map<String, Boolean> switches) {
+			this(pool, fixed, weights, switches, Map.of());
+		}
+
+		public Policy selection() { return params.isEmpty() ? this : new Policy(pool, fixed, weights, switches); }
 
 		public boolean enabled(String id) { return switches.getOrDefault(id, true); }
 		public boolean accepts(String id) { return enabled(id) && (pool == null || pool.contains(id)); }
@@ -58,8 +65,14 @@ public final class ScriptedSkillRules {
 			combinedWeights.putAll(row.weights);
 			var combinedSwitches = new HashMap<>(switches);
 			combinedSwitches.putAll(row.switches);
+			var combinedParams = new HashMap<>(params);
+			row.params.forEach((id, overrides) -> combinedParams.merge(id, overrides, (base, added) -> {
+				var merged = new HashMap<>(base);
+				merged.putAll(added);
+				return Map.copyOf(merged);
+			}));
 			return new Policy(row.pool != null ? row.pool : pool, row.fixed != null ? row.fixed : fixed,
-					Map.copyOf(combinedWeights), Map.copyOf(combinedSwitches));
+					Map.copyOf(combinedWeights), Map.copyOf(combinedSwitches), Map.copyOf(combinedParams));
 		}
 
 		void validate(Family family) {
@@ -82,7 +95,7 @@ public final class ScriptedSkillRules {
 			try { family = Family.valueOf(String.valueOf(key).toUpperCase(Locale.ROOT)); }
 			catch (IllegalArgumentException ignored) { throw invalid("未知技能组：" + key); }
 			if (!(value instanceof Map<?, ?> options)) throw invalid("技能组需要对象：" + key);
-			var allowed = family == Family.BASE_RESISTANCE ? Set.of("enabled") : Set.of("pool", "fixed", "weights", "enabled");
+			var allowed = family == Family.BASE_RESISTANCE ? Set.of("enabled", "params") : Set.of("pool", "fixed", "weights", "enabled", "params");
 			for (Object field : options.keySet()) if (!allowed.contains(field)) throw invalid("未知技能字段：" + key + "." + field);
 			var pool = list(options, "pool", 256);
 			var fixed = list(options, "fixed", family.fixedLimit);
@@ -95,7 +108,8 @@ public final class ScriptedSkillRules {
 				if (!(raw instanceof Boolean enabled)) throw invalid("技能开关只能为 true 或 false");
 				return enabled;
 			});
-			var policy = new Policy(pool, fixed, weights, switches);
+			var policy = new Policy(pool, fixed, weights, switches,
+					ScriptedSkillParameters.parse(family, options.containsKey("params") ? options.get("params") : Map.of()));
 			if (!Policy.EMPTY.equals(policy)) rules.put(family, policy);
 		});
 		return Map.copyOf(rules);

@@ -409,6 +409,9 @@ public final class ThreatVisualEntity extends Entity {
 		Vector3f offset = offset();
 		Vec3 beam = position().add(offset.x(), offset.y(), offset.z());
 		float horizontal = Math.max(1.0F, radius());
+		if (role() == BEAM && LegendaryActionId.JADE_LIGHT.id().equals(visualId())) {
+			horizontal = Math.max(horizontal, 2.0F * radius());
+		}
 		int shellLayer = bossShellLayer();
 		if (shellLayer >= 0) {
 			DragonBodyShell body = dragonBodyShell(shellLayer, 1.0F);

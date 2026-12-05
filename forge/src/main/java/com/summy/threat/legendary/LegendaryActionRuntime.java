@@ -5,6 +5,7 @@ import com.summy.threat.combat.SkillHostility;
 import com.summy.threat.leader.LeaderTargeting;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedSkillParameters;
 import com.summy.threat.scaling.ScriptedSkillRules;
 import com.summy.threat.scaling.ScriptedSkillSelection;
 import net.minecraft.server.MinecraftServer;
@@ -159,7 +160,8 @@ public final class LegendaryActionRuntime {
 			return false;
 		}
 		BOSS_ACTIONS.put(owner.getUUID(), new BossSession(owner.getUUID(), context, instance));
-		LegendaryActionState.markStarted(owner, now);
+		LegendaryActionState.markStarted(owner, now, context.parameters().ticks(
+				ScriptedSkillParameters.COOLDOWN, LegendaryActionStateData.COOLDOWN_TICKS));
 		return true;
 	}
 

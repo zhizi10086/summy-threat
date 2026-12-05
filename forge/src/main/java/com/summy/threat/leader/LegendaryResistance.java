@@ -1,6 +1,7 @@
 package com.summy.threat.leader;
 
 import com.summy.threat.Config;
+import com.summy.threat.scaling.ScriptedSkillParameters;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
@@ -97,6 +98,8 @@ public final class LegendaryResistance {
 			return;
 		}
 		double value = Config.SPEC.isLoaded() ? Config.LEGENDARY_KNOCKBACK_RESISTANCE.get() : 1.0D;
+		value = ScriptedSkillParameters.forOwner(entity, ScriptedSkillRules.Family.BASE_RESISTANCE, "base")
+				.get("knockback_resistance", value);
 		AttributeModifier applied = resistance.getModifier(KNOCKBACK_ID);
 		if (applied != null && applied.getAmount() == value) {
 			return;
