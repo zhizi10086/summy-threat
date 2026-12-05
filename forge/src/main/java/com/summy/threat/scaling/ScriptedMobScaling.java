@@ -32,7 +32,7 @@ final class ScriptedMobScaling {
 	}
 
 	static boolean replacesClassification(LivingEntity entity, MobSpawnType source) {
-		if (ScriptedThreatRules.active().isEmpty() || !ScalingState.enabled()) return false;
+		if (!ScriptedThreatRules.active().hasMonsterRules() || !ScalingState.enabled()) return false;
 		var rule = rule(entity, source);
 		return rule.participation() == ScriptedThreatRules.Participation.NATIVE || rule.role() != null
 				&& (rule.participation() == ScriptedThreatRules.Participation.SCALED
@@ -40,7 +40,7 @@ final class ScriptedMobScaling {
 	}
 
 	static MobParticipation participation(LivingEntity entity) {
-		if (!ScriptedThreatRules.active().isEmpty() && ScalingState.enabled()) {
+		if (ScriptedThreatRules.active().hasMonsterRules() && ScalingState.enabled()) {
 			var participation = rule(entity, null).participation();
 			if (participation == ScriptedThreatRules.Participation.NATIVE) return MobParticipation.NATIVE;
 			if (participation == ScriptedThreatRules.Participation.SCALED) return MobParticipation.ADVANCED;
@@ -49,7 +49,7 @@ final class ScriptedMobScaling {
 	}
 
 	static boolean forcedParticipation(LivingEntity entity) {
-		return !ScriptedThreatRules.active().isEmpty() && ScalingState.enabled()
+		return ScriptedThreatRules.active().hasMonsterRules() && ScalingState.enabled()
 				&& rule(entity, null).participation() == ScriptedThreatRules.Participation.SCALED;
 	}
 
@@ -83,7 +83,7 @@ final class ScriptedMobScaling {
 		var rules = ScriptedThreatRules.active();
 		var data = entity.getPersistentData();
 		boolean managed = data.contains(TAG, Tag.TAG_COMPOUND);
-		if (rules.isEmpty() && !managed) return Result.UNHANDLED;
+		if (!rules.hasMonsterRules() && !managed) return Result.UNHANDLED;
 		// 全局停用沿用旧实体的持久属性；停用期间不应用脚本覆盖。
 		boolean scaled = data.getBoolean(MonsterScaler.TAG_SCALED);
 		if (!ScalingState.enabled()) {

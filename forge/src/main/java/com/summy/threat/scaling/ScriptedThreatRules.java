@@ -1,5 +1,8 @@
 package com.summy.threat.scaling;
 
+import com.summy.threat.SummyThreat;
+import com.summy.threat.armor.ScriptedArmorRules;
+
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -8,15 +11,18 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 /** 服务端脚本生成的不可变覆盖层；这里只解析数据，不接触配置文件或实体。 */
 public final class ScriptedThreatRules {
 	public enum Role { NORMAL, EXIMUS, LEADER, BOSS }
 	public enum Participation { NATIVE, SCALED }
+	private enum ArmorSide { PLAYER, MONSTER }
 	private enum Attribute { HEALTH, ATTACK, ARMOR, TOUGHNESS }
 	private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
-	private static final ScriptedThreatRules EMPTY = new ScriptedThreatRules(Map.of(), Map.of(), Map.of());
+	private static final ScriptedThreatRules EMPTY = new ScriptedThreatRules(Map.of(), Map.of(), Map.of(),
+			Map.of(), ScriptedArmorRules.EMPTY);
 	private static volatile ScriptedThreatRules active = EMPTY;
 
 	public record Facts(String id, String dimension, String source, int dragonStage) { }
@@ -81,19 +87,50 @@ public final class ScriptedThreatRules {
 	private final Map<String, List<Row>> entities;
 	private final Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills;
 	private final boolean hasSkills;
+	private final Map<ArmorSide, ArmorFormula> armorFormulas;
+	private final ScriptedArmorRules armorItems;
+
+	private record ArmorFormula(ScriptedArmorRules.Formula callback, AtomicBoolean warned) { }
 
 	private ScriptedThreatRules(Map<Role, Map<Attribute, Map<Integer, Double>>> categories,
-			Map<String, List<Row>> entities, Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills) {
+			Map<String, List<Row>> entities, Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills,
+			Map<ArmorSide, ArmorFormula> armorFormulas, ScriptedArmorRules armorItems) {
 		this.categories = categories;
 		this.entities = entities;
 		this.categorySkills = categorySkills;
 		this.hasSkills = !categorySkills.isEmpty() || entities.values().stream().flatMap(List::stream).anyMatch(row -> !row.skills.isEmpty());
+		this.armorFormulas = armorFormulas;
+		this.armorItems = armorItems;
 	}
 
 	public static ScriptedThreatRules active() { return active; }
 	public static void install(ScriptedThreatRules rules) { active = rules; }
 	public static void reset() { active = EMPTY; }
-	public boolean isEmpty() { return categories.isEmpty() && entities.isEmpty() && !hasSkills; }
+	public boolean isEmpty() { return !hasMonsterRules() && armorFormulas.isEmpty() && armorItems.isEmpty(); }
+	public boolean hasMonsterRules() { return !categories.isEmpty() || !entities.isEmpty() || hasSkills; }
+	public ScriptedArmorRules armorItems() { return armorItems; }
+
+	public double armorReduction(boolean player, double armor, double toughness, double damage,
+			double ea, double scaledEa, double fallback) {
+		ArmorSide side = player ? ArmorSide.PLAYER : ArmorSide.MONSTER;
+		var formula = armorFormulas.get(side);
+		if (formula == null) return fallback;
+		String error;
+		try {
+			Object result = formula.callback.reduce(armor, toughness, damage, ea, scaledEa, fallback);
+			if (result instanceof Number number) {
+				double value = number.doubleValue();
+				if (value >= 0.0D && value <= 1.0D) return value;
+			}
+			error = "应返回 0～1 的数值";
+		} catch (RuntimeException exception) {
+			error = exception.toString();
+		}
+		if (formula.warned.compareAndSet(false, true)) {
+			SummyThreat.LOGGER.warn("[Summy Threat] {} 脚本护甲公式失效，本笔沿用默认公式：{}", side, error);
+		}
+		return fallback;
+	}
 	boolean hasSkills() { return hasSkills; }
 	public boolean hasEntity(String id) { return entities.containsKey(id); }
 	boolean hasCategory(Role role) { return categories.containsKey(role); }
@@ -155,6 +192,8 @@ public final class ScriptedThreatRules {
 		private final Map<Role, Map<Attribute, Map<Integer, Double>>> categories = new EnumMap<>(Role.class);
 		private final Map<String, List<Row>> entities = new HashMap<>();
 		private final Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills = new EnumMap<>(Role.class);
+		private final Map<ArmorSide, ArmorFormula> armorFormulas = new EnumMap<>(ArmorSide.class);
+		private final List<ScriptedArmorRules.Row> armorItems = new ArrayList<>();
 		private IllegalArgumentException failure;
 
 		public void category(String kind, Map<?, ?> options) {
@@ -196,6 +235,28 @@ public final class ScriptedThreatRules {
 			});
 		}
 
+		public void armorFormula(String side, ScriptedArmorRules.Formula formula) {
+			validate("armorFormula " + side, () -> {
+				ArmorSide parsed = parseEnum(ArmorSide.class, side);
+				if (formula == null) throw invalid("需要公式函数");
+				armorFormulas.put(parsed, new ArmorFormula(formula, new AtomicBoolean()));
+			});
+		}
+
+		public void armorItem(String key, Map<?, ?> options) {
+			validate("armorItem " + key, () -> {
+				knownKeys(options, Set.of("slot", "armor", "toughness"));
+				boolean tag = key != null && key.startsWith("#");
+				String id = resourceId(tag ? key.substring(1) : key);
+				String slot = options.containsKey("slot") ? String.valueOf(options.get("slot")) : null;
+				if (slot != null && !Set.of("head", "chest", "legs", "feet").contains(slot)) throw invalid("无效的盔甲槽位");
+				Double armor = options.containsKey("armor") ? amount(Attribute.ARMOR, options.get("armor"), true) : null;
+				Double toughness = options.containsKey("toughness") ? amount(Attribute.TOUGHNESS, options.get("toughness"), true) : null;
+				if (armor == null && toughness == null) throw invalid("至少指定一个属性");
+				armorItems.add(new ScriptedArmorRules.Row(id, tag, slot, new ScriptedArmorRules.Values(armor, toughness)));
+			});
+		}
+
 		private void validate(String context, Runnable action) {
 			try {
 				action.run();
@@ -224,7 +285,8 @@ public final class ScriptedThreatRules {
 				skills.forEach((family, policy) -> policy.validate(family));
 				if (!skills.isEmpty()) frozenSkills.put(role, Map.copyOf(skills));
 			});
-			return new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities), Map.copyOf(frozenSkills));
+			return new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities), Map.copyOf(frozenSkills),
+					Map.copyOf(armorFormulas), new ScriptedArmorRules(armorItems));
 		}
 	}
 

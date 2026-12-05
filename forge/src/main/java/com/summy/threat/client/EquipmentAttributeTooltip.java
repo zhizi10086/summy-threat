@@ -2,6 +2,7 @@ package com.summy.threat.client;
 
 import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.Multimap;
+import com.summy.threat.armor.PlayerArmorRefill;
 import com.summy.threat.equipment.EquipmentClientConfig;
 import com.summy.threat.equipment.EximusEquipmentData;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -21,14 +22,15 @@ public final class EquipmentAttributeTooltip {
 
 	public static Multimap<Attribute, AttributeModifier> summarizeArmor(ItemStack stack,
 			EquipmentSlot slot, Multimap<Attribute, AttributeModifier> modifiers) {
-		if (!(stack.getItem() instanceof ArmorItem armor) || armor.getType().getSlot() != slot
+		var preview = PlayerArmorRefill.playerPreview(stack, slot, modifiers, true);
+		if (preview == modifiers && (!(stack.getItem() instanceof ArmorItem armor) || armor.getType().getSlot() != slot
 				|| EximusEquipmentData.upgradeLevel(stack) < 1
-				|| !EquipmentClientConfig.equipmentEnabled()) {
+				|| !EquipmentClientConfig.equipmentEnabled())) {
 			return modifiers;
 		}
 		// 使用 Forge 处理后的当前栏位属性；副本只给工具提示，实际装备仍保留各修饰符。
 		var summary = LinkedHashMultimap.<Attribute, AttributeModifier>create();
-		for (var entry : modifiers.asMap().entrySet()) {
+		for (var entry : preview.asMap().entrySet()) {
 			Attribute attribute = entry.getKey();
 			var values = entry.getValue();
 			summary.putAll(attribute, attribute == Attributes.ARMOR || attribute == Attributes.ARMOR_TOUGHNESS

@@ -17,6 +17,7 @@ import com.summy.threat.leader.LeaderAbilityTexts;
 import com.summy.threat.legendary.LegendaryActionId;
 import com.summy.threat.legendary.LegendaryActionRuntime;
 import com.summy.threat.combat.ArmorDamageFormula;
+import com.summy.threat.armor.PlayerArmorRefill;
 import com.summy.threat.pcf.CdfManager;
 import com.summy.threat.pcf.PcfManager;
 import com.summy.threat.pcf.SpawnRegion;
@@ -775,8 +776,8 @@ public final class SummyThreatCommand {
 		double armor = player.getAttributeValue(Attributes.ARMOR);
 		double toughness = player.getAttributeValue(Attributes.ARMOR_TOUGHNESS);
 		double ea = ArmorDamageFormula.effectiveArmor(armor, toughness, Config.SYNERGY_DIVISOR.get());
-		double dr = ArmorDamageFormula.playerReduction(ea, Config.PLAYER_K.get(),
-				Config.PLAYER_MIN.get(), Config.PLAYER_MAX.get());
+		boolean armorFormula = ArmorDamageFormula.enabled();
+		double dr = armorFormula ? ArmorDamageFormula.reductionFor(player, armor, toughness) : 0.0D;
 
 		EquipmentSlot[] slots = {EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 		String[] names = {"头盔", "胸甲", "护腿", "靴子"};
@@ -784,8 +785,9 @@ public final class SummyThreatCommand {
 		for (int i = 0; i < slots.length; i++) {
 			ItemStack stack = player.getItemBySlot(slots[i]);
 			double value = 0.0D;
-			for (AttributeModifier modifier : stack.getAttributeModifiers(slots[i]).get(Attributes.ARMOR)) {
-				value += modifier.getAmount();
+			for (AttributeModifier modifier : PlayerArmorRefill.playerPreview(stack, slots[i],
+					stack.getAttributeModifiers(slots[i]), false).get(Attributes.ARMOR)) {
+				if (modifier.getOperation() == AttributeModifier.Operation.ADDITION) value += modifier.getAmount();
 			}
 			pieces.append("%n  %s %s → 护甲 %s".formatted(names[i],
 					stack.isEmpty() ? "（空）" : stack.getHoverName().getString(),
@@ -794,11 +796,11 @@ public final class SummyThreatCommand {
 
 		ctx.getSource().sendSuccess(() -> Component.literal("""
 				[Summy Threat] 玩家护甲（%s）｜重填开关 %s
-				  护甲 %s / 韧性 %s → EA %s → 玩家侧减伤 %s%s""".formatted(
+				  护甲 %s / 韧性 %s → EA %s → 玩家侧减伤预览（伤害 = 0）%s%s""".formatted(
 				player.getGameProfile().getName(),
 				Config.ENABLE_PLAYER_ARMOR_REFILL.get() ? "开" : "关",
 				CombatMeter.fmt(armor), CombatMeter.fmt(toughness), CombatMeter.fmt(ea),
-				CombatMeter.pct(dr), pieces.toString())), false);
+				armorFormula ? CombatMeter.pct(dr) : "原版公式", pieces.toString())), false);
 		return 1;
 	}
 }

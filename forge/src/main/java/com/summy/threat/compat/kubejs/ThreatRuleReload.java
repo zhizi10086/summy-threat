@@ -4,6 +4,8 @@ import com.summy.threat.SummyThreat;
 import com.summy.threat.api.AbilityDefinition;
 import com.summy.threat.api.ArchetypeDefinition;
 import com.summy.threat.api.SummyThreatApi;
+import com.summy.threat.armor.PlayerArmorRefill;
+import com.summy.threat.network.ModNetwork;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScriptedThreatRules;
 import net.minecraftforge.server.ServerLifecycleHooks;
@@ -62,12 +64,18 @@ public final class ThreatRuleReload {
 			SummyThreat.LOGGER.warn("[Summy Threat] 难度规则无效，继续使用上一份：{}", error.getMessage());
 			return;
 		}
-		boolean refresh = !rules.isEmpty() || !ScriptedThreatRules.active().isEmpty();
+		var previous = ScriptedThreatRules.active();
+		boolean refreshMonsters = rules.hasMonsterRules() || previous.hasMonsterRules();
+		boolean refreshArmor = !rules.armorItems().isEmpty() || !previous.armorItems().isEmpty();
 		ScriptedThreatRules.install(rules);
 		var server = ServerLifecycleHooks.getCurrentServer();
-		if (server != null && refresh) server.execute(() -> {
+		if (server != null && (refreshMonsters || refreshArmor)) server.execute(() -> {
 			if (ServerLifecycleHooks.getCurrentServer() == server && ScriptedThreatRules.active() == rules) {
-				MonsterScaler.refreshScriptedRules(server);
+				if (refreshMonsters) MonsterScaler.refreshScriptedRules(server);
+				if (refreshArmor) {
+					PlayerArmorRefill.refreshAll(server);
+					ModNetwork.broadcastRegistry(server);
+				}
 			}
 		});
 	}

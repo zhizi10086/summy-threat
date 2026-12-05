@@ -83,6 +83,25 @@ SummyThreatRules.entity('iceandfire:fire_dragon', {
 - 固定普通 TL 能力或通用传奇动作可跨身份授予。卓越原型、区域首领能力、Boss 能力与升级仍需要对应载体；物种专属技能、原生战斗保护及生态总开关继续检查。规则不会靠授予技能改变实体身份。未知技能 ID 会拒绝整次重载；引用自定义能力或原型时，在同一次服务器脚本加载中注册该 ID。
 - 重载会中断被移除的正式施法；未改变的选择保留。传奇动作沿用原冷却截止刻，基础传抗停用时移除保护与光边。已经结算的伤害、已授予且由受益者持有的冰盾按各自规则处理。
 
+### 护甲减伤与盔甲重填
+
+```js
+// 普通命中示例：玩家使用自己的分母，非玩家可用档位压缩后的 EA。
+SummyThreatRules.armorFormula('player', (armor, toughness, damage, ea) =>
+  Math.min(0.85, ea / (ea + 25)))
+SummyThreatRules.armorFormula('monster', (armor, toughness, damage, ea, scaledEa) =>
+  0.8 * Math.sqrt(Math.min(scaledEa, 100) / 100))
+
+// 按标签设置某一槽位，再单独覆盖钻石胸甲的护甲；韧性仍继承上条。
+SummyThreatRules.armorItem('#pack:metal_armor', { slot: 'chest', armor: 12, toughness: 4 })
+SummyThreatRules.armorItem('minecraft:diamond_chestplate', { armor: 16 })
+```
+
+- 公式返回减伤比例（`0.25` = 25%）；参数依次为穿甲后的护甲、韧性、进入护甲阶段的伤害、原始有效护甲 `ea`、用于内置公式的有效护甲 `scaledEa`、内置公式算出的减伤比例。玩家的两种 EA 相同；怪物侧与内置逻辑一致，适用于非玩家的 `LivingEntity`。按命中执行，建议只做数值运算。函数抛错或返回非数值、非有限值或超出 0～1 时，本笔回退内置公式并记录首次错误。
+- 两条公式分别替换现有 ST 护甲曲线。关闭 `defense.damage_reduction.enable_custom_armor_formula` 时沿用原版流程；带绕甲标签的伤害及保留原设的实体不会调用脚本公式。护甲减伤穿透、保护附魔、抗性与吸收仍按其原有阶段结算。
+- `armorItem` 的护甲和韧性单位为属性点，可单独设置，`0` 是有效覆盖。每个字段独立匹配：物品 ID 优先于标签；同类中明确指定槽位的优先；同优先级后声明覆盖。槽位可选 `head`、`chest`、`legs`、`feet`，省略时仍只应用到物品实际穿戴的盔甲槽位。可选模组的不存在的 ID 或标签不会报错。
+- 重填仅替换玩家穿戴时的基础贡献，优先于内置盔甲表。卓越、星渊、物品 NBT 和其他模组的独立修饰继续叠加；若某模组只提供独立的装备修饰而没有可识别的基础修饰，则脚本值与其独立修饰相加。成功重载后在线穿戴值和原版物品提示会刷新；移除规则后恢复基础值。两种规则不写回 TOML。
+
 ## 服务端 SummyThreat
 
 读取：

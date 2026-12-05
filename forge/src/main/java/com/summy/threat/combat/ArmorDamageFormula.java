@@ -4,6 +4,7 @@ import com.summy.threat.Config;
 import com.summy.threat.equipment.ArmorReductionContext;
 import com.summy.threat.equipment.WeaponDamageMath;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedThreatRules;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -80,18 +81,26 @@ public final class ArmorDamageFormula {
 
 	/** 按实体取 (A, T) 算减伤：玩家走玩家曲线，其余生物走怪物曲线 */
 	public static double reductionFor(LivingEntity entity, double armor, double toughness) {
+		return reductionFor(entity, armor, toughness, 0.0D);
+	}
+
+	public static double reductionFor(LivingEntity entity, double armor, double toughness, double damage) {
 		double ea = effectiveArmor(armor, toughness, cfg(Config.SYNERGY_DIVISOR, FALLBACK_SYNERGY_DIVISOR));
-		if (entity instanceof Player) {
-			return playerReduction(ea,
+		boolean player = entity instanceof Player;
+		double formulaEa = ea;
+		double fallback;
+		if (player) {
+			fallback = playerReduction(ea,
 					cfg(Config.PLAYER_K, FALLBACK_PLAYER_K),
 					cfg(Config.PLAYER_MIN, FALLBACK_PLAYER_MIN),
 					cfg(Config.PLAYER_MAX, FALLBACK_PLAYER_MAX));
+		} else {
+			double cap = cfg(Config.MONSTER_EFFECTIVE_EA_CAP, FALLBACK_MONSTER_EFFECTIVE_EA_CAP);
+			formulaEa = compressEffectiveArmor(ea, cap, ScalingState.enabled() ? ScalingState.rHp() : 1.0D);
+			fallback = monsterReduction(formulaEa, cfg(Config.MONSTER_MAX, FALLBACK_MONSTER_MAX), cap);
 		}
-		double cap = cfg(Config.MONSTER_EFFECTIVE_EA_CAP, FALLBACK_MONSTER_EFFECTIVE_EA_CAP);
-		double compressed = compressEffectiveArmor(ea, cap, ScalingState.enabled() ? ScalingState.rHp() : 1.0D);
-		return monsterReduction(compressed,
-				cfg(Config.MONSTER_MAX, FALLBACK_MONSTER_MAX),
-				cap);
+		return entity.level().isClientSide() ? fallback : ScriptedThreatRules.active().armorReduction(
+				player, armor, toughness, damage, ea, formulaEa, fallback);
 	}
 
 	/** 用实体自身的属性值算最终伤害：amount * (1 - 减伤) */
@@ -105,7 +114,7 @@ public final class ArmorDamageFormula {
 		double toughness = attributeValue(entity, Attributes.ARMOR_TOUGHNESS);
 		double penetrated = armor * (1.0D - ArmorPenetration.percentFor(entity, source));
 		armor = Math.max(0.0D, penetrated);
-		double reduction = reductionFor(entity, armor, toughness);
+		double reduction = reductionFor(entity, armor, toughness, amount);
 		if (source != null) {
 			reduction = WeaponDamageMath.reduceArmorReduction(reduction,
 					ArmorReductionContext.consume(entity, source));

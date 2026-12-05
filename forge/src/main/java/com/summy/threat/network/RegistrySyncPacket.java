@@ -4,8 +4,11 @@ import com.summy.threat.api.AbilityDefinition;
 import com.summy.threat.api.ArchetypeDefinition;
 import com.summy.threat.api.SummyThreatApi;
 import com.summy.threat.ability.AbilityId;
+import com.summy.threat.armor.PlayerArmorRefill;
+import com.summy.threat.armor.ScriptedArmorRules;
 import com.summy.threat.equipment.EquipmentClientConfig;
 import com.summy.threat.eximus.EximusArchetype;
+import com.summy.threat.scaling.ScriptedThreatRules;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -24,6 +27,7 @@ public record RegistrySyncPacket(CompoundTag data) {
 		CompoundTag data = encodeDefinitions(
 				AbilityId.customDefinitions(), EximusArchetype.customDefinitions());
 		data.put("equipment_config", EquipmentClientConfig.captureServer());
+		data.put("armor_items", ScriptedThreatRules.active().armorItems().encode());
 		return new RegistrySyncPacket(data);
 	}
 
@@ -43,6 +47,7 @@ public record RegistrySyncPacket(CompoundTag data) {
 					SummyThreatApi.replaceClientDefinitions(
 							decodeAbilities(packet.data), decodeArchetypes(packet.data));
 					EquipmentClientConfig.apply(packet.data.getCompound("equipment_config"));
+					PlayerArmorRefill.setClientRules(ScriptedArmorRules.decode(packet.data.getList("armor_items", Tag.TAG_COMPOUND)));
 				}));
 		context.setPacketHandled(true);
 	}

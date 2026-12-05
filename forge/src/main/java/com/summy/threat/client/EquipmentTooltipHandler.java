@@ -1,5 +1,8 @@
 package com.summy.threat.client;
 
+import com.summy.threat.armor.PlayerArmorRefill;
+import com.summy.threat.armor.ScriptedArmorRules;
+import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import com.summy.threat.equipment.EquipmentCategory;
 import com.summy.threat.equipment.EquipmentClientConfig;
 import com.summy.threat.equipment.EquipmentTypeResolver;
@@ -31,6 +34,10 @@ import java.util.Locale;
 
 /** B15 材料与卓越装备的工具提示。 */
 public final class EquipmentTooltipHandler {
+	@SubscribeEvent
+	public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
+		PlayerArmorRefill.setClientRules(ScriptedArmorRules.EMPTY);
+	}
 	private static final int VALUE_COLOR = 0xD7DEE8;
 
 	private EquipmentTooltipHandler() {
