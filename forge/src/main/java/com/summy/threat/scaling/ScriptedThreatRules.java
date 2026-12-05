@@ -2,6 +2,7 @@ package com.summy.threat.scaling;
 
 import com.summy.threat.SummyThreat;
 import com.summy.threat.armor.ScriptedArmorRules;
+import com.summy.threat.equipment.ScriptedEquipmentRules;
 import com.summy.threat.pcf.ScriptedDifficultyRules;
 
 import java.util.ArrayList;
@@ -23,7 +24,7 @@ public final class ScriptedThreatRules {
 	private enum Attribute { HEALTH, ATTACK, ARMOR, TOUGHNESS }
 	private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
 	private static final ScriptedThreatRules EMPTY = new ScriptedThreatRules(Map.of(), Map.of(), Map.of(),
-			Map.of(), ScriptedArmorRules.EMPTY, ScriptedDifficultyRules.DEFAULT);
+			Map.of(), ScriptedArmorRules.EMPTY, ScriptedDifficultyRules.DEFAULT, ScriptedEquipmentRules.EMPTY);
 	private static volatile ScriptedThreatRules active = EMPTY;
 
 	public record Facts(String id, String dimension, String source, int dragonStage) { }
@@ -91,12 +92,16 @@ public final class ScriptedThreatRules {
 	private final Map<ArmorSide, ArmorFormula> armorFormulas;
 	private final ScriptedArmorRules armorItems;
 	private final ScriptedDifficultyRules difficulty;
+	private final ScriptedEquipmentRules equipment;
+	public ScriptedEquipmentRules equipment() { return equipment; }
 
 	private record ArmorFormula(ScriptedArmorRules.Formula callback, AtomicBoolean warned) { }
 
 	private ScriptedThreatRules(Map<Role, Map<Attribute, Map<Integer, Double>>> categories,
 			Map<String, List<Row>> entities, Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills,
-			Map<ArmorSide, ArmorFormula> armorFormulas, ScriptedArmorRules armorItems, ScriptedDifficultyRules difficulty) {
+			Map<ArmorSide, ArmorFormula> armorFormulas, ScriptedArmorRules armorItems, ScriptedDifficultyRules difficulty,
+			ScriptedEquipmentRules equipment) {
+		this.equipment = equipment;
 		this.categories = categories;
 		this.entities = entities;
 		this.categorySkills = categorySkills;
@@ -199,6 +204,8 @@ public final class ScriptedThreatRules {
 		private final Map<ArmorSide, ArmorFormula> armorFormulas = new EnumMap<>(ArmorSide.class);
 		private final List<ScriptedArmorRules.Row> armorItems = new ArrayList<>();
 		private final ScriptedDifficultyRules.Draft difficulty = new ScriptedDifficultyRules.Draft();
+		private final ScriptedEquipmentRules.Draft equipment = new ScriptedEquipmentRules.Draft();
+		public ScriptedEquipmentRules.Draft equipment() { return equipment; }
 		private IllegalArgumentException failure;
 
 		public void category(String kind, Map<?, ?> options) {
@@ -304,7 +311,7 @@ public final class ScriptedThreatRules {
 				if (!skills.isEmpty()) frozenSkills.put(role, Map.copyOf(skills));
 			});
 			return new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities), Map.copyOf(frozenSkills),
-					Map.copyOf(armorFormulas), new ScriptedArmorRules(armorItems), difficulty.finish());
+					Map.copyOf(armorFormulas), new ScriptedArmorRules(armorItems), difficulty.finish(), equipment.finish());
 		}
 	}
 

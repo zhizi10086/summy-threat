@@ -26,9 +26,10 @@ public record WeaponAffixSnapshot(int level, List<String> affixes) {
 		if (!EximusEquipmentData.isValid(equipment) || category == null) {
 			return EMPTY;
 		}
-		int level = EximusEquipmentData.upgradeLevel(equipment);
+		var rules = ScriptedEquipmentRules.current();
+		int level = rules.effectiveLevel(EximusEquipmentData.upgradeLevel(equipment));
 		List<String> affixes = new ArrayList<>(2);
-		for (int slot = 0; slot < Math.min(level, EximusEquipmentData.SLOT_COUNT); slot++) {
+		for (int slot = 0; slot < rules.slots(level); slot++) {
 			CompoundTag prism = EximusEquipmentData.prismTag(equipment, slot);
 			if (prism.contains("tag", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
 				prism = prism.getCompound("tag");
@@ -38,7 +39,7 @@ public record WeaponAffixSnapshot(int level, List<String> affixes) {
 					return;
 				}
 				String id = data.affix(category);
-				StarPrismAffix affix = StarPrismAffixes.find(id);
+				StarPrismAffix affix = rules.affix(id);
 				if (affix != null && affix.category() == category && !affixes.contains(id)) {
 					affixes.add(id);
 				}
@@ -52,6 +53,6 @@ public record WeaponAffixSnapshot(int level, List<String> affixes) {
 	}
 
 	public boolean markCapable() {
-		return level >= 2;
+		return ScriptedEquipmentRules.current().ability("star_brand", level);
 	}
 }

@@ -1,7 +1,6 @@
 package com.summy.threat.equipment;
 
 import com.google.gson.JsonObject;
-import com.summy.threat.Config;
 import com.summy.threat.item.ModItems;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
@@ -16,7 +15,6 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.SmithingRecipe;
 import net.minecraft.world.level.Level;
 
-import java.util.Optional;
 import java.util.UUID;
 
 /** 单一动态锻造配方，按 operation 执行 B15 的六种事务。 */
@@ -37,40 +35,41 @@ public final class EquipmentSmithingRecipe implements SmithingRecipe {
 
 	@Override
 	public boolean matches(Container container, Level level) {
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()) {
+		var rules = ScriptedEquipmentRules.current();
+		// 总开关不应锁死已有棱晶的回收。
+		if (operation != EquipmentOperation.DISASSEMBLE_ALL && (!rules.equipmentEnabled() || !rules.operationEnabled(operation))) {
 			return false;
 		}
 		ItemStack template = container.getItem(0);
 		ItemStack base = container.getItem(1);
 		ItemStack addition = container.getItem(2);
-		if (!template.is(Items.ECHO_SHARD) || base.isEmpty()) {
+		if (!isTemplateIngredient(template) || base.isEmpty() || !isAdditionIngredient(addition)) {
 			return false;
 		}
+		boolean recovery = template.is(Items.ECHO_SHARD) && addition.is(Items.AMETHYST_SHARD)
+				&& occupiedSlots(base.getTag()) > 0;
+		if (recovery) return operation == EquipmentOperation.DISASSEMBLE_ALL;
 		EquipmentCategory category = EquipmentTypeResolver.category(base);
 		return switch (operation) {
 			case UPGRADE_I -> category != null
-					&& addition.is(ModItems.EXIMUS_ESSENCE.get())
 					&& EquipmentRules.canUpgrade(base.getTag(), 1, category);
 			case UPGRADE_II -> category != null
-					&& addition.is(ModItems.EXIMUS_ESSENCE.get())
-					&& EquipmentRules.canUpgrade(base.getTag(), 2, category);
+					&& EximusEquipmentData.upgradeLevel(base) >= 1
+					&& EquipmentRules.canUpgrade(base.getTag(), EximusEquipmentData.upgradeLevel(base) + 1, category);
 			case EMBED_PRISM -> StarPrismConfig.enabled()
 					&& category != null
 					&& addition.is(ModItems.ABYSSAL_STAR_PRISM.get())
 					&& EquipmentRules.embeddingSlot(base.getTag(), addition.getTag(), category) >= 0;
 			case REFRESH_STANDARD -> StarPrismConfig.enabled()
 					&& base.is(ModItems.ABYSSAL_STAR_PRISM.get())
-					&& addition.isEmpty()
 					&& StarPrismRoller.hasCandidates(PrismRollMode.STANDARD,
 							StarPrismConfig.rollSettings(), StarPrismConfig.weightProvider());
 			case REFRESH_ADVANCED -> StarPrismConfig.enabled()
 					&& base.is(ModItems.ABYSSAL_STAR_PRISM.get())
-					&& addition.is(ModItems.EXIMUS_ESSENCE.get())
 					&& StarPrismRoller.hasCandidates(PrismRollMode.ADVANCED,
 							StarPrismConfig.rollSettings(), StarPrismConfig.weightProvider());
-			case DISASSEMBLE_ALL -> category != null
-					&& EquipmentRules.categoryEnabled(category)
-					&& addition.is(Items.AMETHYST_SHARD)
+			case DISASSEMBLE_ALL -> rules.material(operation, "template", template, "minecraft:echo_shard")
+					&& rules.material(operation, "addition", addition, "minecraft:amethyst_shard")
 					&& occupiedSlots(base.getTag()) > 0;
 		};
 	}
@@ -84,7 +83,7 @@ public final class EquipmentSmithingRecipe implements SmithingRecipe {
 		ItemStack addition = container.getItem(2);
 		return switch (operation) {
 			case UPGRADE_I -> EximusEquipmentData.withUpgradeLevel(base, 1);
-			case UPGRADE_II -> EximusEquipmentData.withUpgradeLevel(base, 2);
+			case UPGRADE_II -> EximusEquipmentData.withUpgradeLevel(base, EximusEquipmentData.upgradeLevel(base) + 1);
 			case EMBED_PRISM -> assembleEmbed(base, addition);
 			case REFRESH_STANDARD -> withPendingRefresh(base, "standard");
 			case REFRESH_ADVANCED -> withPendingRefresh(base, "advanced");
@@ -99,7 +98,10 @@ public final class EquipmentSmithingRecipe implements SmithingRecipe {
 
 	@Override
 	public boolean isTemplateIngredient(ItemStack stack) {
-		return stack.is(Items.ECHO_SHARD);
+		var rules = ScriptedEquipmentRules.current();
+		if (operation == EquipmentOperation.DISASSEMBLE_ALL && !rules.operationEnabled(operation)) return false;
+		return rules.material(operation, "template", stack, "minecraft:echo_shard")
+				|| operation == EquipmentOperation.DISASSEMBLE_ALL && stack.is(Items.ECHO_SHARD);
 	}
 
 	@Override
@@ -108,19 +110,21 @@ public final class EquipmentSmithingRecipe implements SmithingRecipe {
 				|| operation == EquipmentOperation.REFRESH_ADVANCED) {
 			return stack.is(ModItems.ABYSSAL_STAR_PRISM.get());
 		}
+		if (operation == EquipmentOperation.DISASSEMBLE_ALL) return occupiedSlots(stack.getTag()) > 0;
 		EquipmentCategory category = EquipmentTypeResolver.category(stack);
 		return category != null && EquipmentRules.categoryEnabled(category);
 	}
 
 	@Override
 	public boolean isAdditionIngredient(ItemStack stack) {
-		return switch (operation) {
-			case UPGRADE_I, UPGRADE_II, REFRESH_ADVANCED ->
-					stack.is(ModItems.EXIMUS_ESSENCE.get());
-			case EMBED_PRISM -> stack.is(ModItems.ABYSSAL_STAR_PRISM.get());
-			case REFRESH_STANDARD -> stack.isEmpty();
-			case DISASSEMBLE_ALL -> stack.is(Items.AMETHYST_SHARD);
+		String fallback = switch (operation) {
+			case UPGRADE_I, UPGRADE_II, REFRESH_ADVANCED -> "summy_threat:eximus_essence";
+			case EMBED_PRISM -> "summy_threat:abyssal_star_prism";
+			case REFRESH_STANDARD -> "empty";
+			case DISASSEMBLE_ALL -> "minecraft:amethyst_shard";
 		};
+		return ScriptedEquipmentRules.current().material(operation, "addition", stack, fallback)
+				|| operation == EquipmentOperation.DISASSEMBLE_ALL && stack.is(Items.AMETHYST_SHARD);
 	}
 
 	@Override
@@ -164,7 +168,7 @@ public final class EquipmentSmithingRecipe implements SmithingRecipe {
 	private static ItemStack assembleDisassembly(ItemStack base) {
 		CompoundTag tag = base.getTag();
 		ListTag returns = new ListTag();
-		for (int slot = 0; slot < EximusEquipmentData.SLOT_COUNT; slot++) {
+		for (int slot = 0; slot < EximusEquipmentData.prismCount(tag); slot++) {
 			ItemStack prism = EximusEquipmentData.prism(base, slot);
 			if (!prism.isEmpty()) {
 				prism.setCount(1);
@@ -183,7 +187,7 @@ public final class EquipmentSmithingRecipe implements SmithingRecipe {
 			return 0;
 		}
 		int count = 0;
-		for (int slot = 0; slot < EximusEquipmentData.SLOT_COUNT; slot++) {
+		for (int slot = 0; slot < EximusEquipmentData.prismCount(equipment); slot++) {
 			if (!EximusEquipmentData.prismTag(equipment, slot).isEmpty()) {
 				count++;
 			}

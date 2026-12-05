@@ -84,7 +84,7 @@ public final class ArmorEquipmentAttributes {
 
 	public static void refresh(ServerPlayer player) {
 		clear(player);
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()) {
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()) {
 			return;
 		}
 		ArmorAffixSelection selection = WornArmorState.selection(player);
@@ -114,18 +114,18 @@ public final class ArmorEquipmentAttributes {
 					StarPrismConfig.doubleValue("armor.anchored_stride.knockback_bonus"),
 					AttributeModifier.Operation.ADDITION);
 		}
-		if (hasFixed(player, EquipmentSlot.FEET, 2)) {
-			double speedPercent = Config.STAR_STRIDE_SPEED_PERCENT.get();
+		if (hasFixed(player, EquipmentSlot.FEET)) {
+			double speedPercent = EquipmentConfigValidation.value("star_stride_speed_percent", Config.STAR_STRIDE_SPEED_PERCENT);
 			if (speedPercent > 0.0D) {
 				add(player, Attributes.MOVEMENT_SPEED, STAR_STRIDE_SPEED,
 						"summy_threat:star_stride_speed", speedPercent / 100.0D,
 						AttributeModifier.Operation.MULTIPLY_TOTAL);
 			}
 			add(player, ForgeMod.STEP_HEIGHT_ADDITION.get(), STAR_STRIDE_STEP,
-					"summy_threat:star_stride_step", Config.STAR_STRIDE_STEP_HEIGHT.get(),
+					"summy_threat:star_stride_step", EquipmentConfigValidation.value("star_stride_step_height", Config.STAR_STRIDE_STEP_HEIGHT),
 					AttributeModifier.Operation.ADDITION);
 		}
-		if (hasFixed(player, EquipmentSlot.LEGS, 2)) {
+		if (hasFixed(player, EquipmentSlot.LEGS)) {
 			applySlownessFloor(player);
 		}
 	}
@@ -166,7 +166,7 @@ public final class ArmorEquipmentAttributes {
 		double positiveBaseline = (base + positiveAdd) * positiveBaseFactor
 				* positiveTotalFactor;
 		double target = positiveBaseline
-				* Config.SLOWNESS_GUARD_FLOOR_PERCENT.get() / 100.0D;
+				* EquipmentConfigValidation.value("slowness_guard_floor_percent", Config.SLOWNESS_GUARD_FLOOR_PERCENT) / 100.0D;
 		double current = speed.getValue();
 		if (current > 1.0E-6D && current < target) {
 			speed.addTransientModifier(new AttributeModifier(SLOWNESS_FLOOR,
@@ -175,9 +175,11 @@ public final class ArmorEquipmentAttributes {
 		}
 	}
 
-	private static boolean hasFixed(ServerPlayer player, EquipmentSlot slot, int level) {
+	private static boolean hasFixed(ServerPlayer player, EquipmentSlot slot) {
 		ItemStack stack = player.getItemBySlot(slot);
-		return EximusEquipmentData.upgradeLevel(stack) >= level
+		String ability = slot == EquipmentSlot.FEET ? "star_stride" : "slowness_guard";
+		return ScriptedEquipmentRules.current().ability(ability, EximusEquipmentData.upgradeLevel(stack))
+				&& EquipmentTypeResolver.category(stack) == EquipmentCategory.ARMOR
 				&& stack.getItem() instanceof ArmorItem armor
 				&& armor.getType().getSlot() == slot;
 	}

@@ -43,8 +43,8 @@ public final class WornArmorState {
 	}
 
 	private static ArmorAffixSelection build(ServerPlayer player) {
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()
-				|| !Config.STAR_PRISM_ENABLED.get()) {
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()
+				|| !StarPrismConfig.enabled()) {
 			return ArmorAffixSelection.select(Map.of(), 1);
 		}
 		Map<EquipmentSlot, List<String>> worn = new EnumMap<>(EquipmentSlot.class);
@@ -52,12 +52,12 @@ public final class WornArmorState {
 			List<String> ids = new ArrayList<>();
 			ItemStack equipment = player.getItemBySlot(slot);
 			if (EximusEquipmentData.isValid(equipment)
-					&& EximusEquipmentData.upgradeLevel(equipment) >= 1) {
-				for (int prismSlot = 0; prismSlot < EximusEquipmentData.SLOT_COUNT; prismSlot++) {
+					&& EquipmentTypeResolver.category(equipment) == EquipmentCategory.ARMOR) {
+				for (int prismSlot = 0; prismSlot < ScriptedEquipmentRules.current().slots(EximusEquipmentData.upgradeLevel(equipment)); prismSlot++) {
 					StarPrismData.read(EximusEquipmentData.prism(equipment, prismSlot))
 							.ifPresent(data -> {
 								String id = data.affix(EquipmentCategory.ARMOR);
-								StarPrismAffix affix = StarPrismAffixes.find(id);
+								StarPrismAffix affix = ScriptedEquipmentRules.current().affix(id);
 								if (affix != null
 										&& affix.category() == EquipmentCategory.ARMOR) {
 									ids.add(id);

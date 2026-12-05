@@ -38,8 +38,8 @@ public final class StarPrismService {
 	}
 
 	public static boolean processMainHand(ServerPlayer player) {
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()
-				|| !Config.STAR_PRISM_ENABLED.get()) {
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()
+				|| !StarPrismConfig.enabled()) {
 			return false;
 		}
 		ItemStack stack = player.getItemInHand(InteractionHand.MAIN_HAND);

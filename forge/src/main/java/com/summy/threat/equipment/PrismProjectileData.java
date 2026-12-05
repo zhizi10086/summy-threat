@@ -15,7 +15,7 @@ public record PrismProjectileData(int schema, UUID shotId, int fixedLevel,
 	public static final int SCHEMA = 1;
 
 	public PrismProjectileData {
-		if (schema != SCHEMA || shotId == null || fixedLevel < 0 || fixedLevel > 2) {
+		if (schema != SCHEMA || shotId == null || fixedLevel < 0 || fixedLevel > EximusEquipmentData.MAX_LEVEL) {
 			throw new IllegalArgumentException("非法星渊投射物快照");
 		}
 	}
@@ -30,7 +30,7 @@ public record PrismProjectileData(int schema, UUID shotId, int fixedLevel,
 			return Optional.empty();
 		}
 		int fixedLevel = data.getByte("fixed_level");
-		if (fixedLevel < 0 || fixedLevel > 2) {
+		if (fixedLevel < 0 || fixedLevel > EximusEquipmentData.MAX_LEVEL) {
 			return Optional.empty();
 		}
 		CompoundTag affixes = data.getCompound("affixes");

@@ -167,6 +167,8 @@
   "summy_threat.tooltip.slot.1": "Slot 1",
   "summy_threat.tooltip.slot.2": "Slot 2",
   "summy_threat.tooltip.slot.locked": "Locked",
+  "summy_threat.tooltip.slot.extra": "Star Prism Slot %s",
+  "summy_threat.tooltip.slot.suspended": "Socketed, inactive (removable)",
   "summy_threat.tooltip.slot.empty": "Empty",
   "summy_threat.tooltip.attribute.melee_damage": "Melee Damage",
   "summy_threat.tooltip.attribute.arrow_damage": "Arrow Damage",

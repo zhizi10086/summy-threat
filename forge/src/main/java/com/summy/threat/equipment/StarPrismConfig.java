@@ -32,15 +32,15 @@ public final class StarPrismConfig {
 	}
 
 	public static boolean enabled() {
-		return read(Config.STAR_PRISM_ENABLED);
+		return ScriptedEquipmentRules.current().prismEnabled();
 	}
 
 	public static double weight(String affixId) {
 		ForgeConfigSpec.DoubleValue value = WEIGHTS.get(affixId);
 		if (value == null) {
-			return 0.0D;
+			return ScriptedEquipmentRules.current().weight(affixId, ScriptedEquipmentRules.current().customWeight(affixId));
 		}
-		return read(value);
+		return ScriptedEquipmentRules.current().weight(affixId, read(value));
 	}
 
 	public static double doubleValue(String key) {
@@ -48,7 +48,7 @@ public final class StarPrismConfig {
 		if (value == null) {
 			throw new IllegalArgumentException("未知星渊数值键：" + key);
 		}
-		return read(value);
+		return ScriptedEquipmentRules.current().number(key, read(value));
 	}
 
 	public static int intValue(String key) {
@@ -56,25 +56,21 @@ public final class StarPrismConfig {
 		if (value == null) {
 			throw new IllegalArgumentException("未知星渊整数键：" + key);
 		}
-		return Config.SPEC.isLoaded() ? value.get() : value.getDefault();
+		return (int) ScriptedEquipmentRules.current().number(key, EquipmentConfigValidation.read(value));
 	}
 
 	public static PrismRollSettings rollSettings() {
 		return new PrismRollSettings(
-				read(Config.STAR_PRISM_STANDARD_TIER_I_WEIGHT),
-				read(Config.STAR_PRISM_STANDARD_TIER_II_WEIGHT),
-				read(Config.STAR_PRISM_STANDARD_TIER_III_WEIGHT),
-				read(Config.STAR_PRISM_ADVANCED_TIER_I_WEIGHT),
-				read(Config.STAR_PRISM_ADVANCED_TIER_II_WEIGHT),
-				read(Config.STAR_PRISM_ADVANCED_TIER_III_WEIGHT));
+				EquipmentConfigValidation.value("standard_tier_i_weight", Config.STAR_PRISM_STANDARD_TIER_I_WEIGHT),
+				EquipmentConfigValidation.value("standard_tier_ii_weight", Config.STAR_PRISM_STANDARD_TIER_II_WEIGHT),
+				EquipmentConfigValidation.value("standard_tier_iii_weight", Config.STAR_PRISM_STANDARD_TIER_III_WEIGHT),
+				EquipmentConfigValidation.value("advanced_tier_i_weight", Config.STAR_PRISM_ADVANCED_TIER_I_WEIGHT),
+				EquipmentConfigValidation.value("advanced_tier_ii_weight", Config.STAR_PRISM_ADVANCED_TIER_II_WEIGHT),
+				EquipmentConfigValidation.value("advanced_tier_iii_weight", Config.STAR_PRISM_ADVANCED_TIER_III_WEIGHT));
 	}
 
 	public static StarPrismRoller.WeightProvider weightProvider() {
 		return affix -> weight(affix.id());
-	}
-
-	private static boolean read(ForgeConfigSpec.BooleanValue value) {
-		return Config.SPEC.isLoaded() ? value.get() : value.getDefault();
 	}
 
 	private static double read(ForgeConfigSpec.DoubleValue value) {

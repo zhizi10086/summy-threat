@@ -50,7 +50,7 @@ public final class EquipmentTypeResolver {
 				|| stack.getItem() instanceof TridentItem
 				|| stack.is(ItemTags.SWORDS)
 				|| stack.is(ItemTags.AXES);
-		return EquipmentCategory.resolve(armor, ranged, melee);
+		return ScriptedEquipmentRules.current().category(stack, EquipmentCategory.resolve(armor, ranged, melee));
 	}
 
 	public static String itemId(ItemStack stack) {

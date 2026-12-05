@@ -10,6 +10,8 @@ public final class EximusEquipmentData {
 	public static final String EQUIPMENT_ROOT = "summy_threat:eximus_upgrade";
 	public static final int SCHEMA = 1;
 	public static final int SLOT_COUNT = 2;
+	public static final int MAX_SLOTS = 8;
+	public static final int MAX_LEVEL = 16;
 
 	private EximusEquipmentData() {
 	}
@@ -27,7 +29,7 @@ public final class EximusEquipmentData {
 			return 0;
 		}
 		int level = root.getByte("upgrade_level");
-		return level >= 0 && level <= 2 ? level : 0;
+		return level >= 0 && level <= MAX_LEVEL ? level : 0;
 	}
 
 	public static boolean isValid(ItemStack stack) {
@@ -43,11 +45,11 @@ public final class EximusEquipmentData {
 			return false;
 		}
 		int level = root.getByte("upgrade_level");
-		if (level < 0 || level > 2) {
+		if (level < 0 || level > MAX_LEVEL) {
 			return false;
 		}
 		ListTag prisms = root.getList("prisms", Tag.TAG_COMPOUND);
-		return prisms.size() == SLOT_COUNT;
+		return prisms.size() >= SLOT_COUNT && prisms.size() <= MAX_SLOTS;
 	}
 
 	public static int prismCount(ItemStack stack) {
@@ -55,7 +57,7 @@ public final class EximusEquipmentData {
 	}
 
 	public static int prismCount(CompoundTag tag) {
-		return isValid(tag) ? SLOT_COUNT : 0;
+		return isValid(tag) ? root(tag).getList("prisms", Tag.TAG_COMPOUND).size() : 0;
 	}
 
 	public static ItemStack prism(ItemStack stack, int slot) {
@@ -64,7 +66,7 @@ public final class EximusEquipmentData {
 	}
 
 	public static CompoundTag prismTag(CompoundTag tag, int slot) {
-		if (!isValid(tag) || slot < 0 || slot >= SLOT_COUNT) {
+		if (slot < 0 || slot >= prismCount(tag)) {
 			return new CompoundTag();
 		}
 		ListTag prisms = root(tag).getList("prisms", Tag.TAG_COMPOUND);
@@ -80,15 +82,16 @@ public final class EximusEquipmentData {
 
 	public static CompoundTag withPrism(CompoundTag input, int slot, CompoundTag prism) {
 		CompoundTag out = input == null ? new CompoundTag() : input.copy();
-		if (slot < 0 || slot >= SLOT_COUNT) {
-			throw new IllegalArgumentException("星渊槽索引必须在 0~1");
+		if (slot < 0 || slot >= MAX_SLOTS) {
+			throw new IllegalArgumentException("星渊槽索引越界");
 		}
 		CompoundTag root = ensureRoot(out);
 		ListTag prisms = root.getList("prisms", Tag.TAG_COMPOUND);
-		if (prisms.size() != SLOT_COUNT) {
+		if (prisms.size() < SLOT_COUNT) {
 			prisms = emptyPrismList();
 			root.put("prisms", prisms);
 		}
+		while (prisms.size() <= slot) prisms.add(new CompoundTag());
 		prisms.set(slot, prism == null ? new CompoundTag() : prism.copy());
 		return out;
 	}
@@ -100,15 +103,15 @@ public final class EximusEquipmentData {
 	}
 
 	public static CompoundTag withUpgradeLevel(CompoundTag input, int level) {
-		if (level < 0 || level > 2) {
-			throw new IllegalArgumentException("升级等级必须在 0~2");
+		if (level < 0 || level > MAX_LEVEL) {
+			throw new IllegalArgumentException("升级等级越界");
 		}
 		CompoundTag out = input == null ? new CompoundTag() : input.copy();
 		CompoundTag root = ensureRoot(out);
 		root.putInt("schema", SCHEMA);
 		root.putByte("upgrade_level", (byte) level);
 		ListTag prisms = root.getList("prisms", Tag.TAG_COMPOUND);
-		if (prisms.size() != SLOT_COUNT) {
+		if (prisms.size() < SLOT_COUNT) {
 			root.put("prisms", emptyPrismList());
 		}
 		return out;
@@ -120,10 +123,13 @@ public final class EximusEquipmentData {
 	}
 
 	public static int firstEmptySlot(CompoundTag tag) {
+		return firstEmptySlot(tag, Math.min(upgradeLevel(tag), SLOT_COUNT));
+	}
+
+	public static int firstEmptySlot(CompoundTag tag, int available) {
 		if (!isValid(tag)) {
 			return -1;
 		}
-		int available = upgradeLevel(tag) >= 2 ? SLOT_COUNT : Math.min(1, SLOT_COUNT);
 		for (int slot = 0; slot < available; slot++) {
 			if (prismTag(tag, slot).isEmpty()) {
 				return slot;
@@ -144,7 +150,9 @@ public final class EximusEquipmentData {
 			return out;
 		}
 		CompoundTag root = root(out);
-		root.put("prisms", emptyPrismList());
+		ListTag empty = emptyPrismList();
+		while (empty.size() < prismCount(out)) empty.add(new CompoundTag());
+		root.put("prisms", empty);
 		return out;
 	}
 

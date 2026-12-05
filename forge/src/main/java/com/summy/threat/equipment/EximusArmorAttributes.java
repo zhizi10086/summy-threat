@@ -38,12 +38,13 @@ public final class EximusArmorAttributes {
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)
 	public static void onItemAttributes(ItemAttributeModifierEvent event) {
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()
-				|| EximusEquipmentData.upgradeLevel(event.getItemStack()) < 1) {
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()
+				|| ScriptedEquipmentRules.current().effectiveLevel(EximusEquipmentData.upgradeLevel(event.getItemStack())) < 1) {
 			return;
 		}
 		ItemStack stack = event.getItemStack();
-		if (!(stack.getItem() instanceof ArmorItem armor)
+		if (EquipmentTypeResolver.category(stack) != EquipmentCategory.ARMOR
+				|| !(stack.getItem() instanceof ArmorItem armor)
 				|| event.getSlotType() != armor.getType().getSlot()) {
 			return;
 		}
@@ -52,13 +53,13 @@ public final class EximusArmorAttributes {
 			return;
 		}
 		event.addModifier(Attributes.ARMOR, modifier(ARMOR_IDS[index],
-				"summy_threat:eximus_armor/" + event.getSlotType().getName(), ARMOR_BONUS));
+				"summy_threat:eximus_armor/" + event.getSlotType().getName(), ScriptedEquipmentRules.current().number("armor_bonus", ARMOR_BONUS)));
 		event.addModifier(Attributes.ARMOR_TOUGHNESS, modifier(TOUGHNESS_IDS[index],
 				"summy_threat:eximus_toughness/" + event.getSlotType().getName(),
-				TOUGHNESS_BONUS));
+				ScriptedEquipmentRules.current().number("toughness_bonus", TOUGHNESS_BONUS)));
 		event.addModifier(Attributes.KNOCKBACK_RESISTANCE, modifier(KNOCKBACK_IDS[index],
 				"summy_threat:eximus_knockback/" + event.getSlotType().getName(),
-				KNOCKBACK_BONUS));
+				ScriptedEquipmentRules.current().number("knockback_bonus", KNOCKBACK_BONUS)));
 	}
 
 	@SubscribeEvent
@@ -109,21 +110,22 @@ public final class EximusArmorAttributes {
 			return;
 		}
 		removeSlot(entity, slot);
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()) {
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()) {
 			return;
 		}
 		ItemStack stack = entity.getItemBySlot(slot);
-		if (EximusEquipmentData.upgradeLevel(stack) < 1
+		if (ScriptedEquipmentRules.current().effectiveLevel(EximusEquipmentData.upgradeLevel(stack)) < 1
+				|| EquipmentTypeResolver.category(stack) != EquipmentCategory.ARMOR
 				|| !(stack.getItem() instanceof ArmorItem armor)
 				|| armor.getType().getSlot() != slot) {
 			return;
 		}
 		add(entity, Attributes.ARMOR, modifier(ARMOR_IDS[index],
-				"summy_threat:eximus_armor_manual/" + slot.getName(), ARMOR_BONUS));
+				"summy_threat:eximus_armor_manual/" + slot.getName(), ScriptedEquipmentRules.current().number("armor_bonus", ARMOR_BONUS)));
 		add(entity, Attributes.ARMOR_TOUGHNESS, modifier(TOUGHNESS_IDS[index],
-				"summy_threat:eximus_toughness_manual/" + slot.getName(), TOUGHNESS_BONUS));
+				"summy_threat:eximus_toughness_manual/" + slot.getName(), ScriptedEquipmentRules.current().number("toughness_bonus", TOUGHNESS_BONUS)));
 		add(entity, Attributes.KNOCKBACK_RESISTANCE, modifier(KNOCKBACK_IDS[index],
-				"summy_threat:eximus_knockback_manual/" + slot.getName(), KNOCKBACK_BONUS));
+				"summy_threat:eximus_knockback_manual/" + slot.getName(), ScriptedEquipmentRules.current().number("knockback_bonus", KNOCKBACK_BONUS)));
 	}
 
 	private static void removeSlot(LivingEntity entity, EquipmentSlot slot) {

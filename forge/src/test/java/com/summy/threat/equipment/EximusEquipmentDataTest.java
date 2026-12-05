@@ -9,6 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EximusEquipmentDataTest {
 	@Test
+	void extendedSlotSurvivesLevelRewriteAndCanBeRecoveredFromStorage() {
+		CompoundTag prism = new CompoundTag();
+		prism.putString("ExternalData", "keep-extra-slot");
+		CompoundTag expanded = EximusEquipmentData.withPrism(
+				EximusEquipmentData.withUpgradeLevel(new CompoundTag(), 1), 2, prism);
+		CompoundTag upgraded = EximusEquipmentData.withUpgradeLevel(expanded, 2);
+		assertTrue(EximusEquipmentData.isValid(upgraded));
+		assertEquals(3, EximusEquipmentData.prismCount(upgraded));
+		assertEquals(prism, EximusEquipmentData.prismTag(upgraded, 2));
+		assertTrue(EximusEquipmentData.prismTag(EximusEquipmentData.clearPrisms(upgraded), 2).isEmpty());
+	}
+	@Test
 	void upgradeOneCreatesTwoSlotsAndPreservesUnknownRootData() {
 		CompoundTag input = new CompoundTag();
 		input.putString("ExternalData", "keep-me");

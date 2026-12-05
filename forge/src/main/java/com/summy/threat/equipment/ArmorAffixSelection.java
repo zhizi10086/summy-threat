@@ -40,7 +40,7 @@ public final class ArmorAffixSelection {
 		int limit = Math.max(1, Math.min(4, basicStackLimit));
 		for (EquipmentSlot slot : PRIORITY) {
 			for (String id : worn.getOrDefault(slot, List.of())) {
-				StarPrismAffix affix = StarPrismAffixes.find(id);
+				StarPrismAffix affix = ScriptedEquipmentRules.current().affix(id);
 				if (affix == null || affix.category() != EquipmentCategory.ARMOR) {
 					continue;
 				}

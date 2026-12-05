@@ -17,8 +17,10 @@ public final class EquipmentClientConfig {
 
 	public static CompoundTag captureServer() {
 		CompoundTag root = new CompoundTag();
+		var rules = com.summy.threat.scaling.ScriptedThreatRules.active().equipment();
+		root.put("scripted", rules.encode());
 		CompoundTag equipment = new CompoundTag();
-		equipment.putBoolean("enable", read(Config.EXIMUS_EQUIPMENT_ENABLED));
+		equipment.putBoolean("enable", rules.equipmentEnabled());
 		equipment.putInt("emergency_mending_cooldown_ticks",
 				read(Config.EMERGENCY_MENDING_COOLDOWN_TICKS));
 		equipment.putDouble("emergency_mending_heal_percent",
@@ -46,7 +48,7 @@ public final class EquipmentClientConfig {
 		root.put("eximus_equipment", equipment);
 
 		CompoundTag prism = new CompoundTag();
-		prism.putBoolean("enable", read(Config.STAR_PRISM_ENABLED));
+		prism.putBoolean("enable", rules.prismEnabled());
 		prism.putDouble("standard_tier_i_weight",
 				read(Config.STAR_PRISM_STANDARD_TIER_I_WEIGHT));
 		prism.putDouble("standard_tier_ii_weight",
@@ -104,8 +106,12 @@ public final class EquipmentClientConfig {
 			}
 		}
 		snapshot = new Snapshot(equipment.getBoolean("enable"),
-				prism.getBoolean("enable"), Map.copyOf(doubles), Map.copyOf(integers));
+				prism.getBoolean("enable"), Map.copyOf(doubles), Map.copyOf(integers),
+				ScriptedEquipmentRules.decode(root.getCompound("scripted"), equipment.getBoolean("enable"), prism.getBoolean("enable")));
 	}
+
+	public static ScriptedEquipmentRules rules() { return snapshot.rules(); }
+	public static void clear() { snapshot = Snapshot.empty(); }
 
 	public static boolean equipmentEnabled() {
 		return snapshot.equipmentEnabled();
@@ -116,6 +122,10 @@ public final class EquipmentClientConfig {
 	}
 
 	public static double doubleValue(String key) {
+		return rules().number(valueKey(key), baseDoubleValue(key));
+	}
+
+	private static double baseDoubleValue(String key) {
 		Double value = snapshot.doubles().get(key);
 		if (value != null) {
 			return value;
@@ -124,6 +134,14 @@ public final class EquipmentClientConfig {
 	}
 
 	public static int intValue(String key) {
+		return (int) rules().number(valueKey(key), baseIntValue(key));
+	}
+
+	private static String valueKey(String key) {
+		return key.startsWith("star.value.") ? key.substring(11) : key.startsWith("equipment.") ? key.substring(10) : key;
+	}
+
+	private static int baseIntValue(String key) {
 		Integer value = snapshot.integers().get(key);
 		if (value != null) {
 			return value;
@@ -173,10 +191,6 @@ public final class EquipmentClientConfig {
 		};
 	}
 
-	private static boolean read(ForgeConfigSpec.BooleanValue value) {
-		return Config.SPEC.isLoaded() ? value.get() : value.getDefault();
-	}
-
 	private static int read(ForgeConfigSpec.IntValue value) {
 		return Config.SPEC.isLoaded() ? value.get() : value.getDefault();
 	}
@@ -186,9 +200,9 @@ public final class EquipmentClientConfig {
 	}
 
 	private record Snapshot(boolean equipmentEnabled, boolean starPrismEnabled,
-			Map<String, Double> doubles, Map<String, Integer> integers) {
+			Map<String, Double> doubles, Map<String, Integer> integers, ScriptedEquipmentRules rules) {
 		private static Snapshot empty() {
-			return new Snapshot(false, false, Map.of(), Map.of());
+			return new Snapshot(false, false, Map.of(), Map.of(), ScriptedEquipmentRules.EMPTY);
 		}
 	}
 }

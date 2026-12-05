@@ -24,7 +24,7 @@ public final class EquipmentRules {
 
 	public static boolean canUpgrade(CompoundTag equipment, int targetLevel,
 			EquipmentCategory category) {
-		if (!categoryEnabled(category) || targetLevel < 1 || targetLevel > 2) {
+		if (!categoryEnabled(category) || targetLevel < 1 || targetLevel > ScriptedEquipmentRules.current().maxLevel()) {
 			return false;
 		}
 		if (!hasEquipmentData(equipment)) {
@@ -54,16 +54,17 @@ public final class EquipmentRules {
 			return -1;
 		}
 		String incoming = prismData.affix(category);
-		StarPrismAffix affix = StarPrismAffixes.find(incoming);
+		StarPrismAffix affix = ScriptedEquipmentRules.current().affix(incoming);
 		if (affix == null || affix.category() != category) {
 			return -1;
 		}
 
-		int empty = EximusEquipmentData.firstEmptySlot(equipment);
+		int available = ScriptedEquipmentRules.current().slots(EximusEquipmentData.upgradeLevel(equipment));
+		int empty = EximusEquipmentData.firstEmptySlot(equipment, available);
 		if (empty < 0) {
 			return -1;
 		}
-		for (int slot = 0; slot < EximusEquipmentData.SLOT_COUNT; slot++) {
+		for (int slot = 0; slot < available; slot++) {
 			CompoundTag existing = EximusEquipmentData.prismTag(equipment, slot);
 			if (existing.isEmpty()) {
 				continue;

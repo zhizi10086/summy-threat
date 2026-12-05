@@ -75,24 +75,24 @@ public final class EximusArmorPassives {
 	}
 
 	private static void applyMending(ServerPlayer player) {
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()
 				|| !hasFixed(player, EquipmentSlot.CHEST)
 				|| !EquipmentConfigValidation.emergencyMendingValid()
 				|| player.isDeadOrDying() || player.getHealth() >= player.getMaxHealth()) {
 			return;
 		}
 		PlayerEquipmentCooldowns.set(player, "emergency_mending",
-				Config.EMERGENCY_MENDING_COOLDOWN_TICKS.get());
-		double amount = Math.max(Config.EMERGENCY_MENDING_HEAL_MIN.get(),
-				Math.min(Config.EMERGENCY_MENDING_HEAL_MAX.get(),
+				(int) EquipmentConfigValidation.value("emergency_mending_cooldown_ticks", Config.EMERGENCY_MENDING_COOLDOWN_TICKS));
+		double amount = Math.max(EquipmentConfigValidation.value("emergency_mending_heal_min", Config.EMERGENCY_MENDING_HEAL_MIN),
+				Math.min(EquipmentConfigValidation.value("emergency_mending_heal_max", Config.EMERGENCY_MENDING_HEAL_MAX),
 						player.getMaxHealth()
-								* Config.EMERGENCY_MENDING_HEAL_PERCENT.get() / 100.0D));
+								* EquipmentConfigValidation.value("emergency_mending_heal_percent", Config.EMERGENCY_MENDING_HEAL_PERCENT) / 100.0D));
 		player.setHealth(Math.min(player.getMaxHealth(), player.getHealth() + (float) amount));
 	}
 
 	private static void tickHelmet(ServerPlayer player) {
 		MobEffectInstance current = player.getEffect(MobEffects.NIGHT_VISION);
-		boolean enabled = Config.SPEC.isLoaded() && Config.EXIMUS_EQUIPMENT_ENABLED.get()
+		boolean enabled = Config.SPEC.isLoaded() && ScriptedEquipmentRules.current().equipmentEnabled()
 				&& hasFixed(player, EquipmentSlot.HEAD);
 		if (!enabled) {
 			if (current != null && current.isAmbient() && !current.isVisible()) {
@@ -111,7 +111,10 @@ public final class EximusArmorPassives {
 
 	private static boolean hasFixed(ServerPlayer player, EquipmentSlot slot) {
 		ItemStack stack = player.getItemBySlot(slot);
-		return EximusEquipmentData.upgradeLevel(stack) >= 2
+		String ability = slot == EquipmentSlot.HEAD ? "clear_sight" : "emergency_mending";
+		return ScriptedEquipmentRules.current().equipmentEnabled()
+				&& ScriptedEquipmentRules.current().ability(ability, EximusEquipmentData.upgradeLevel(stack))
+				&& EquipmentTypeResolver.category(stack) == EquipmentCategory.ARMOR
 				&& stack.getItem() instanceof ArmorItem armor
 				&& armor.getType().getSlot() == slot;
 	}

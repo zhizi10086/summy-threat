@@ -38,7 +38,7 @@ public final class WeaponRuntimeService {
 		for (WeaponRuntimeState state : STATES.values()) {
 			if (state.sharedMarkActive(target, now)) {
 				event.setAmount((float) (event.getAmount()
-						* (1.0D + Config.SHARED_MARK_DAMAGE_PERCENT.get() / 100.0D)));
+						* (1.0D + EquipmentConfigValidation.value("shared_mark_damage_percent", Config.SHARED_MARK_DAMAGE_PERCENT) / 100.0D)));
 				return;
 			}
 		}
@@ -49,7 +49,7 @@ public final class WeaponRuntimeService {
 		if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)) {
 			return;
 		}
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()) {
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()) {
 			clear(player);
 			return;
 		}
@@ -123,7 +123,7 @@ public final class WeaponRuntimeService {
 			return;
 		}
 		int duration = Config.SPEC.isLoaded()
-				? Config.SHARED_MARK_DURATION_TICKS.get() : 80;
+				? (int) EquipmentConfigValidation.value("shared_mark_duration_ticks", Config.SHARED_MARK_DURATION_TICKS) : 80;
 		state(player).markHit(target.getUUID(), now(player), duration);
 	}
 
@@ -224,7 +224,7 @@ public final class WeaponRuntimeService {
 	}
 
 	private static boolean enabledInternal() {
-		return Config.SPEC.isLoaded() && Config.EXIMUS_EQUIPMENT_ENABLED.get()
-				&& Config.STAR_PRISM_ENABLED.get();
+		return Config.SPEC.isLoaded() && ScriptedEquipmentRules.current().equipmentEnabled()
+				&& StarPrismConfig.enabled();
 	}
 }

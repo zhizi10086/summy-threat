@@ -7,6 +7,17 @@ import java.util.Map;
 
 /** 只向脚本公开规则声明，不暴露重载事务的开始与提交。 */
 public final class SummyThreatRuleBindings {
+	public static void equipment(Map<?, ?> options) {
+		var draft = ThreatRuleReload.draft().equipment();
+		try { draft.edit(options); }
+		catch (IllegalArgumentException error) { draft.invalidate(); throw error; }
+	}
+	public static void prismAffix(String id, Map<?, ?> options) { prismAffix(id, options, null); }
+	public static void prismAffix(String id, Map<?, ?> options, com.summy.threat.equipment.ScriptedEquipmentRules.Hit hit) {
+		var draft = ThreatRuleReload.draft().equipment();
+		try { draft.affix(id, options, hit); }
+		catch (IllegalArgumentException error) { draft.invalidate(); throw error; }
+	}
 	private SummyThreatRuleBindings() { }
 
 	public static void category(String kind, Map<?, ?> options) { ThreatRuleReload.draft().category(kind, options); }

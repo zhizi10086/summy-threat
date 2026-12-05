@@ -48,22 +48,22 @@ public final class WeaponPlayerAttributes {
 			return;
 		}
 		clear(player);
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()
 				|| state == null) {
 			return;
 		}
 		if (EquipmentTypeResolver.category(player.getMainHandItem()) != EquipmentCategory.MELEE) {
 			return;
 		}
-		int level = EximusEquipmentData.upgradeLevel(player.getMainHandItem());
+		int level = ScriptedEquipmentRules.current().effectiveLevel(EximusEquipmentData.upgradeLevel(player.getMainHandItem()));
 		if (level < 1) {
 			return;
 		}
 
-		WeaponAffixSnapshot snapshot = Config.STAR_PRISM_ENABLED.get()
+		WeaponAffixSnapshot snapshot = StarPrismConfig.enabled()
 				? WeaponAffixSnapshot.read(player.getMainHandItem(), EquipmentCategory.MELEE)
 				: new WeaponAffixSnapshot(level, java.util.List.of());
-		int pursuitStacks = Config.STAR_PRISM_ENABLED.get()
+		int pursuitStacks = StarPrismConfig.enabled()
 				? state.activePursuitStacks(now(player),
 						StarPrismConfig.intValue("melee.abyssal_pursuit.reset_ticks"))
 				: 0;

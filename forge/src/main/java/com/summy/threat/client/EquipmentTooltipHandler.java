@@ -9,7 +9,6 @@ import com.summy.threat.equipment.EquipmentTypeResolver;
 import com.summy.threat.equipment.EximusEquipmentData;
 import com.summy.threat.equipment.EximusUpgradeValues;
 import com.summy.threat.equipment.StarPrismAffix;
-import com.summy.threat.equipment.StarPrismAffixes;
 import com.summy.threat.equipment.StarPrismData;
 import com.summy.threat.item.ModItems;
 import net.minecraft.ChatFormatting;
@@ -37,6 +36,7 @@ public final class EquipmentTooltipHandler {
 	@SubscribeEvent
 	public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
 		PlayerArmorRefill.setClientRules(ScriptedArmorRules.EMPTY);
+		EquipmentClientConfig.clear();
 	}
 	private static final int VALUE_COLOR = 0xD7DEE8;
 
@@ -74,7 +74,7 @@ public final class EquipmentTooltipHandler {
 		}
 		for (EquipmentCategory category : EquipmentCategory.values()) {
 			String id = data.affix(category);
-			StarPrismAffix affix = StarPrismAffixes.find(id);
+			StarPrismAffix affix = EquipmentClientConfig.rules().affix(id);
 			MutableComponent line = Component.empty()
 					.append(translation("summy_threat.tooltip.category." + category.id(),
 							ChatFormatting.GRAY))
@@ -100,20 +100,23 @@ public final class EquipmentTooltipHandler {
 		if (!EquipmentClientConfig.equipmentEnabled()) {
 			tooltip.add(translation("summy_threat.tooltip.equipment.disabled",
 					ChatFormatting.DARK_GRAY));
-			return;
 		}
-		int level = EximusEquipmentData.upgradeLevel(stack);
+		var rules = EquipmentClientConfig.rules();
+		int level = rules.effectiveLevel(EximusEquipmentData.upgradeLevel(stack));
 		EquipmentCategory category = EquipmentTypeResolver.category(stack);
-		addWeaponAttributeLines(tooltip, stack, category);
-		addFixedAbilityLines(tooltip, stack, category, level);
-		for (int slot = 0; slot < EximusEquipmentData.SLOT_COUNT; slot++) {
-			MutableComponent line = Component.translatable("summy_threat.tooltip.slot." + (slot + 1))
-					.withStyle(ChatFormatting.GRAY);
+		if (EquipmentClientConfig.equipmentEnabled()) {
+			if (level > 0) addWeaponAttributeLines(tooltip, stack, category);
+			addFixedAbilityLines(tooltip, stack, category, level);
+		}
+		int available = EquipmentClientConfig.equipmentEnabled() && EquipmentClientConfig.starPrismEnabled() && category != null ? rules.slots(level) : 0;
+		for (int slot = 0; slot < Math.max(EximusEquipmentData.prismCount(stack), rules.highestSlotCount()); slot++) {
+			MutableComponent line = (slot < 2 ? Component.translatable("summy_threat.tooltip.slot." + (slot + 1))
+					: Component.translatable("summy_threat.tooltip.slot.extra", slot + 1)).withStyle(ChatFormatting.GRAY);
 			ItemStack prism = EximusEquipmentData.prism(stack, slot);
 			StarPrismData data = StarPrismData.read(prism).orElse(null);
-			if (slot >= level) {
+			if (slot >= available) {
 				line.append(Component.literal("：").withStyle(ChatFormatting.DARK_GRAY))
-						.append(translation("summy_threat.tooltip.slot.locked",
+						.append(translation(prism.isEmpty() ? "summy_threat.tooltip.slot.locked" : "summy_threat.tooltip.slot.suspended",
 								ChatFormatting.DARK_GRAY));
 			} else if (data == null) {
 				line.append(Component.literal("：").withStyle(ChatFormatting.DARK_GRAY))
@@ -121,7 +124,7 @@ public final class EquipmentTooltipHandler {
 								ChatFormatting.DARK_GRAY));
 			} else {
 				StarPrismAffix affix = category == null ? null
-						: StarPrismAffixes.find(data.affix(category));
+						: EquipmentClientConfig.rules().affix(data.affix(category));
 				line.append(Component.literal("：").withStyle(ChatFormatting.DARK_GRAY));
 				if (affix == null) {
 					line.append(translation("summy_threat.tooltip.affix.unavailable",
@@ -147,12 +150,15 @@ public final class EquipmentTooltipHandler {
 			line.append(Component.literal("[" + affix.tier().name() + "] ")
 					.withStyle(style -> style.withColor(affix.tier().color())));
 		}
-		line.append(Component.translatable("summy_threat.star_prism.affix." + affix.id())
-				.withStyle(style -> style.withColor(affix.tier().color())));
+		String custom = EquipmentClientConfig.rules().customName(affix.id());
+		line.append((custom.isEmpty() ? Component.translatable("summy_threat.star_prism.affix." + affix.id())
+				: Component.literal(custom)).withStyle(style -> style.withColor(affix.tier().color())));
 		return line;
 	}
 
 	private static Component affixValues(StarPrismAffix affix) {
+		String description = EquipmentClientConfig.rules().customDescription(affix.id());
+		if (affix.id().contains(":")) return Component.literal(description).withStyle(ChatFormatting.GRAY);
 		String key = "summy_threat.tooltip.value." + affix.id();
 		return switch (affix.id()) {
 			case "astral_plating" -> value(key,
@@ -283,10 +289,10 @@ public final class EquipmentTooltipHandler {
 		return switch (category) {
 			case ARMOR -> List.of();
 			// 攻速有真正的装备属性，由原版或属性提示模组显示。
-			case MELEE -> List.of(weaponBonus("melee_damage", EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER));
+			case MELEE -> List.of(weaponBonus("melee_damage", EquipmentClientConfig.rules().number("melee_damage_multiplier", EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER)));
 			case RANGED -> List.of(
-					weaponBonus("arrow_damage", EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER),
-					weaponBonus("arrow_speed", EximusUpgradeValues.RANGED_VELOCITY_MULTIPLIER));
+					weaponBonus("arrow_damage", EquipmentClientConfig.rules().number("ranged_damage_multiplier", EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER)),
+					weaponBonus("arrow_speed", EquipmentClientConfig.rules().number("ranged_velocity_multiplier", EximusUpgradeValues.RANGED_VELOCITY_MULTIPLIER)));
 		};
 	}
 
@@ -363,12 +369,12 @@ public final class EquipmentTooltipHandler {
 
 	private static void addFixedAbilityLines(List<Component> tooltip, ItemStack stack,
 			EquipmentCategory category, int level) {
-		if (level < 2 || category == null) {
+		if (category == null) {
 			return;
 		}
 		String abilityKey = fixedAbilityNameKey(category,
 				LivingEntity.getEquipmentSlotForItem(stack));
-		if (abilityKey != null) {
+		if (abilityKey != null && EquipmentClientConfig.rules().ability(abilityKey.substring(abilityKey.lastIndexOf('.') + 1), level)) {
 			EquipmentSlot slot = LivingEntity.getEquipmentSlotForItem(stack);
 			tooltip.add(Component.translatable(abilityKey)
 					.withStyle(ChatFormatting.GOLD));

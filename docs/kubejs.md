@@ -186,6 +186,37 @@ SummyThreatRules.entity('iceandfire:fire_dragon', {
 })
 ```
 
+### 卓越升级与星渊棱晶
+
+同样在 `server_scripts` 顶层声明。无声明时沿用原来的两阶、双槽、材料和词条。以下示例增加第三阶、开放第三个槽，并为近战新增一个命中词条。
+
+```js
+SummyThreatRules.equipment({
+  maxLevel: 3,
+  slots: { 3: 3 },
+  items: { 'minecraft:stick': 'melee', '#pack:excluded_tools': 'disabled' },
+  operations: { upgrade_i: { addition: 'minecraft:quartz' } },
+  abilities: { star_brand: 3 },
+  values: { armor_bonus: 4, 'armor.astral_plating.armor_value_per_stack': 5 },
+  pools: { melee: ['prism_edge', 'arcane_edge', 'pack:edge'] },
+  weights: { 'pack:edge': 2 },
+  tiers: { 'pack:edge': 't1' }
+})
+
+SummyThreatRules.prismAffix('pack:edge', {
+  category: 'melee', tier: 't2', name: '练习锋刃',
+  description: '命中时附加 3 点伤害。', value: 3
+}, (wearer, victim, source, amount, value) => amount + value)
+```
+
+- `equipment`、`prism` 控制子系统开关。`maxLevel` 范围为 0～16，`slots` 每阶可设置 0～8 个槽。未填 I、II 阶分别为 1、2 槽；III 阶起继承最近一阶的槽数。已保存阶数和棱晶不随重载改写。
+- `items` 的键为物品 ID 或 `#标签`，值为 `armor`、`melee`、`ranged` 或 `disabled`。物品 ID 优先；重复命中多个标签时按标签 ID 排序取首项。原版护甲槽、投射物及既有武器适配的运行条件仍适用；加入物品不会为其添加发射能力。
+- `operations` 支持 `upgrade_i`、`upgrade_ii`、`embed_prism`、`refresh_standard`、`refresh_advanced`、`disassemble_all`。`upgrade_ii` 用于 I 以上的逐阶升级。可改 `template`、`addition` 和 `enabled`；模板与材料可用物品 ID 或 `#标签`，`addition: "empty"` 表示空格，镶嵌材料固定为棱晶。拆卸可加自定义材料组合，原版回响碎片 + 紫水晶碎片始终可拆回所有已镶嵌棱晶。
+- `abilities` 以最早生效阶段设置固定能力，`0` 停用。键：`clear_sight`、`emergency_mending`、`slowness_guard`、`star_stride`、`durability`、`star_brand`、`far_star_mark`。固定属性键为 `armor_bonus`、`toughness_bonus`、`knockback_bonus`、`melee_damage_multiplier`、`melee_attack_speed_bonus`、`ranged_damage_multiplier`、`ranged_velocity_multiplier`。例如伤害 `1.1` 是 1.1 倍、攻速 `0.1` 是加 10%。其余 `values` 沿用服务端 `equipment` 下各键的相对路径：能力数值去掉 `eximus_equipment.` 前缀，星渊词条数值去掉 `star_prism.values.` 前缀，刷新品级权重使用 `standard_tier_i_weight` 等六个原键。自定义词条数值可用 `custom.pack:edge` 覆盖。
+- `pools` 可替换一系的随机池，空数组关闭该系抽取；三系都有候选才会揭示或刷新。`weights` 为抽取权重，`0` 只禁止后续抽取。`affixes: { id: false }` 则暂停词条。`tiers` 接受 `t1`、`t2`、`t3`，影响抽取和颜色。未指定的自定义词条权重为 0。
+- `prismAffix` 可提供客户端显示名和描述。服务端可选回调返回本段伤害；近战主目标、远程投射物传受击目标，护甲传攻击者（无生物伤源可为 `null`）。异常或非法返回值保留进入该回调前的伤害。本入口只开放伤害回调。
+- 缩槽、关闭装备或移除词条后，受影响的旧棱晶暂停生效，仍可拆卸。恢复槽位及同名定义后可恢复效果。非法声明回滚整次重载，规则不写入 TOML。
+
 ## 服务端 SummyThreat
 
 读取：

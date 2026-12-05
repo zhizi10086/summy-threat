@@ -27,18 +27,19 @@ public final class ArmorDurabilityProtection {
 
 	public static int capFor(ItemStack stack, int requested, LivingEntity entity) {
 		if (entity == null || stack.isEmpty() || !Config.SPEC.isLoaded()
-				|| !Config.EXIMUS_EQUIPMENT_ENABLED.get()
+				|| !ScriptedEquipmentRules.current().equipmentEnabled()
 				|| !EquipmentConfigValidation.durabilityCapValid()
 				|| !(stack.getItem() instanceof ArmorItem)
-				|| EximusEquipmentData.upgradeLevel(stack) < 2) {
+				|| EquipmentTypeResolver.category(stack) != EquipmentCategory.ARMOR
+				|| !ScriptedEquipmentRules.current().ability("durability", EximusEquipmentData.upgradeLevel(stack))) {
 			return requested;
 		}
 		return capForState(stack.getMaxDamage(), requested,
 				entity instanceof ServerPlayer, true,
-				EximusEquipmentData.upgradeLevel(stack),
-				Config.ARMOR_DURABILITY_CAP_DIVISOR.get(),
-				Config.ARMOR_DURABILITY_CAP_MIN.get(),
-				Config.ARMOR_DURABILITY_CAP_MAX.get());
+				2,
+				(int) EquipmentConfigValidation.value("armor_durability_cap_divisor", Config.ARMOR_DURABILITY_CAP_DIVISOR),
+				(int) EquipmentConfigValidation.value("armor_durability_cap_min", Config.ARMOR_DURABILITY_CAP_MIN),
+				(int) EquipmentConfigValidation.value("armor_durability_cap_max", Config.ARMOR_DURABILITY_CAP_MAX));
 	}
 
 	static int capForState(int maxDamage, int requested, boolean serverPlayer,

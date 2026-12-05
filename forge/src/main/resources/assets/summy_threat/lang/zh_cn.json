@@ -167,6 +167,8 @@
   "summy_threat.tooltip.slot.1": "槽位 1",
   "summy_threat.tooltip.slot.2": "槽位 2",
   "summy_threat.tooltip.slot.locked": "尚未开放",
+  "summy_threat.tooltip.slot.extra": "星渊槽 %s",
+  "summy_threat.tooltip.slot.suspended": "已镶嵌，暂停生效（可拆卸）",
   "summy_threat.tooltip.slot.empty": "空",
   "summy_threat.tooltip.attribute.melee_damage": "近战伤害",
   "summy_threat.tooltip.attribute.arrow_damage": "箭矢伤害",

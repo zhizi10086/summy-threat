@@ -95,7 +95,8 @@ public final class ArmorAffixEffects {
 			return;
 		}
 		DamageSource source = event.getSource();
-		float amount = event.getAmount();
+		float amount = (float) ScriptedEquipmentRules.current().applyHits(active.counts().keySet().stream().sorted().toList(),
+				player, source.getEntity() instanceof LivingEntity attacker ? attacker : null, source, event.getAmount());
 
 		if (active.has("projectile_ward") && source.is(DamageTypeTags.IS_PROJECTILE)) {
 			amount *= multiplier("armor.projectile_ward.reduction_percent");
@@ -265,8 +266,8 @@ public final class ArmorAffixEffects {
 	}
 
 	private static ArmorAffixSelection active(ServerPlayer player) {
-		if (!Config.SPEC.isLoaded() || !Config.EXIMUS_EQUIPMENT_ENABLED.get()
-				|| !Config.STAR_PRISM_ENABLED.get()) {
+		if (!Config.SPEC.isLoaded() || !ScriptedEquipmentRules.current().equipmentEnabled()
+				|| !StarPrismConfig.enabled()) {
 			return ArmorAffixSelection.select(Map.of(), 1);
 		}
 		return WornArmorState.selection(player);

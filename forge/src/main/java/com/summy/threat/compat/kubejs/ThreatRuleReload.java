@@ -67,15 +67,15 @@ public final class ThreatRuleReload {
 		var previous = ScriptedThreatRules.active();
 		boolean refreshMonsters = rules.hasMonsterRules() || previous.hasMonsterRules();
 		boolean refreshArmor = !rules.armorItems().isEmpty() || !previous.armorItems().isEmpty();
+		boolean refreshEquipment = !rules.equipment().isEmpty() || !previous.equipment().isEmpty();
 		ScriptedThreatRules.install(rules);
 		var server = ServerLifecycleHooks.getCurrentServer();
-		if (server != null && (refreshMonsters || refreshArmor)) server.execute(() -> {
+		if (server != null && (refreshMonsters || refreshArmor || refreshEquipment)) server.execute(() -> {
 			if (ServerLifecycleHooks.getCurrentServer() == server && ScriptedThreatRules.active() == rules) {
 				if (refreshMonsters) MonsterScaler.refreshScriptedRules(server);
-				if (refreshArmor) {
-					PlayerArmorRefill.refreshAll(server);
-					ModNetwork.broadcastRegistry(server);
-				}
+				if (refreshArmor) PlayerArmorRefill.refreshAll(server);
+				if (refreshEquipment) com.summy.threat.equipment.EquipmentRuleRefresh.refresh(server);
+				if (refreshArmor || refreshEquipment) ModNetwork.broadcastRegistry(server);
 			}
 		});
 	}

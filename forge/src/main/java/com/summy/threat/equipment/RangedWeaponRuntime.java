@@ -165,13 +165,13 @@ public final class RangedWeaponRuntime {
 			return;
 		}
 		PrismProjectileData data = PrismProjectileData.read(arrow.getPersistentData()).orElse(null);
-		if (data == null) {
+		if (data == null || !ScriptedEquipmentRules.current().equipmentEnabled()) {
 			return;
 		}
 		if (!(owner instanceof ServerPlayer player)) {
-			if (data.fixedLevel() >= 1) {
+			if (ScriptedEquipmentRules.current().effectiveLevel(data.fixedLevel()) >= 1) {
 				event.setAmount((float) (event.getAmount()
-						* EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER));
+						* ScriptedEquipmentRules.current().number("ranged_damage_multiplier", EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER)));
 			}
 			return;
 		}
@@ -180,8 +180,8 @@ public final class RangedWeaponRuntime {
 						data.markCapable(), now(player)));
 		WeaponAffixSnapshot snapshot = snapshot(data);
 		double amount = event.getAmount();
-		if (data.fixedLevel() >= 1) {
-			amount *= EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER;
+		if (ScriptedEquipmentRules.current().effectiveLevel(data.fixedLevel()) >= 1) {
+			amount *= ScriptedEquipmentRules.current().number("ranged_damage_multiplier", EximusUpgradeValues.RANGED_DAMAGE_MULTIPLIER);
 		}
 		if (snapshot.has("starlit_bowstring")) {
 			amount *= 1.0D + StarPrismConfig.doubleValue(
@@ -196,12 +196,13 @@ public final class RangedWeaponRuntime {
 		if (pursuitPercent > 0.0D) {
 			amount *= 1.0D + pursuitPercent;
 		}
-		if (data.siderealAim() && state.claim("sidereal_aim")) {
+		if (snapshot.has("sidereal_aim") && data.siderealAim() && state.claim("sidereal_aim")) {
 			amount *= StarPrismConfig.doubleValue("ranged.sidereal_aim.multiplier");
 		}
-		if (data.terminalStarShot() && state.claim("terminal_star_shot")) {
+		if (snapshot.has("terminal_star_shot") && data.terminalStarShot() && state.claim("terminal_star_shot")) {
 			amount *= StarPrismConfig.doubleValue("ranged.terminal_star_shot.multiplier");
 		}
+		amount = ScriptedEquipmentRules.current().applyHits(snapshot.affixes(), player, event.getEntity(), event.getSource(), amount);
 		event.setAmount((float) amount);
 		if (snapshot.has("breach_star_arrow")) {
 			ArmorReductionContext.add(event.getEntity(), event.getSource(),
@@ -222,7 +223,7 @@ public final class RangedWeaponRuntime {
 		WeaponRuntimeService.addRangedPursuitStack(player, event.getEntity(),
 					state.weaponKey());
 		}
-		if (state.markCapable() && state.claim("mark")) {
+		if (state.markCapable() && ScriptedEquipmentRules.current().ability("far_star_mark", data.fixedLevel()) && state.claim("mark")) {
 			WeaponRuntimeService.markHit(player, event.getEntity());
 		}
 		if (snapshot.has("starlight_dew") && state.claim("starlight_dew")
@@ -322,14 +323,14 @@ public final class RangedWeaponRuntime {
 				continue;
 			}
 			PrismProjectileData data = PrismProjectileData.read(arrow.getPersistentData()).orElse(null);
-			if (data == null) {
+			if (data == null || !ScriptedEquipmentRules.current().equipmentEnabled()) {
 				continue;
 			}
 			boolean velocityApplied = data.velocityApplied();
 			boolean pierceApplied = data.pierceApplied();
 			if (!velocityApplied) {
 				double velocityMultiplier = initialVelocityMultiplier(
-						data.fixedLevel(), hasAffix(data, "comet_fletching"),
+						ScriptedEquipmentRules.current().effectiveLevel(data.fixedLevel()), hasAffix(data, "comet_fletching"),
 						StarPrismConfig.doubleValue(
 								"ranged.comet_fletching.velocity_percent"));
 				Vec3 velocity = arrow.getDeltaMovement().scale(velocityMultiplier);
@@ -353,7 +354,7 @@ public final class RangedWeaponRuntime {
 	static double initialVelocityMultiplier(int fixedLevel, boolean cometFletching,
 			double cometVelocityPercent) {
 		double multiplier = fixedLevel >= 1
-				? EximusUpgradeValues.RANGED_VELOCITY_MULTIPLIER : 1.0D;
+				? ScriptedEquipmentRules.current().number("ranged_velocity_multiplier", EximusUpgradeValues.RANGED_VELOCITY_MULTIPLIER) : 1.0D;
 		if (cometFletching) {
 			multiplier *= 1.0D + Math.max(0.0D, cometVelocityPercent) / 100.0D;
 		}
@@ -376,7 +377,7 @@ public final class RangedWeaponRuntime {
 				&& player.getRandom().nextDouble()
 				< StarPrismConfig.doubleValue("ranged.terminal_star_shot.chance_percent") / 100.0D;
 		RangedShotState state = new RangedShotState(shotId, sidereal, terminal,
-				snapshot.markCapable(), now(player),
+				ScriptedEquipmentRules.current().ability("far_star_mark", snapshot.level()), now(player),
 				WeaponRuntimeService.weaponKey(stack));
 		long tick = now(player);
 		SHOTS.put(shotId, state);
@@ -393,7 +394,7 @@ public final class RangedWeaponRuntime {
 		PrismProjectileData data = new PrismProjectileData(
 				PrismProjectileData.SCHEMA, pending.state().shotId(), snapshot.level(),
 				pending.armorAffix(), pending.meleeAffix(), joined(snapshot),
-				snapshot.markCapable(), pending.state().siderealAim(),
+				ScriptedEquipmentRules.current().ability("far_star_mark", snapshot.level()), pending.state().siderealAim(),
 				pending.state().terminalStarShot(), false, false);
 		PrismProjectileData.write(arrow.getPersistentData(), data);
 		PENDING_ARROWS.add(arrow);
@@ -441,7 +442,7 @@ public final class RangedWeaponRuntime {
 	}
 
 	private static WeaponAffixSnapshot snapshot(ItemStack stack) {
-		if (!Config.STAR_PRISM_ENABLED.get()) {
+		if (!StarPrismConfig.enabled()) {
 			return new WeaponAffixSnapshot(Math.max(1, EximusEquipmentData.upgradeLevel(
 					stack)), List.of());
 		}
@@ -450,8 +451,8 @@ public final class RangedWeaponRuntime {
 
 	private static WeaponAffixSnapshot categorySnapshot(ItemStack stack,
 			EquipmentCategory category) {
-		if (!Config.STAR_PRISM_ENABLED.get()) {
-			return new WeaponAffixSnapshot(Math.max(1, EximusEquipmentData.upgradeLevel(stack)),
+		if (!StarPrismConfig.enabled()) {
+			return new WeaponAffixSnapshot(Math.max(1, ScriptedEquipmentRules.current().effectiveLevel(EximusEquipmentData.upgradeLevel(stack))),
 					List.of());
 		}
 		return WeaponAffixSnapshot.read(stack, category);
@@ -472,7 +473,11 @@ public final class RangedWeaponRuntime {
 				}
 			}
 		}
-		return new WeaponAffixSnapshot(data.fixedLevel(), affixes);
+		return new WeaponAffixSnapshot(ScriptedEquipmentRules.current().effectiveLevel(data.fixedLevel()),
+				StarPrismConfig.enabled() ? affixes.stream().filter(id -> {
+					var affix = ScriptedEquipmentRules.current().affix(id);
+					return affix != null && affix.category() == EquipmentCategory.RANGED;
+				}).toList() : List.of());
 	}
 
 	private static String joined(WeaponAffixSnapshot snapshot) {
@@ -484,8 +489,8 @@ public final class RangedWeaponRuntime {
 	}
 
 	private static boolean eligible(ItemStack stack) {
-		return Config.SPEC.isLoaded() && Config.EXIMUS_EQUIPMENT_ENABLED.get()
-				&& EximusEquipmentData.upgradeLevel(stack) >= 1
+		return Config.SPEC.isLoaded() && ScriptedEquipmentRules.current().equipmentEnabled()
+				&& ScriptedEquipmentRules.current().effectiveLevel(EximusEquipmentData.upgradeLevel(stack)) >= 1
 				&& EquipmentTypeResolver.category(stack) == EquipmentCategory.RANGED;
 	}
 

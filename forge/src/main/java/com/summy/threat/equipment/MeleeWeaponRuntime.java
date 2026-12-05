@@ -83,7 +83,7 @@ public final class MeleeWeaponRuntime {
 				&& !(attacker instanceof ServerPlayer)
 				&& eligible(attacker.getMainHandItem())) {
 			event.setAmount((float) (event.getAmount()
-					* EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER));
+					* ScriptedEquipmentRules.current().number("melee_damage_multiplier", EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER)));
 		}
 		if (!(event.getSource().getEntity() instanceof ServerPlayer player)
 				|| event.getSource().getDirectEntity() != player) {
@@ -101,7 +101,7 @@ public final class MeleeWeaponRuntime {
 		LivingEntity target = event.getEntity();
 		double amount = event.getAmount();
 		if (snapshot.level() >= 1) {
-			amount *= EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER;
+			amount *= ScriptedEquipmentRules.current().number("melee_damage_multiplier", EximusUpgradeValues.MELEE_DAMAGE_MULTIPLIER);
 		}
 		double pursuitPercent = WeaponRuntimeService.pursuitMultiplier(player, target,
 				WeaponRuntimeService.weaponKey(player.getMainHandItem()));
@@ -124,6 +124,7 @@ public final class MeleeWeaponRuntime {
 			amount *= StarPrismConfig.doubleValue("melee.terminal_star.multiplier");
 		}
 
+		amount = ScriptedEquipmentRules.current().applyHits(snapshot.affixes(), player, target, event.getSource(), amount);
 		event.setAmount((float) amount);
 		if (snapshot.has("breach_constellation")) {
 			ArmorReductionContext.add(target, event.getSource(),
@@ -251,7 +252,7 @@ public final class MeleeWeaponRuntime {
 	}
 
 	private static WeaponAffixSnapshot snapshot(ServerPlayer player) {
-		if (!Config.STAR_PRISM_ENABLED.get()) {
+		if (!StarPrismConfig.enabled()) {
 			return new WeaponAffixSnapshot(Math.max(1, EximusEquipmentData.upgradeLevel(
 					player.getMainHandItem())), List.of());
 		}
@@ -259,8 +260,8 @@ public final class MeleeWeaponRuntime {
 	}
 
 	private static boolean eligible(net.minecraft.world.item.ItemStack stack) {
-		return Config.SPEC.isLoaded() && Config.EXIMUS_EQUIPMENT_ENABLED.get()
-				&& EximusEquipmentData.upgradeLevel(stack) >= 1
+		return Config.SPEC.isLoaded() && ScriptedEquipmentRules.current().equipmentEnabled()
+				&& ScriptedEquipmentRules.current().effectiveLevel(EximusEquipmentData.upgradeLevel(stack)) >= 1
 				&& EquipmentTypeResolver.category(stack) == EquipmentCategory.MELEE;
 	}
 

@@ -75,7 +75,7 @@ public final class StarPrismRoller {
 	private static List<StarPrismAffix> candidates(EquipmentCategory category,
 			StarPrismTier tier, WeightProvider weights) {
 		List<StarPrismAffix> out = new ArrayList<>();
-		for (StarPrismAffix affix : StarPrismAffixes.byCategory(category)) {
+		for (StarPrismAffix affix : ScriptedEquipmentRules.current().pool(category)) {
 			if (affix.tier() == tier && weights.weight(affix) > 0.0D) {
 				out.add(affix);
 			}
