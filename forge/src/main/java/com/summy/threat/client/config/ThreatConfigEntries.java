@@ -79,6 +79,10 @@ final class ThreatConfigEntries {
 	}
 
 	private static int entryOrder(List<String> path, String key) {
+		if (path.size() == 3 && path.get(0).equals("skills")) {
+			return position(key, "enabled", "weight", "damage_base", "windup_ticks", "duration_ticks",
+					"cooldown_ticks", "radius", "range", "target_range", "first_target_range", "jump_range");
+		}
 		return switch (String.join(".", path)) {
 			case "growth.regional_leader" -> position(key, "pcf_base_factor", "pcf_scale_divisor",
 					"leader_zombie", "leader_zombie_attack", "piglin_brute", "piglin_brute_attack",

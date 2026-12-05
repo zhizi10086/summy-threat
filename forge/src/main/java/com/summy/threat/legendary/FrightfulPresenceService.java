@@ -45,10 +45,15 @@ public final class FrightfulPresenceService {
 			if (state == null) {
 				state = new FearState(context, target, now);
 				ACTIVE.put(target.getUUID(), state);
+			} else {
+				// 同源重施时，减速和减伤改用本次起手的数值。
+				removeSlow(state);
+				state.context = context;
 			}
-			state.endAt = now + DURATION_TICKS;
+			int duration = context.parameters().ticks("duration_ticks", DURATION_TICKS);
+			state.endAt = now + duration;
 			applySlow(state);
-			notifyPlayer(target, DURATION_TICKS, LegendaryVisuals.dragonColor(context.owner()));
+			notifyPlayer(target, duration, LegendaryVisuals.dragonColor(context.owner()));
 			particles(context.level(), state, 12, 1.2F);
 		}
 	}
@@ -106,7 +111,7 @@ public final class FrightfulPresenceService {
 			FearState state = ACTIVE.get(attacker.getUUID());
 			if (state != null && state.context.owner() == dragon && valid(state)
 					&& state.endAt > state.context.level().getGameTime()) {
-				return amount * 0.8F;
+				return amount * (float) (1.0D - state.context.parameters().get("damage_reduction", 0.2D));
 			}
 		}
 		return amount;
@@ -163,7 +168,7 @@ public final class FrightfulPresenceService {
 		removeSlow(state);
 		notifyPlayer(state.target, 0, 0);
 		if (grantImmunity) {
-			IMMUNITY.put(new ImmunityKey(state.target.getUUID(), state.context.owner().getUUID()), now + IMMUNITY_TICKS);
+			IMMUNITY.put(new ImmunityKey(state.target.getUUID(), state.context.owner().getUUID()), now + state.context.parameters().ticks("immunity_ticks", IMMUNITY_TICKS));
 		}
 	}
 
@@ -184,7 +189,7 @@ public final class FrightfulPresenceService {
 		var speed = state.target.getAttribute(Attributes.MOVEMENT_SPEED);
 		if (speed != null && speed.getModifier(state.modifierId) == null) {
 			speed.addTransientModifier(new AttributeModifier(state.modifierId,
-					"summy_threat:frightful_presence", -0.15D, AttributeModifier.Operation.MULTIPLY_TOTAL));
+					"summy_threat:frightful_presence", -state.context.parameters().get("movement_slow_ratio", 0.15D), AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
 	}
 
@@ -197,7 +202,7 @@ public final class FrightfulPresenceService {
 	}
 
 	private static final class FearState {
-		private final LegendaryActionContext context;
+		private LegendaryActionContext context;
 		private final LivingEntity target;
 		private final UUID modifierId;
 		private long endAt;

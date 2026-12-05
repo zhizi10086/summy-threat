@@ -744,11 +744,12 @@ public final class MonsterScaler {
 				manual == null ? raw : manual, data.getBoolean(EXPLICIT_ARCHETYPE),
 				id -> EximusArchetype.byId(id) != null,
 				policy -> ScriptedSkillRules.draw(List.of(EximusArchetype.rollableValues()), 1,
-						id -> policy.weight(id.id(), id.weight()), entity.getRandom()).stream().map(EximusArchetype::id).toList());
+						id -> policy.weight(id.id(), id.naturalWeight()), entity.getRandom()).stream().map(EximusArchetype::id).toList());
 		if (scripted.controlled() && scripted.csv() != null) writeArchetype(entity, scripted.csv());
 		else if (manual != null) writeArchetype(entity, manual);
 		else if (scripted.controlled() || rollMissing && EximusArchetype.byId(raw) == null) {
-			writeArchetype(entity, EximusArchetype.random(entity.getRandom()).id());
+			EximusArchetype rolled = EximusArchetype.random(entity.getRandom());
+			writeArchetype(entity, rolled == null ? "" : rolled.id());
 		}
 	}
 

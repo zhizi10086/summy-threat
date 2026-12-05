@@ -11,7 +11,7 @@ import java.util.UUID;
 
 /** 传奇反击的 40 tick 受击阈值统计。 */
 public final class LegendaryRiposteService {
-	private static final int WINDOW_TICKS = 40;
+	private static final String ID = LegendaryActionId.LEGENDARY_RIPOSTE.id();
 	private static final Map<UUID, Deque<DamageEntry>> DAMAGE = new HashMap<>();
 
 	private LegendaryRiposteService() {
@@ -30,12 +30,13 @@ public final class LegendaryRiposteService {
 		}
 		Deque<DamageEntry> window = DAMAGE.computeIfAbsent(owner.getUUID(),
 				ignored -> new ArrayDeque<>());
-		while (!window.isEmpty() && now - window.peekFirst().tick > WINDOW_TICKS) {
+		int windowTicks = (int) LegendaryActionConfig.number(ID, "trigger_window_ticks");
+		while (!window.isEmpty() && now - window.peekFirst().tick > windowTicks) {
 			window.removeFirst();
 		}
 		window.addLast(new DamageEntry(now, amount));
 		double total = window.stream().mapToDouble(DamageEntry::amount).sum();
-		if (total >= owner.getMaxHealth() * 0.12D
+		if (total >= owner.getMaxHealth() * LegendaryActionConfig.number(ID, "trigger_health_ratio")
 				&& LegendaryActionRuntime.startReactive(owner, attacker,
 						LegendaryActionId.LEGENDARY_RIPOSTE, now)) {
 			window.clear();

@@ -3,6 +3,12 @@ package com.summy.threat.devcheck;
 import com.mojang.authlib.GameProfile;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.Config;
+import com.summy.threat.ability.AbilityEffects;
+import com.summy.threat.api.ThreatConfigApi;
+import com.summy.threat.eximus.EximusArchetype;
+import com.summy.threat.leader.LeaderAbilityPool;
+import com.summy.threat.legendary.LegendaryActionPool;
+import com.summy.threat.legendary.LegendaryBossProfile;
 import com.summy.threat.eximus.EximusArchetypeEffects;
 import com.summy.threat.eximus.EximusShield;
 import com.summy.threat.leader.LeaderAbilityId;
@@ -27,6 +33,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.boss.enderdragon.phases.EnderDragonPhase;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingEvent;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.server.ServerStartedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -101,6 +108,8 @@ public final class SkillHostilityServerDevCheck {
 			ScalingState.refresh();
 			support(level, failures);
 			jade(level, player, failures);
+			configuredSkills(level, failures);
+			configuredFrost(level, failures);
 		} catch (RuntimeException ex) {
 			SummyThreat.LOGGER.error("[SKILL-HOSTILITY] 测试异常", ex);
 			failures.add(ex.toString());
@@ -239,6 +248,100 @@ public final class SkillHostilityServerDevCheck {
 		SummyThreat.LOGGER.info("[JADE-FORMAL] 双柱={}，同周期交叠目标生命={}，旁侧目标生命={}", beams, first.getHealth(), second.getHealth());
 		instance.stop(context, LegendaryActionInstance.StopReason.COMPLETED);
 		for (Mob entity : List.of(caster, first, second)) entity.discard();
+	}
+
+	private static void configuredSkills(ServerLevel level, List<String> failures) {
+		var changes = new java.util.LinkedHashMap<String, Object>();
+		changes.put("skills.tl_abilities.swift.speed_bonus", 0.4D);
+		changes.put("skills.leader_abilities.command_aura.radius", 3.0D);
+		changes.put("skills.leader_abilities.command_aura.attack_bonus", 0.25D);
+		String jade = "skills.legendary_actions.jade_light.";
+		changes.put(jade + "damage_base", 7.0D);
+		changes.put(jade + "windup_ticks", 40);
+		changes.put(jade + "duration_ticks", 12);
+		changes.put(jade + "hit_interval_ticks", 6);
+		changes.put(jade + "radius", 1.5D);
+		changes.put(jade + "burn_seconds", 0);
+		for (var path : ThreatConfigApi.keys("skills")) {
+			if (!path.endsWith(".weight") || path.startsWith("skills.boss_")) continue;
+			changes.put(path, ThreatConfigApi.defaultValue(path) instanceof Integer ? (Number) 0 : 0.0D);
+		}
+		ThreatConfigApi.setMany(changes);
+		var random = level.getRandom();
+		check(failures, "TL 全零不抽取", AbilityEffects.roll(20, 1, random, true).isEmpty());
+		check(failures, "卓越原型全零不抽取", EximusArchetype.random(random) == null);
+		check(failures, "首领全零不抽取", LeaderAbilityPool.roll(20, random).isEmpty());
+		check(failures, "传奇动作全零不抽取", LegendaryActionPool.roll(LegendaryBossProfile.wither(), random) == null);
+		ThreatConfigApi.set("skills.leader_abilities.hunt_ray.weight", 1.0D);
+		check(failures, "首领无光环只抽仍开放的主动", LeaderAbilityPool.roll(20, random).equals(List.of(LeaderAbilityId.HUNT_RAY)));
+		var leader = spawn(level, EntityType.ZOMBIE, 0);
+		var ally = spawn(level, EntityType.ZOMBIE, 2);
+		var out = spawn(level, EntityType.ZOMBIE, 4);
+		var target = spawn(level, EntityType.COW, 8);
+		leader.getPersistentData().putInt(MonsterScaler.TAG_TL, 20);
+		AbilityEffects.setAbilities(ally, 20, "swift");
+		check(failures, "零权重仍可显式指定，迅捷读取 40%", near(ally.getAttributeValue(Attributes.MOVEMENT_SPEED),
+				ally.getAttributeBaseValue(Attributes.MOVEMENT_SPEED) * 1.4D));
+		leader.getPersistentData().putBoolean(MonsterScaler.TAG_LEADER, true);
+		LeaderAbilityState.setAbilities(leader, List.of(LeaderAbilityId.COMMAND_AURA));
+		LeaderAuraEffects.tickLeader(leader, level.getGameTime());
+		double inAttack = ally.getAttributeValue(Attributes.ATTACK_DAMAGE);
+		double outAttack = out.getAttributeValue(Attributes.ATTACK_DAMAGE);
+		check(failures, "号令 3 格内 +25%", near(inAttack, ally.getAttributeBaseValue(Attributes.ATTACK_DAMAGE) * 1.25D));
+		check(failures, "号令 3 格外不生效", near(outAttack, out.getAttributeBaseValue(Attributes.ATTACK_DAMAGE)));
+		leader.setTarget(target);
+		// 旧光柱可能仍在淡出，用实体 ID 区分本次起手生成的光柱。
+		var priorBeams = level.getEntitiesOfClass(ThreatVisualEntity.class, target.getBoundingBox().inflate(2),
+				v -> v.visualId().equals("jade_light")).stream().map(ThreatVisualEntity::getId).collect(java.util.stream.Collectors.toSet());
+		var context = new LegendaryActionContext(level, leader, target, LegendaryActionId.JADE_LIGHT, leader.position(), false);
+		var cast = LegendaryActionRuntime.handlers().handler(LegendaryActionId.JADE_LIGHT).orElseThrow().start(context);
+		if (cast == null) throw new IllegalStateException("配置翠玉未起手");
+		var beam = level.getEntitiesOfClass(ThreatVisualEntity.class, target.getBoundingBox().inflate(2),
+				v -> v.visualId().equals("jade_light") && !priorBeams.contains(v.getId())).stream().findFirst().orElseThrow();
+		check(failures, "翠玉代理同步 1.5 格", near(beam.radius(), 1.5));
+		ThreatConfigApi.set(jade + "damage_base", 11.0D);
+		check(failures, "翠玉第 39 刻仍预警", cast.tick(context, 39) && near(target.getHealth(), 1000));
+		check(failures, "翠玉第 40 刻按起手快照扣 7", cast.tick(context, 40) && near(target.getHealth(), 993));
+		check(failures, "翠玉第 45 刻尚未第二击", cast.tick(context, 45) && near(target.getHealth(), 993));
+		target.invulnerableTime = 0;
+		check(failures, "翠玉第 46 刻第二击扣 14", cast.tick(context, 46) && near(target.getHealth(), 979));
+		check(failures, "翠玉第 52 刻结束", !cast.tick(context, 52));
+		check(failures, "翠玉 0 秒燃烧不点火", !target.isOnFire());
+		SummyThreat.LOGGER.info("[SKILL-CONFIG] 号令格内/外={}/{}；翠玉半径={}，46刻生命={}", inAttack, outAttack, beam.radius(), target.getHealth());
+		cast.stop(context, LegendaryActionInstance.StopReason.COMPLETED);
+		for (Mob entity : List.of(leader, ally, out, target)) entity.discard();
+	}
+
+	private static void configuredFrost(ServerLevel level, List<String> failures) {
+		String frost = "skills.archetypes.frost.";
+		ThreatConfigApi.setMany(java.util.Map.of(frost + "windup_ticks", 1, frost + "shield_delay_ticks", 0,
+				frost + "shield_radius", 2.0D, frost + "shield_ratio", 0.4D, frost + "shield_reduction", 0.2D));
+		var caster = spawn(level, EntityType.ZOMBIE, 0);
+		var ally = spawn(level, EntityType.ZOMBIE, 1);
+		var outside = spawn(level, EntityType.ZOMBIE, 3);
+		caster.getPersistentData().putBoolean(MonsterScaler.TAG_EXIMUS, true);
+		caster.getPersistentData().putString(MonsterScaler.TAG_ARCHETYPE, "frost");
+		caster.tickCount = 10;
+		var worldData = (net.minecraft.world.level.storage.ServerLevelData) level.getLevelData();
+		long now = level.getGameTime();
+		String shieldKey = "summy_threat:frost_shield";
+		try {
+			EximusArchetypeEffects.onLivingTick(new LivingEvent.LivingTickEvent(caster));
+			check(failures, "冰场起手未提前发盾", near(ally.getPersistentData().getDouble(shieldKey), 0));
+			worldData.setGameTime(now + 1);
+			EximusArchetypeEffects.onLivingTick(new LivingEvent.LivingTickEvent(caster));
+			double granted = ally.getPersistentData().getDouble(shieldKey);
+			check(failures, "冰场第 1 刻给格内友军 40% 冰盾", near(granted, 400));
+			check(failures, "冰场 2 格外不发盾", near(outside.getPersistentData().getDouble(shieldKey), 0));
+			ally.hurt(caster.damageSources().mobAttack(caster), 100);
+			double after = ally.getPersistentData().getDouble(shieldKey);
+			check(failures, "冰盾 20% 减免后扣盾 80，生命不变", near(after, 320) && near(ally.getHealth(), 1000));
+			SummyThreat.LOGGER.info("[SKILL-CONFIG] 冰盾格内/外={}/{}；100 点物理后盾={}、生命={}",
+					granted, outside.getPersistentData().getDouble(shieldKey), after, ally.getHealth());
+		} finally {
+			worldData.setGameTime(now);
+			for (Mob entity : List.of(caster, ally, outside)) entity.discard();
+		}
 	}
 
 	private static <T extends Mob> T spawn(ServerLevel level, EntityType<T> type, double offset) {

@@ -1479,7 +1479,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				} else if (warning) {
 					drawShockWarning(pose, buffers, radius, progress, time, color, fade, 0.033F);
 				} else {
-					float age = progress * 12.0F + partialTick;
+					// 柱体伤害窗口可调，首次爆闪仍按实际经过的刻数衰减。
+					float age = progress * entity.flags() + (entity.phase() == ThreatVisualEntity.FADING
+							? entity.fadeElapsed(partialTick) : partialTick);
 					drawShockBurst(pose, buffers, radius, offset.y(), age, time, color, fade);
 				}
 			}

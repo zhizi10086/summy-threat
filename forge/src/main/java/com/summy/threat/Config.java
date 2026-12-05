@@ -1,5 +1,9 @@
 package com.summy.threat;
 
+import com.summy.threat.ability.TlSkillConfig;
+import com.summy.threat.eximus.EximusSkillConfig;
+import com.summy.threat.leader.LeaderSkillConfig;
+import com.summy.threat.legendary.LegendaryActionConfig;
 import com.summy.threat.equipment.StarPrismAffixes;
 import com.summy.threat.equipment.StarPrismConfigDefinitions;
 import com.summy.threat.scaling.ThreatLevelTables;
@@ -32,6 +36,9 @@ import java.util.function.IntToDoubleFunction;
  * 自动同步给客户端。
  */
 public final class Config {
+	private static final Map<String, ForgeConfigSpec.DoubleValue> BOSS_REACH = new LinkedHashMap<>();
+	public static final ForgeConfigSpec.DoubleValue BOSS_CHAIN_FIRST_RANGE;
+	public static final ForgeConfigSpec.IntValue BOSS_CHAIN_MAX_HITS;
 	private static final Map<List<String>, Double> PRECISE_CURVE_DEFAULTS = new LinkedHashMap<>();
 	// ================= 属性上限 =================
 	/** 总开关：关闭时把上限写回原版值（运行期可逆） */
@@ -895,7 +902,12 @@ public final class Config {
 				.defineListAllowEmpty("reduced_regeneration_entity_ids",
 						DEFAULT_REDUCED_REGENERATION_ENTITY_IDS,
 						element -> element instanceof String);
+		TlSkillConfig.define(builder);
 		builder.pop();
+
+		EximusSkillConfig.define(builder);
+		LeaderSkillConfig.define(builder);
+		LegendaryActionConfig.define(builder);
 
 		builder.comment("Boss 常规能力；权重为 0 时不参与新抽取。").push("boss_abilities");
 		builder.push("general");
@@ -906,10 +918,11 @@ public final class Config {
 				.comment("Boss 专属常规能力的抽取权重倍率。")
 				.defineInRange("exclusive_weight_multiplier", 1.5D, 0.0D, 10.0D);
 		builder.pop();
-		BOSS_VERDICT_RAY = defineBossCast(builder, "verdict_ray", "裁决射线", 145, 22, 180);
-		BOSS_COLLAPSE_MARK = defineBossCast(builder, "collapse_mark", "坍缩印记", 220, 25, 160);
+		BOSS_VERDICT_RAY = defineBossCast(builder, "verdict_ray", "裁决射线", 145, 22, 180, "range", 24, "裁决射线的最大射程（格）。");
+		BOSS_COLLAPSE_MARK = defineBossCast(builder, "collapse_mark", "坍缩印记", 220, 25, 160, "radius", 4, "坍缩印记的伤害半径（格）。");
 		builder.comment("裂界环击").push("sundering_ring");
 		BOSS_SUNDERING_RING = defineBossCastValues(builder, 130, 20, 160);
+		defineBossReach(builder, "sundering_ring", "radius", 7, "裂界环击的伤害半径（格）。");
 		BOSS_SUNDERING_PUSH = builder
 				.comment("裂界环击的水平击退速度增量（格/刻）。")
 				.defineInRange("push_strength", 0.8D, 0.0D, 4.0D);
@@ -919,6 +932,7 @@ public final class Config {
 		builder.pop();
 		builder.comment("重力锁链").push("gravity_tether");
 		BOSS_GRAVITY_TETHER = defineBossCastValues(builder, 90, 20, 200);
+		defineBossReach(builder, "gravity_tether", "radius", 10, "重力锁链的命中与持续牵引半径（格）。");
 		BOSS_TETHER_DURATION = builder
 				.comment("重力锁链的牵引时长（刻）。")
 				.defineInRange("pull_duration_ticks", 20, 1, 200);
@@ -928,6 +942,9 @@ public final class Config {
 		builder.pop();
 		builder.comment("连锁惩戒").push("chain_punishment");
 		BOSS_CHAIN_PUNISHMENT = defineBossCastValues(builder, 120, 15, 180);
+		defineBossReach(builder, "chain_punishment", "jump_range", 6, "连锁惩戒相邻跳转的最大距离（格）。");
+		BOSS_CHAIN_FIRST_RANGE = builder.comment("起手及首个目标结算的最大距离（格）。").defineInRange("first_target_range", 24.0D, 0.25D, 48.0D);
+		BOSS_CHAIN_MAX_HITS = builder.comment("含首个目标在内的最大命中目标数（个）。").defineInRange("max_targets", 4, 1, 16);
 		BOSS_CHAIN_STEP = builder
 				.comment("连锁惩戒两次跳转之间的间隔（刻）。")
 				.defineInRange("chain_step_ticks", 2, 1, 200);
@@ -936,6 +953,7 @@ public final class Config {
 				.defineInRange("chain_decay_multiplier", 0.8D, 0.0D, 10.0D);
 		builder.pop();
 		builder.comment("镇域怒吼").push("dominion_roar");
+		defineBossReach(builder, "dominion_roar", "radius", 8, "镇域怒吼的击退半径（格）。");
 		BOSS_ROAR_WEIGHT = builder
 				.comment("镇域怒吼的抽取权重。")
 				.defineInRange("weight", 1.0D, 0.0D, 100.0D);
@@ -999,6 +1017,7 @@ public final class Config {
 		builder.pop();
 		builder.comment("翼压风暴").push("wing_gale");
 		BOSS_WING_GALE = defineBossCastValues(builder, 220, 18, 160);
+		defineBossReach(builder, "wing_gale", "radius", 12, "翼压风暴的最大距离（格）。");
 		BOSS_WING_GALE_PUSH = builder
 				.comment("翼压风暴的水平击退速度增量（格/刻）。")
 				.defineInRange("push_strength", 0.9D, 0.0D, 10.0D);
@@ -1006,13 +1025,14 @@ public final class Config {
 				.comment("翼压风暴的上抛速度增量（格/刻）。")
 				.defineInRange("lift_strength", 0.25D, 0.0D, 10.0D);
 		builder.pop();
-		BOSS_SKULL_BARRAGE = defineBossCast(builder, "skull_barrage", "凋亡齐射", 220, 20, 180);
-		BOSS_SCULK_SONIC = defineBossCast(builder, "sculk_sonic", "幽匿声爆", 50, 25, 200);
+		BOSS_SKULL_BARRAGE = defineBossCast(builder, "skull_barrage", "凋亡齐射", 220, 20, 180, "radius", 2.5, "凋亡齐射每处落点的伤害半径（格）。");
+		BOSS_SCULK_SONIC = defineBossCast(builder, "sculk_sonic", "幽匿声爆", 50, 25, 200, "range", 24, "幽匿声爆的最大射程（格）。");
 		builder.comment("棱光龙鳞").push("prismatic_scale");
 		BOSS_PRISMATIC_SCALE = defineBossGuardValues(builder, 200, "projectile_reduction_percent", 20);
 		builder.pop();
 		builder.comment("凋零幕障").push("withering_shroud");
 		BOSS_WITHERING_SHROUD = defineBossGuardValues(builder, 220, "melee_reduction_percent", 15);
+		defineBossReach(builder, "withering_shroud", "radius", 4, "触发幕障减伤与反击的近战距离（格）。");
 		BOSS_SHROUD_WITHER_DURATION = builder
 				.comment("攻击凋零幕障时承受凋零的时长（刻）。")
 				.defineInRange("wither_duration_ticks", 80, 0, 12000);
@@ -1368,11 +1388,21 @@ public final class Config {
 	}
 
 	private static BossCastValues defineBossCast(ForgeConfigSpec.Builder builder, String id, String title,
-			double damage, int windup, int cooldown) {
+			double damage, int windup, int cooldown, String key, double reach, String comment) {
 		builder.comment(title).push(id);
 		var values = defineBossCastValues(builder, damage, windup, cooldown);
+		defineBossReach(builder, id, key, reach, comment);
 		builder.pop();
 		return values;
+	}
+
+	private static void defineBossReach(ForgeConfigSpec.Builder builder, String id, String key, double reach, String comment) {
+		BOSS_REACH.put(id, builder.comment(comment).defineInRange(key, reach, 0.25D, 48.0D));
+	}
+
+	public static double bossAbilityReach(String id) {
+		var value = BOSS_REACH.get(id);
+		return value == null ? 0.0D : value.get();
 	}
 
 	private static BossCastValues defineBossCastValues(ForgeConfigSpec.Builder builder,

@@ -126,7 +126,7 @@ public final class LeaderAuraEffects {
 			LivingEntity leader = living(victim, entry.getKey().owner());
 			if (leader != null && LeaderTargeting.isTarget(leader, victim)
 					&& LeaderTargeting.isLeaderSideSource(leader, source)) {
-				event.setAmount(event.getAmount() * 1.10F);
+				event.setAmount(event.getAmount() * (float) (1.0D + value(Kind.INTIMIDATION, "damage_taken_bonus")));
 				return;
 			}
 		}
@@ -143,7 +143,7 @@ public final class LeaderAuraEffects {
 			return;
 		}
 		if (covered(Kind.BASTION, event.getEntity(), null, event.getEntity().level().getGameTime())) {
-			event.setAmount(event.getAmount() * 0.90F);
+			event.setAmount(event.getAmount() * (float) (1.0D - value(Kind.BASTION, "damage_reduction")));
 		}
 	}
 
@@ -399,25 +399,29 @@ public final class LeaderAuraEffects {
 		return null;
 	}
 
+	private static double value(Kind kind, String field) {
+		return LeaderSkillConfig.number(abilityFor(kind).id(), field);
+	}
+
 	private static void applyModifiers(LivingEntity target, Kind kind) {
 		switch (kind) {
 			case COMMAND -> {
 				modifier(target, Attributes.ATTACK_DAMAGE, COMMAND_ATTACK,
-						"summy_threat:leader_aura/command_attack", 0.10D,
+						"summy_threat:leader_aura/command_attack", value(kind, "attack_bonus"),
 						AttributeModifier.Operation.MULTIPLY_TOTAL);
 				modifier(target, Attributes.MOVEMENT_SPEED, COMMAND_SPEED,
-						"summy_threat:leader_aura/command_speed", 0.10D,
+						"summy_threat:leader_aura/command_speed", value(kind, "speed_bonus"),
 						AttributeModifier.Operation.MULTIPLY_TOTAL);
 			}
 			case SUPPRESSION -> modifier(target, Attributes.MOVEMENT_SPEED, SUPPRESSION_SPEED,
-					"summy_threat:leader_aura/suppression_speed", -0.15D,
+					"summy_threat:leader_aura/suppression_speed", -value(kind, "movement_slow_ratio"),
 					AttributeModifier.Operation.MULTIPLY_TOTAL);
 			case BLOODLUST -> {
 				modifier(target, Attributes.ATTACK_DAMAGE, BLOODLUST_ATTACK,
-						"summy_threat:leader_aura/bloodlust_attack", 0.15D,
+						"summy_threat:leader_aura/bloodlust_attack", value(kind, "attack_bonus"),
 						AttributeModifier.Operation.MULTIPLY_TOTAL);
 				modifier(target, Attributes.MOVEMENT_SPEED, BLOODLUST_SPEED,
-						"summy_threat:leader_aura/bloodlust_speed", 0.10D,
+						"summy_threat:leader_aura/bloodlust_speed", value(kind, "speed_bonus"),
 						AttributeModifier.Operation.MULTIPLY_TOTAL);
 			}
 			default -> {

@@ -56,6 +56,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.summy.threat.ability.TlSkillConfig.number;
 import static com.summy.threat.scaling.ScriptedSkillParameters.COOLDOWN;
 import static com.summy.threat.scaling.ScriptedSkillParameters.DAMAGE_RATIO;
 import static com.summy.threat.scaling.ScriptedSkillParameters.HEAL_PERCENT;
@@ -170,7 +171,7 @@ public final class AbilityEffects {
 							&& (id != AbilityId.NECRO_REINFORCEMENT || necroEligible);
 				}, policy -> nativePool && enabled() ? ScriptedSkillRules.draw(List.of(AbilityId.rollable(tl,
 						kind == MonsterScaler.Kind.EXIMUS, necroEligible)), AbilityId.baseCountFor(tl) + (kind == MonsterScaler.Kind.EXIMUS ? 1 : 0),
-						id -> policy.weight(id.id(), id.weight()), entity.getRandom()).stream().map(AbilityId::id).toList() : List.of());
+						id -> policy.weight(id.id(), TlSkillConfig.weight(id)), entity.getRandom()).stream().map(AbilityId::id).toList() : List.of());
 		if (scripted.controlled()) {
 			var policy = ScriptedSkillSelection.policy(entity, ScriptedSkillRules.Family.TL);
 			if (policy.fixed() != null) data.putBoolean(SCRIPT_FIXED, true);
@@ -241,12 +242,13 @@ public final class AbilityEffects {
 	}
 
 	/**
-	 * 按 TL 区间抽取：等概率、同一只怪不重复；extra = 卓越者的 +1。
+	 * 按 TL 区间与配置权重抽取，同一只怪不重复；extra = 卓越者的 +1。
 	 * necroEligible 为 false 时，亡灵增援不进入候选池（Boss/领袖/召唤体）。
 	 */
 	public static String roll(int tl, int extra, RandomSource random, boolean necroEligible) {
 		List<AbilityId> pool = new ArrayList<>(List.of(
 				AbilityId.rollable(tl, extra > 0, necroEligible)));
+		pool.removeIf(id -> id.builtIn() && TlSkillConfig.weight(id) <= 0);
 		int count = Math.min(pool.size(), AbilityId.baseCountFor(tl) + extra);
 		StringBuilder sb = new StringBuilder();
 		for (int i = 0; i < count; i++) {
@@ -262,12 +264,12 @@ public final class AbilityEffects {
 	private static AbilityId removeWeighted(List<AbilityId> pool, RandomSource random) {
 		int total = 0;
 		for (AbilityId id : pool) {
-			total += Math.max(1, id.weight());
+			total += Math.max(1, TlSkillConfig.weight(id));
 		}
 		int roll = random.nextInt(Math.max(1, total));
 		for (int i = 0; i < pool.size(); i++) {
 			AbilityId id = pool.get(i);
-			roll -= Math.max(1, id.weight());
+			roll -= Math.max(1, TlSkillConfig.weight(id));
 			if (roll < 0) {
 				pool.remove(i);
 				return id;
@@ -291,28 +293,28 @@ public final class AbilityEffects {
 		}
 		List<AbilityId> ids = abilities(entity);
 		if (speed != null && ids.contains(AbilityId.SWIFT)) {
-			speed.addTransientModifier(new AttributeModifier(ID_SWIFT, MODIFIER_NAME + "/swift", 0.15D,
+			speed.addTransientModifier(new AttributeModifier(ID_SWIFT, MODIFIER_NAME + "/swift", number(TlSkillConfig.SWIFT_SPEED_BONUS),
 					AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
 		if (attack != null && ids.contains(AbilityId.STRENGTH)) {
 			attack.addTransientModifier(new AttributeModifier(ID_STRENGTH, MODIFIER_NAME + "/strength",
-					0.10D + 0.01D * tl, AttributeModifier.Operation.MULTIPLY_TOTAL));
+					number(TlSkillConfig.STRENGTH_ATTACK_BONUS) + number(TlSkillConfig.STRENGTH_ATTACK_BONUS_PER_TL) * tl, AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
 		updateFrenzy(entity);
 	}
 
-	/** 狂怒：生命 <40% 时攻击 +30%（乘算）；不满足则移除。 */
+	/** 狂怒：低于配置的生命线时提高攻击（乘算）；不满足则移除。 */
 	private static void updateFrenzy(LivingEntity entity) {
 		AttributeInstance attack = entity.getAttribute(Attributes.ATTACK_DAMAGE);
 		if (attack == null) {
 			return;
 		}
 		boolean active = enabled() && entity.isAlive()
-				&& entity.getHealth() < entity.getMaxHealth() * 0.40F
+				&& entity.getHealth() < entity.getMaxHealth() * number(TlSkillConfig.FRENZY_HEALTH_THRESHOLD)
 				&& abilities(entity).contains(AbilityId.FRENZY);
 		boolean present = attack.getModifier(ID_FRENZY) != null;
 		if (active && !present) {
-			attack.addTransientModifier(new AttributeModifier(ID_FRENZY, MODIFIER_NAME + "/frenzy", 0.30D,
+			attack.addTransientModifier(new AttributeModifier(ID_FRENZY, MODIFIER_NAME + "/frenzy", number(TlSkillConfig.FRENZY_ATTACK_BONUS),
 					AttributeModifier.Operation.MULTIPLY_TOTAL));
 		} else if (!active && present) {
 			attack.removeModifier(ID_FRENZY);
@@ -396,11 +398,11 @@ public final class AbilityEffects {
 			return;
 		}
 		if (amount > 0.0F && has(victim, AbilityId.TOUGHNESS)) {
-			amount *= 0.90F;
+			amount *= (float) (1.0D - number(TlSkillConfig.TOUGHNESS_DAMAGE_REDUCTION));
 		}
 		if (amount > 0.0F && has(victim, AbilityId.THICK_HIDE)
 				&& event.getSource().is(DamageTypeTags.IS_PROJECTILE)) {
-			amount *= 0.70F;
+			amount *= (float) (1.0D - number(TlSkillConfig.THICK_HIDE_PROJECTILE_REDUCTION));
 		}
 		if (amount != event.getAmount()) {
 			event.setAmount(amount);
@@ -411,11 +413,12 @@ public final class AbilityEffects {
 				&& SkillHostility.eligible(attacker, victim) && isAttackConnected(event.getSource(), attacker)
 				&& (!SkillHostility.enabled() || SkillHostility.hates(attacker, victim))) {
 			if (has(attacker, AbilityId.LIFESTEAL)) {
-				// 至少回复自身最大生命的 0.5%，避免高血量单位（尤其 Boss）几乎不可见
-				attacker.heal(Math.max(nominal * 0.15F, attacker.getMaxHealth() * 0.005F));
+				// 名义伤害回复与最大生命兜底取较高者。
+				attacker.heal(Math.max(nominal * number(TlSkillConfig.LIFESTEAL_DAMAGE_HEAL_RATIO).floatValue(),
+						attacker.getMaxHealth() * number(TlSkillConfig.LIFESTEAL_MIN_HEALTH_HEAL_RATIO).floatValue()));
 			}
 			if (has(attacker, AbilityId.EMBER)) {
-				float ratio = (float) parameters(attacker, AbilityId.EMBER).get(DAMAGE_RATIO, 0.10F);
+				float ratio = (float) parameters(attacker, AbilityId.EMBER).get(DAMAGE_RATIO, number(TlSkillConfig.EMBER_DAMAGE_RATIO));
 				damageExtra(victim, attacker.damageSources().onFire(), nominal * ratio, false,
 						ThreatCategory.TL_ABILITY, AbilityId.EMBER.id());
 			}
@@ -428,27 +431,30 @@ public final class AbilityEffects {
 		if (extraDepth == 0 && nominal > 0.0F && sourceEntity instanceof LivingEntity attacker
 				&& SkillHostility.eligible(victim, attacker) && has(victim, AbilityId.THORNS)
 				&& (!SkillHostility.enabled() || SkillHostility.hates(victim, attacker))) {
-			// 按攻击者全局冷却 0.25 秒（5 tick），防止 SRA 高频攻击瞬间反死玩家
+			// 按攻击者使用全局冷却，防止 SRA 高频攻击瞬间反死玩家
 			long now = victim.level().getGameTime();
 			if (now >= THORNS_COOLDOWN.getOrDefault(attacker.getUUID(), 0L)) {
 				var params = parameters(victim, AbilityId.THORNS);
-				THORNS_COOLDOWN.put(attacker.getUUID(), now + params.ticks(COOLDOWN, 5));
+				THORNS_COOLDOWN.put(attacker.getUUID(), now + params.ticks(COOLDOWN, number(TlSkillConfig.THORNS_COOLDOWN_TICKS)));
 				// 荆棘：无击退（结算前后保存 / 还原目标速度）
 				int ownerTl = victim.getPersistentData().getInt(MonsterScaler.TAG_TL);
-				float reflected = (float) (nominal * params.get(DAMAGE_RATIO, 0.10D) * ScalingState.relativeAttackMultiplier(ownerTl));
+				float reflected = (float) (nominal * params.get(DAMAGE_RATIO, number(TlSkillConfig.THORNS_DAMAGE_RATIO)) * ScalingState.relativeAttackMultiplier(ownerTl));
 				damageExtra(attacker, victim.damageSources().thorns(victim), reflected, true,
 						ThreatCategory.TL_ABILITY, AbilityId.THORNS.id());
 			}
 		}
 
-		// —— 亡灵增援：受击时按 TL 概率召唤普通同类（上限 2 只）——
+		// —— 亡灵增援：受击时按 TL 概率召唤普通同类——
 		if (extraDepth == 0 && has(victim, AbilityId.NECRO_REINFORCEMENT)
 				&& necroEligible(victim)
 				&& victim.level() instanceof ServerLevel level) {
 			int tl = victim.getPersistentData().getInt(MonsterScaler.TAG_TL);
-			if (tl >= 16) {
+			int unlock = number(TlSkillConfig.NECRO_REINFORCEMENT_UNLOCK_TL);
+			if (tl >= unlock) {
 				double chance = parameters(victim, AbilityId.NECRO_REINFORCEMENT).get("trigger_chance",
-						Math.min(0.60D, 0.05D + 0.02D * (tl - 16)));
+						Math.min(number(TlSkillConfig.NECRO_REINFORCEMENT_MAX_CHANCE),
+								number(TlSkillConfig.NECRO_REINFORCEMENT_BASE_CHANCE)
+										+ number(TlSkillConfig.NECRO_REINFORCEMENT_CHANCE_PER_TL) * (tl - unlock)));
 				if (level.random.nextDouble() < chance) {
 					summonReinforcement(victim, level);
 				}
@@ -473,18 +479,18 @@ public final class AbilityEffects {
 			return;
 		}
 		if (has(victim, AbilityId.DEATH_BURST) && victim.level() instanceof ServerLevel level) {
-			// 尸爆：自身最大生命 100% 的魔法伤害（indirect_magic 无视护甲），允许连锁
-			float base = (float) (victim.getMaxHealth() * parameters(victim, AbilityId.DEATH_BURST).get(DAMAGE_RATIO, 1));
+			// 尸爆：按自身最大生命造成魔法伤害（indirect_magic 无视护甲），允许连锁
+			float base = (float) (victim.getMaxHealth() * parameters(victim, AbilityId.DEATH_BURST).get(DAMAGE_RATIO, number(TlSkillConfig.DEATH_BURST_DAMAGE_RATIO)));
 			deathBurstFx(level, victim);
 			DamageSource burst = victim.damageSources().indirectMagic(victim, victim);
-			AABB box = victim.getBoundingBox().inflate(3.0D);
+			AABB box = victim.getBoundingBox().inflate(number(TlSkillConfig.DEATH_BURST_RADIUS));
 			for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box,
 					e -> SkillHostility.eligible(victim, e)
 							&& (!SkillHostility.enabled() || SkillHostility.hates(victim, e)))) {
 				float amount = base;
 				if (target instanceof Player player) {
-					// 对玩家的原始伤害上限 = 玩家最大生命的 85%（附魔保护 / 抗性 / 吸收仍继续结算）
-					amount = Math.min(amount, player.getMaxHealth() * 0.85F);
+					// 对玩家的原始伤害上限按玩家最大生命计算（附魔保护 / 抗性 / 吸收仍继续结算）
+					amount = Math.min(amount, player.getMaxHealth() * number(TlSkillConfig.DEATH_BURST_PLAYER_DAMAGE_CAP).floatValue());
 				}
 				damageExtra(target, burst, amount, false,
 						ThreatCategory.TL_ABILITY, AbilityId.DEATH_BURST.id());
@@ -530,9 +536,11 @@ public final class AbilityEffects {
 		if (ids.contains(AbilityId.PHASE)) {
 			long now = entity.level().getGameTime();
 			long ready = PHASE_COOLDOWN.getOrDefault(entity.getUUID(), 0L);
-			if (entity.getHealth() < entity.getMaxHealth() * 0.25F && now >= ready) {
-				entity.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 30, 0, false, false, true));
-				PHASE_COOLDOWN.put(entity.getUUID(), now + 400L);
+			int duration = number(TlSkillConfig.PHASE_DURATION_TICKS);
+			if (duration > 0 && entity.getHealth() < entity.getMaxHealth() * number(TlSkillConfig.PHASE_HEALTH_THRESHOLD)
+					&& now >= ready) {
+				entity.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, duration, 0, false, false, true));
+				PHASE_COOLDOWN.put(entity.getUUID(), now + number(TlSkillConfig.PHASE_COOLDOWN_TICKS));
 			}
 		}
 	}
@@ -602,7 +610,7 @@ public final class AbilityEffects {
 	private static void summonReinforcement(LivingEntity owner, ServerLevel level) {
 		List<UUID> list = SUMMONS.computeIfAbsent(owner.getUUID(), id -> new ArrayList<>());
 		list.removeIf(id -> !(level.getEntity(id) instanceof LivingEntity e) || !e.isAlive());
-		if (list.size() >= 2) {
+		if (list.size() >= number(TlSkillConfig.NECRO_REINFORCEMENT_MAX_SUMMONS)) {
 			return;
 		}
 		EntityType<?> type = owner.getType();
@@ -639,10 +647,10 @@ public final class AbilityEffects {
 		list.add(mob.getUUID());
 	}
 
-	/** 在召唤范围内抽取候选点，水平半径遵循 TL 能力表记录的 8 格。 */
+	/** 在召唤范围内抽取候选点，水平半径与服务端配置一致。 */
 	private static Optional<BlockPos> findReinforcementSpawnPos(ServerLevel level, Mob mob, LivingEntity owner) {
 		int centerY = BlockPos.containing(owner.getX(), owner.getY(), owner.getZ()).getY();
-		return ReinforcementSpawnSearch.findCandidate(owner.getX(), centerY, owner.getZ(), level.random,
+		return ReinforcementSpawnSearch.findCandidate(owner.getX(), centerY, owner.getZ(), number(TlSkillConfig.NECRO_REINFORCEMENT_RADIUS), level.random,
 				candidate -> isSafeReinforcementSpawnPos(level, mob, candidate));
 	}
 

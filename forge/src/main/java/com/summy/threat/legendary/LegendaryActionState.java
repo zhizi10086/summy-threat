@@ -46,7 +46,7 @@ public final class LegendaryActionState {
 					return id != null && !LegendaryBossProfileResolver.keepsNativeCombat(entity)
 							&& LegendaryActionPool.isAllowed(id, profile) && LegendaryActionRuntime.handlers().handler(id).isPresent();
 				}, policy -> ScriptedSkillRules.draw(LegendaryActionPool.eligible(profile), 1,
-						id -> policy.weight(id.id(), id.weight()), entity.getRandom()).stream().map(LegendaryActionId::id).toList());
+						id -> policy.weight(id.id(), LegendaryActionConfig.weight(id)), entity.getRandom()).stream().map(LegendaryActionId::id).toList());
 		var active = ScriptedSkillSelection.policy(entity, ScriptedSkillRules.Family.ACTION);
 		if (!active.equals(ScriptedSkillRules.Policy.EMPTY)) data.putBoolean(SCRIPTED_ACTION, true);
 		else data.remove(SCRIPTED_ACTION);

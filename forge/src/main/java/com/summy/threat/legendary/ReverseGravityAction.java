@@ -14,7 +14,6 @@ import java.util.UUID;
 final class ReverseGravityAction implements LegendaryActionHandler {
 	private static final int WARNING_TICKS = 30;
 	private static final int LIFT_TICKS = 40;
-	private static final int DURATION_TICKS = WARNING_TICKS + LIFT_TICKS;
 	private static final double RADIUS = 12.0D;
 	private static final double BELOW = 4.0D;
 	private static final double ABOVE = 6.0D;
@@ -27,27 +26,36 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 			return null;
 		}
 		Vec3 center = target.position();
+		int warning = context.parameters().ticks("windup_ticks", WARNING_TICKS);
+		int lift = context.parameters().ticks("duration_ticks", LIFT_TICKS);
+		double radius = context.parameters().get("radius", RADIUS);
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
-				LegendaryActionId.REVERSE_GRAVITY, center, DURATION_TICKS + 20,
-				(float) RADIUS, 0.0F, 0.0F);
-		return new Instance(center, visual);
+				LegendaryActionId.REVERSE_GRAVITY, center, warning + lift + 20,
+				(float) radius, 0.0F, 0.0F);
+		return new Instance(center, visual, warning, lift, radius);
 	}
 
 	private static final class Instance implements LegendaryActionInstance {
 		private final Vec3 center;
+		private final int warning;
+		private final int lift;
+		private final double radius;
 		private final Map<UUID, Double> startHeights = new HashMap<>();
 		@javax.annotation.Nullable
 		private final ThreatVisualEntity visual;
 
-		private Instance(Vec3 center, @javax.annotation.Nullable ThreatVisualEntity visual) {
+		private Instance(Vec3 center, @javax.annotation.Nullable ThreatVisualEntity visual, int warning, int lift, double radius) {
 			this.center = center;
 			this.visual = visual;
+			this.warning = warning;
+			this.lift = lift;
+			this.radius = radius;
 		}
 
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
 			ServerLevel level = context.level();
-			if (age < WARNING_TICKS) {
+			if (age < warning) {
 				updateVisual(context, age, ThreatVisualEntity.WARNING, 0.0F);
 				if (age % 7 == 0) {
 					LegendaryVisuals.sound(level, center, SoundEvents.AMETHYST_BLOCK_RESONATE,
@@ -55,13 +63,13 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 				}
 				return true;
 			}
-			int activeAge = age - WARNING_TICKS;
-			if (activeAge >= LIFT_TICKS) {
+			int activeAge = age - warning;
+			if (activeAge >= lift) {
 				return false;
 			}
-			boolean fallingWarning = activeAge >= LIFT_TICKS - 10;
+			boolean fallingWarning = activeAge >= lift - 10;
 			for (LivingEntity target : LegendaryActionCombat.cylinderTargets(
-					context, center, RADIUS, BELOW, ABOVE)) {
+					context, center, radius, BELOW, ABOVE)) {
 				double start = startHeights.computeIfAbsent(target.getUUID(),
 						ignored -> target.getY());
 				if (target.getY() >= start + 6.0D
@@ -90,9 +98,9 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 			LivingEntity tracked = context.target();
 			boolean visible = LegendaryActionCombat.canAffect(context, tracked);
 			Vec3 offset = visible ? tracked.position().subtract(center) : Vec3.ZERO;
-			visible = visible && offset.horizontalDistanceSqr() <= RADIUS * RADIUS
+			visible = visible && offset.horizontalDistanceSqr() <= radius * radius
 					&& offset.y >= -BELOW && offset.y <= ABOVE;
-			visual.update(phase, age / (float) DURATION_TICKS, (float) RADIUS, 0.0F,
+			visual.update(phase, age / (float) (warning + lift), (float) radius, 0.0F,
 					intensity, visible ? ThreatVisualEntity.LOCKED : 0, visible ? offset : Vec3.ZERO);
 		}
 

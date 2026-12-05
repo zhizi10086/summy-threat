@@ -1,5 +1,6 @@
 package com.summy.threat.legendary;
 
+import com.summy.threat.scaling.ScriptedSkillRules;
 import net.minecraft.util.RandomSource;
 
 import java.util.ArrayList;
@@ -24,22 +25,8 @@ public final class LegendaryActionPool {
 	}
 
 	public static LegendaryActionId roll(LegendaryBossProfile profile, RandomSource random) {
-		List<LegendaryActionId> pool = new ArrayList<>(eligible(profile));
-		if (pool.isEmpty()) {
-			return null;
-		}
-		double total = 0.0D;
-		for (LegendaryActionId action : pool) {
-			total += Math.max(0.000001D, action.weight());
-		}
-		double pick = random.nextDouble() * Math.max(0.000001D, total);
-		for (LegendaryActionId action : pool) {
-			pick -= Math.max(0.000001D, action.weight());
-			if (pick < 0.0D) {
-				return action;
-			}
-		}
-		return pool.get(pool.size() - 1);
+		return ScriptedSkillRules.draw(eligible(profile), 1, LegendaryActionConfig::weight, random)
+				.stream().findFirst().orElse(null);
 	}
 
 	static boolean isAllowed(LegendaryActionId action, LegendaryBossProfile profile) {

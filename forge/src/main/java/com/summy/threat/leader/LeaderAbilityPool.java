@@ -22,48 +22,16 @@ public final class LeaderAbilityPool {
 	}
 
 	public static List<LeaderAbilityId> roll(int tl, RandomSource random) {
-		List<LeaderAbilityId> auras = new ArrayList<>();
-		for (LeaderAbilityId id : LeaderAbilityId.auraValues()) {
-			if (id.unlockTl() <= tl) {
-				auras.add(id);
-			}
-		}
-		if (auras.isEmpty()) {
-			return List.of();
-		}
-		LeaderAbilityId aura = removeWeighted(auras, random);
-		List<LeaderAbilityId> free = eligible(tl);
-		free.remove(aura);
-		if (free.isEmpty()) {
-			return List.of(aura);
-		}
-		return List.of(aura, removeWeighted(free, random));
+		return roll(tl, random, ScriptedSkillRules.Policy.EMPTY);
 	}
 
 	static List<LeaderAbilityId> roll(int tl, RandomSource random, ScriptedSkillRules.Policy policy) {
 		var pool = eligible(tl);
 		var auras = ScriptedSkillRules.draw(pool.stream().filter(LeaderAbilityId::aura).toList(),
-				1, id -> policy.weight(id.id(), id.weight()), random);
-		if (auras.isEmpty()) return ScriptedSkillRules.draw(pool, 1, id -> policy.weight(id.id(), id.weight()), random);
+				1, id -> policy.weight(id.id(), LeaderSkillConfig.weight(id)), random);
+		if (auras.isEmpty()) return ScriptedSkillRules.draw(pool, 1, id -> policy.weight(id.id(), LeaderSkillConfig.weight(id)), random);
 		pool.remove(auras.get(0));
-		auras.addAll(ScriptedSkillRules.draw(pool, 1, id -> policy.weight(id.id(), id.weight()), random));
+		auras.addAll(ScriptedSkillRules.draw(pool, 1, id -> policy.weight(id.id(), LeaderSkillConfig.weight(id)), random));
 		return auras;
-	}
-
-	private static LeaderAbilityId removeWeighted(List<LeaderAbilityId> pool, RandomSource random) {
-		double total = 0.0D;
-		for (LeaderAbilityId id : pool) {
-			total += Math.max(0.000001D, id.weight());
-		}
-		double pick = random.nextDouble() * Math.max(0.000001D, total);
-		for (int i = 0; i < pool.size(); i++) {
-			LeaderAbilityId id = pool.get(i);
-			pick -= Math.max(0.000001D, id.weight());
-			if (pick < 0) {
-				pool.remove(i);
-				return id;
-			}
-		}
-		return pool.remove(pool.size() - 1);
 	}
 }

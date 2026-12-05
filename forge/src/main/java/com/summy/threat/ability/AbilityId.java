@@ -64,7 +64,7 @@ public final class AbilityId {
 	}
 
 	public int unlockTl() {
-		return unlockTl;
+		return this == NECRO_REINFORCEMENT ? TlSkillConfig.necroUnlockTl() : unlockTl;
 	}
 
 	public String displayName() {
@@ -96,7 +96,7 @@ public final class AbilityId {
 	}
 
 	public int stage() {
-		return stageOf(unlockTl);
+		return stageOf(unlockTl());
 	}
 
 	public AbilityDefinition definition() {
@@ -126,7 +126,7 @@ public final class AbilityId {
 	public static AbilityId[] rollable(int tl, boolean eximus, boolean necroEligible) {
 		List<AbilityId> out = new ArrayList<>();
 		for (AbilityId value : values()) {
-			if (value.rollable && value.unlockTl <= tl
+			if (value.rollable && value.unlockTl() <= tl
 					&& (!value.eximusOnly || eximus)
 					&& (value != NECRO_REINFORCEMENT || necroEligible)) {
 				out.add(value);

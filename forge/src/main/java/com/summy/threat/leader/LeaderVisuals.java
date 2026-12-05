@@ -37,11 +37,7 @@ public final class LeaderVisuals {
 		if (id == null) {
 			return 0.0D;
 		}
-		return switch (id.id()) {
-			case "command_aura", "bastion_aura", "bloodlust_aura" -> 8.0D;
-			case "intimidation_aura", "suppression_aura" -> 6.0D;
-			default -> 0.0D;
-		};
+		return id.aura() ? LeaderSkillConfig.number(id.id(), "radius") : 0.0D;
 	}
 
 	static void tectonicWarning(LivingEntity owner, Vec3 point, long elapsed) {
@@ -161,15 +157,15 @@ public final class LeaderVisuals {
 		}
 	}
 
-	static void collapseWarning(LivingEntity owner, Vec3 point, long elapsed) {
-		warning(owner, LeaderAbilityId.COLLAPSE_FIELD, point, 5.0F, elapsed,
+	static void collapseWarning(LivingEntity owner, Vec3 point, long elapsed, double radius) {
+		warning(owner, LeaderAbilityId.COLLAPSE_FIELD, point, (float) radius, elapsed,
 				LeaderActiveEffects.COLLAPSE_WARNING_TICKS, Vec3.ZERO);
 	}
 
-	static void collapseField(LivingEntity owner, Vec3 point, long elapsed, long sincePulse) {
+	static void collapseField(LivingEntity owner, Vec3 point, long elapsed, long sincePulse, double radius) {
 		float pulse = 1.0F - progress(sincePulse, 6);
 		show(owner, LeaderAbilityId.COLLAPSE_FIELD, ThreatVisualEntity.ACTIVE,
-				point, 5.0F, progress(elapsed, LeaderActiveEffects.COLLAPSE_ACTIVE_TICKS), pulse, 0, Vec3.ZERO, 3);
+				point, (float) radius, progress(elapsed, LeaderActiveEffects.COLLAPSE_ACTIVE_TICKS), pulse, 0, Vec3.ZERO, 3);
 	}
 
 	static void collapsePulse(ServerLevel level, Vec3 point) {

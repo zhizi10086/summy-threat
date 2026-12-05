@@ -58,6 +58,7 @@ import java.util.function.BooleanSupplier;
 import static com.summy.threat.scaling.ScriptedSkillParameters.COOLDOWN;
 import static com.summy.threat.scaling.ScriptedSkillParameters.DAMAGE;
 import static com.summy.threat.scaling.ScriptedSkillParameters.RANGE;
+import static com.summy.threat.scaling.ScriptedSkillParameters.RADIUS;
 import static com.summy.threat.scaling.ScriptedSkillParameters.WINDUP;
 
 /** 区域首领主动技能状态机和低层结算入口。 */
@@ -97,7 +98,7 @@ public final class LeaderActiveEffects {
 	private record IronState(long endTick, int hits, double damage) {
 	}
 
-	private record CollapseState(long warningEnd, long nextDamage, long endTick, Vec3 point, double damage) {
+	private record CollapseState(long warningEnd, long nextDamage, long endTick, Vec3 point, double damage, double radius) {
 	}
 
 	private record Slow(LivingEntity target, UUID source, long until, UUID modifier, String name,
@@ -557,9 +558,9 @@ public final class LeaderActiveEffects {
 			long warningEnd = now + COLLAPSE_WARNING_TICKS;
 			var params = parameters(owner, LeaderAbilityId.COLLAPSE_FIELD);
 			COLLAPSE.put(owner.getUUID(),
-					new CollapseState(warningEnd, warningEnd, warningEnd + COLLAPSE_ACTIVE_TICKS, point, params.get(DAMAGE, 12)));
+					new CollapseState(warningEnd, warningEnd, warningEnd + COLLAPSE_ACTIVE_TICKS, point, params.get(DAMAGE, 12), params.get(RADIUS, 5)));
 			READY.put(cooldownKey(owner, LeaderAbilityId.COLLAPSE_FIELD), now + params.ticks(COOLDOWN, 240));
-			LeaderVisuals.collapseWarning(owner, point, 0L);
+			LeaderVisuals.collapseWarning(owner, point, 0L, params.get(RADIUS, 5));
 			if (owner.level() instanceof ServerLevel level) {
 				LeaderVisuals.play(level, point, SoundEvents.DEEPSLATE_BREAK, 0.8F, 0.6F);
 			}
@@ -572,10 +573,10 @@ public final class LeaderActiveEffects {
 		}
 		if (now < state.warningEnd()) {
 			long elapsed = now - (state.warningEnd() - COLLAPSE_WARNING_TICKS);
-			LeaderVisuals.collapseWarning(owner, state.point(), elapsed);
+			LeaderVisuals.collapseWarning(owner, state.point(), elapsed, state.radius());
 			return;
 		}
-		List<LivingEntity> targets = targetsAt(owner, state.point(), 5.0D);
+		List<LivingEntity> targets = targetsAt(owner, state.point(), state.radius());
 		for (LivingEntity target : targets) {
 			applySlow(owner, target, now, 10L, COLLAPSE_SLOW, COLLAPSE_SLOW_NAME, -0.20D);
 		}
@@ -593,7 +594,7 @@ public final class LeaderActiveEffects {
 					COLLAPSE_LAST_HIT.put(target.getUUID(), now);
 				}
 			}
-			state = new CollapseState(state.warningEnd(), state.nextDamage() + 20L, state.endTick(), state.point(), state.damage());
+			state = new CollapseState(state.warningEnd(), state.nextDamage() + 20L, state.endTick(), state.point(), state.damage(), state.radius());
 			COLLAPSE.put(owner.getUUID(), state);
 			if (owner.level() instanceof ServerLevel level) {
 				LeaderVisuals.collapsePulse(level, state.point());
@@ -604,7 +605,7 @@ public final class LeaderActiveEffects {
 			}
 		}
 		LeaderVisuals.collapseField(owner, state.point(), now - state.warningEnd(),
-				now - (state.nextDamage() - 20L));
+				now - (state.nextDamage() - 20L), state.radius());
 	}
 
 	private static void resolveRay(LivingEntity owner, RayCast cast) {
@@ -956,7 +957,8 @@ public final class LeaderActiveEffects {
 	}
 
 	private static ScriptedSkillParameters.Values parameters(LivingEntity owner, LeaderAbilityId ability) {
-		return ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.LEADER, ability.id());
+		return LeaderSkillConfig.parameters(ability.id(),
+				ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.LEADER, ability.id()));
 	}
 
 	private static long ready(LivingEntity owner, LeaderAbilityId ability) {

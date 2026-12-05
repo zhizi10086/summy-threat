@@ -102,7 +102,7 @@ SummyThreatRules.entity('minecraft:husk', {
 
 | 子组 | 可覆盖的技能和字段 |
 |---|---|
-| `tl` | `regeneration.heal_percent`；`ember`、`thorns`、`death_burst` 的 `damage_ratio`；`thorns.cooldown_ticks`；`necro_reinforcement.trigger_chance`（仍需 TL16、合格亡灵和可召唤位置）。 |
+| `tl` | `regeneration.heal_percent`；`ember`、`thorns`、`death_burst` 的 `damage_ratio`；`thorns.cooldown_ticks`；`necro_reinforcement.trigger_chance`（仍需达到 TOML 设定的最低 TL、是合格亡灵且有可召唤位置）。 |
 | `archetype` | `flame`、`poison`、`storm`、`shock`、`vampire`、`magnet` 的 `damage_base`；除 `poison` 外同组五项可设 `cooldown_ticks`；除 `shock` 外这六项可设 `radius`；`storm.wave_interval_ticks`。电涌的半径指单次落雷，间隔不改变第一波起手。 |
 | `leader` | `tectonic_rupture`、`armor_breaker`、`hunt_ray`、`gravity_pulse`、`phase_lunge`、`iron_guard`、`collapse_field` 的 `damage_base` 与 `cooldown_ticks`；`hunt_ray` 另可设 `windup_ticks` 与 `range`，起手和弹道共用射程。 |
 | `boss` | `verdict_ray`、`collapse_mark`、`sundering_ring`、`gravity_tether`、`chain_punishment`、`wing_gale`、`sculk_sonic`、`skull_barrage` 的 `damage_base`、`windup_ticks`、`cooldown_ticks`；`reactive_carapace`、`dominion_roar`、`prismatic_scale`、`withering_shroud`、`sculk_carapace` 可设起手、冷却和 `duration_ticks`。 |
@@ -113,6 +113,7 @@ SummyThreatRules.entity('minecraft:husk', {
 - `damage_base` 为缩放前伤害点（0～10000），仍走该技能原有 TL、生态档、合法目标和减伤规则。`damage_ratio` 为倍率（0～10，`0.1` = 10%）；再生的 `heal_percent` 为最大生命百分数（0～100，`2` = 2%）；`trigger_chance` 为 0～1。
 - 计时必须写整数刻。起手为 20～200，冷却为 0～12000（0 不额外等待，本次施法或技能自有门槛仍有效），电涌波间隔为 10～200。通常持续为 0～12000；翠玉生效段为 1～900。范围单位为格：射程 0.25～48，半径 0.25～32，翠玉半径上限 4。
 - 成功重载后，新一轮施法取新参数，已起手的伤害、时间和本次配置的范围沿用起手快照；已登记的冷却截止刻不重算。被移除或禁用的技能继续按原规则清场。剧毒光环、再生和基础传抗等持续被动在下次刷新时读新值。删除声明并重载即可回到 TOML 或内置值，无需重启。
+- 其余开放的全局技能与数值见游戏配置页的「怪物技能」，也可通过 ThreatConfigApi 读写 TOML 键。自然权重为 0 时只退出默认抽取；已获得和脚本指定的技能仍保留。
 - 不认识的技能／字段、非有限数或越界值会回滚整次规则重载。只开放表中列出的字段；其余技能常量、贴图、第三方原生技能和玩家快捷测试的预设未纳入本接口。`NONE` 仍停用正式 ST 技能。
 
 ### 护甲减伤与盔甲重填

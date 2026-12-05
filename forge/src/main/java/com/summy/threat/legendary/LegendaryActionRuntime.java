@@ -115,7 +115,7 @@ public final class LegendaryActionRuntime {
 		}
 		int ticks = COMBAT_TICKS.merge(entity.getUUID(), 1, Integer::sum);
 		long now = entity.level().getGameTime();
-		if (ticks < 200 || !LegendaryActionState.ready(entity, now)
+		if (ticks < LegendaryActionConfig.number("general", "combat_ticks") || !LegendaryActionState.ready(entity, now)
 				|| BOSS_ACTIONS.containsKey(entity.getUUID())
 				|| selected == LegendaryActionId.LEGENDARY_RIPOSTE) {
 			return;
@@ -135,7 +135,7 @@ public final class LegendaryActionRuntime {
 			LegendaryActionId expected, long now) {
 		return expected != null && eligibleCaster(owner)
 				&& LegendaryActionState.selection(owner) == expected
-				&& COMBAT_TICKS.getOrDefault(owner.getUUID(), 0) >= 200
+				&& COMBAT_TICKS.getOrDefault(owner.getUUID(), 0) >= LegendaryActionConfig.number("general", "combat_ticks")
 				&& LegendaryActionState.ready(owner, now)
 				&& !BOSS_ACTIONS.containsKey(owner.getUUID());
 	}

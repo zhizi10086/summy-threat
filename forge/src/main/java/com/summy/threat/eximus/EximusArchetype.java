@@ -65,6 +65,11 @@ public final class EximusArchetype {
 		return weight;
 	}
 
+	/** 服务端自然抽取权重。定义本身仍保持原始权重，用于脚本与客户端展示。 */
+	public int naturalWeight() {
+		return EximusSkillConfig.weight(this);
+	}
+
 	public boolean translated() {
 		return translated;
 	}
@@ -109,21 +114,23 @@ public final class EximusArchetype {
 
 	public static EximusArchetype random(RandomSource random) {
 		EximusArchetype[] values = rollableValues();
-		if (values.length == 0) {
-			return FLAME;
-		}
 		int total = 0;
-		for (EximusArchetype value : values) {
-			total += value.weight;
+		int[] weights = new int[values.length];
+		for (int i = 0; i < values.length; i++) {
+			weights[i] = values[i].naturalWeight();
+			total += weights[i];
 		}
-		int roll = random.nextInt(Math.max(1, total));
-		for (EximusArchetype value : values) {
-			roll -= value.weight;
+		if (total == 0) {
+			return null;
+		}
+		int roll = random.nextInt(total);
+		for (int i = 0; i < values.length; i++) {
+			roll -= weights[i];
 			if (roll < 0) {
-				return value;
+				return values[i];
 			}
 		}
-		return values[values.length - 1];
+		return null;
 	}
 
 	public static EximusArchetype registerCustom(ArchetypeDefinition definition) {

@@ -72,7 +72,10 @@ import java.util.function.Predicate;
 
 import static com.summy.threat.scaling.ScriptedSkillParameters.COOLDOWN;
 import static com.summy.threat.scaling.ScriptedSkillParameters.DAMAGE;
+import static com.summy.threat.scaling.ScriptedSkillParameters.DURATION;
+import static com.summy.threat.scaling.ScriptedSkillParameters.HEAL_PERCENT;
 import static com.summy.threat.scaling.ScriptedSkillParameters.RADIUS;
+import static com.summy.threat.scaling.ScriptedSkillParameters.RANGE;
 import static com.summy.threat.scaling.ScriptedSkillParameters.WAVE_INTERVAL;
 
 /**
@@ -98,27 +101,8 @@ public final class EximusArchetypeEffects {
 	private static final int STORM_STUCK_REST = 40;
 	private static final TagKey<EntityType<?>> STORM_MULTI_TARGET = TagKey.create(Registries.ENTITY_TYPE,
 			new ResourceLocation("summy_threat", "storm_multi_target"));
-	private static final double FLAME_RADIUS = 10.0D;
-	private static final int FLAME_COOLDOWN = 160;
-	private static final int FLAME_BURN_SECONDS = 4;
-	private static final double POISON_RADIUS = 3.0D;
-	private static final double STORM_TARGET_RANGE = 14.0D;
-	private static final double STORM_STRIKE_RADIUS = 3.0D;
-	private static final int STORM_LOCK_SLOTS = 3;
-	private static final int STORM_TRACK_TICKS = 60;
-	private static final int STORM_FIRST_WAVE = 80;
-	private static final int STORM_WAVE_INTERVAL = 20;
-	private static final int STORM_WAVE_COUNT = 3;
 	private static final int STORM_FLASH_TICKS = 3;
 	private static final int STORM_FINAL_FLASH_TICKS = 6;
-	private static final double STORM_WAVE_DAMAGE = 40.0D;
-	private static final double SHOCK_RANGE = 14.0D;
-	private static final int SHOCK_COLUMN_COUNT = 8;
-	private static final double SHOCK_COLUMN_SPACING = SHOCK_RANGE / SHOCK_COLUMN_COUNT;
-	private static final double SHOCK_COLUMN_RADIUS = 1.3D;
-	private static final double CLOUD_RELEASE_RADIUS = 12.0D;
-	private static final double CLOUD_EFFECT_RADIUS = 3.0D;
-	private static final double MAGNET_PULL_STRENGTH = 0.25D;
 
 	private static final Map<UUID, FlameCast> FLAME = new HashMap<>();
 	private static final Map<UUID, Long> FLAME_READY = new HashMap<>();
@@ -135,6 +119,8 @@ public final class EximusArchetypeEffects {
 	private static final Map<UUID, Long> SHOCK_READY = new HashMap<>();
 	private static final Map<UUID, List<Cloud>> CLOUDS = new HashMap<>();
 	private static final Map<UUID, Long> NEXT_CLOUD = new HashMap<>();
+	// 两种云共享同一受击限制，避免在重叠区域重复结算。
+	private static final int CLOUD_HIT_INTERVAL = 20;
 	private static final Map<UUID, Long> CLOUD_HIT = new HashMap<>();
 	private static final Set<UUID> CREEPER_FUSING = new HashSet<>();
 	/** 当前被前摇定身的实体，避免对全部非卓越者每 tick 做属性查询。 */
@@ -258,6 +244,14 @@ public final class EximusArchetypeEffects {
 
 	private static ScriptedSkillParameters.Values parameters(LivingEntity owner, EximusArchetype archetype) {
 		return ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.ARCHETYPE, archetype.id());
+	}
+
+	private static double number(EximusArchetype archetype, String key) {
+		return EximusSkillConfig.doubleValue(archetype.id(), key);
+	}
+
+	private static int ticks(EximusArchetype archetype, String key) {
+		return EximusSkillConfig.intValue(archetype.id(), key);
 	}
 
 	private static boolean currentTargetInRange(LivingEntity owner, double range) {
@@ -476,10 +470,13 @@ public final class EximusArchetypeEffects {
 		if (cast == null) {
 			if (now >= FLAME_READY.getOrDefault(owner.getUUID(), 0L)) {
 				var params = parameters(owner, EximusArchetype.FLAME);
-				double radius = params.get(RADIUS, FLAME_RADIUS);
+				var id = EximusArchetype.FLAME;
+				double radius = params.get(RADIUS, number(id, RADIUS));
 				if (!currentTargetInRange(owner, radius)) return;
-				FLAME.put(owner.getUUID(), new FlameCast(now, radius, params.get(DAMAGE, 70)));
-				FLAME_READY.put(owner.getUUID(), now + params.ticks(COOLDOWN, FLAME_COOLDOWN));
+				FLAME.put(owner.getUUID(), new FlameCast(now, radius, params.get(DAMAGE, number(id, DAMAGE)),
+						ticks(id, "windup_ticks"), ticks(id, "expansion_ticks"), number(id, "wave_half_width"),
+						ticks(id, "burn_seconds"), number(id, "push_strength"), number(id, "lift_strength"), new HashSet<>()));
+				FLAME_READY.put(owner.getUUID(), now + params.ticks(COOLDOWN, ticks(id, COOLDOWN)));
 				showFlame(owner, ThreatVisualEntity.WARNING, 0.8D, 0.0F);
 				if (owner.level() instanceof ServerLevel level) {
 					level.playSound(null, owner.getX(), owner.getY(), owner.getZ(),
@@ -490,34 +487,39 @@ public final class EximusArchetypeEffects {
 		}
 		root(owner, true);
 		long elapsed = now - cast.start;
-		if (elapsed < 20L) {
-			showFlame(owner, ThreatVisualEntity.WARNING, 0.8D, elapsed / 20.0F);
+		if (elapsed < cast.windup) {
+			showFlame(owner, ThreatVisualEntity.WARNING, 0.8D, elapsed / (float) cast.windup);
 			return;
 		}
-		if (elapsed <= 50L) {
-			double radius = cast.radius * (elapsed - 20L) / 30.0D;
-			showFlame(owner, ThreatVisualEntity.ACTIVE, radius, (elapsed - 20L) / 30.0F);
-			if ((elapsed == 20L || elapsed == 50L) && owner.level() instanceof ServerLevel level) {
+		long flight = elapsed - cast.windup;
+		if (flight <= cast.expansion) {
+			float progress = flight / (float) cast.expansion;
+			double radius = cast.radius * flight / cast.expansion;
+			// 极快扩张时补齐两次结算之间经过的空间，默认速度下仍按当刻火墙判定。
+			double inner = flight == 0L ? radius - cast.halfWidth : Math.min(radius - cast.halfWidth,
+					cast.radius * (flight - 1L) / cast.expansion + cast.halfWidth);
+			showFlame(owner, ThreatVisualEntity.ACTIVE, radius, progress);
+			if ((flight == 0L || flight == cast.expansion) && owner.level() instanceof ServerLevel level) {
 				level.sendParticles(ParticleTypes.FLAME, owner.getX(), owner.getY() + 0.2D, owner.getZ(),
 						8, 0.45D, 0.15D, 0.45D, 0.02D);
 			}
 			for (LivingEntity target : targets(owner, cast.radius, true)) {
 				double distance = target.distanceTo(owner);
-				if (distance < radius - 0.75D || distance > radius + 0.75D
+				if (distance < inner || distance > radius + cast.halfWidth
 						|| !cast.hit.add(target.getUUID())) {
 					continue;
 				}
 				hurt(owner, target, owner.damageSources().mobAttack(owner),
 						skillDamage(owner, target, cast.damage), EximusArchetype.FLAME.id());
 				if (!isOffensiveTarget(owner, target)) continue;
-				target.setSecondsOnFire(FLAME_BURN_SECONDS);
+				if (cast.burnSeconds > 0) target.setSecondsOnFire(cast.burnSeconds);
 				Vec3 away = target.position().subtract(owner.position());
-				if (away.lengthSqr() > 1.0E-4D) {
+				if ((cast.push > 0.0D || cast.lift > 0.0D) && away.lengthSqr() > 1.0E-4D) {
 					Vec3 dir = away.normalize();
 					ThreatMovementContext.run(target,
 							"eximus_flame:" + owner.getUUID() + ":" + cast.start,
 							now + 20L,
-							() -> pushTarget(target, dir.x * 1.2D, 0.3D, dir.z * 1.2D));
+							() -> pushTarget(target, dir.x * cast.push, cast.lift, dir.z * cast.push));
 				}
 			}
 			return;
@@ -549,21 +551,27 @@ public final class EximusArchetypeEffects {
 	// ==================== 冰霜 ====================
 
 	private static void tickFrost(LivingEntity owner, long now) {
-		FrostState state = FROST_STATE.computeIfAbsent(owner.getUUID(), id -> new FrostState(now));
+		var id = EximusArchetype.FROST;
+		FrostState state = FROST_STATE.computeIfAbsent(owner.getUUID(), uuid -> new FrostState(now, ticks(id, "windup_ticks")));
 		long elapsed = now - state.start;
-		if (elapsed < 20L) {
-			// 初始 1 秒冰环前摇，按现有半径扩张。
+		if (elapsed < state.windup) {
+			// 预警长度可调，保持原预警起始和目标尺寸。
 			root(owner, true);
+			float progress = elapsed / (float) state.windup;
 			show(owner, EximusArchetype.FROST, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING,
-					owner.position(), 1.0D + elapsed * 0.04D, elapsed / 20.0F, 1.0F, Vec3.ZERO, 2);
+					owner.position(), 1.0D + progress * 0.8D, progress, 1.0F, Vec3.ZERO, 2);
 			return;
 		}
 		root(owner, false);
-		// 护盾：新友军进入 8 格后 0.8 秒获得一次；已有冰盾不移除、不刷新。
+		// 已有冰盾不移除、不刷新；调整比例只影响新发放的护盾。
+		double slowRadius = number(id, RADIUS);
 		if (owner.tickCount % 10 == 0) {
+			double shieldRatio = number(id, "shield_ratio");
 			List<LivingEntity> candidates = new ArrayList<>();
-			candidates.add(owner);
-			candidates.addAll(targets(owner, 8.0D, false));
+			if (shieldRatio > 0.0D) {
+				candidates.add(owner);
+				candidates.addAll(targets(owner, number(id, "shield_radius"), false));
+			}
 			Set<UUID> nearby = new HashSet<>();
 			for (LivingEntity target : candidates) {
 				nearby.add(target.getUUID());
@@ -575,7 +583,12 @@ public final class EximusArchetypeEffects {
 				}
 				Long due = FROST_PENDING.get(grant);
 				if (due == null) {
-					FROST_PENDING.put(grant, now + 16L);
+					int delay = ticks(id, "shield_delay_ticks");
+					if (delay == 0) {
+						grantFrostShield(target, shieldRatio);
+						continue;
+					}
+					FROST_PENDING.put(grant, now + delay);
 					if (owner.level() instanceof ServerLevel level) {
 						level.sendParticles(ParticleTypes.SNOWFLAKE, target.getX(),
 								target.getY() + target.getBbHeight() * 0.5D, target.getZ(),
@@ -586,20 +599,23 @@ public final class EximusArchetypeEffects {
 				if (now < due) {
 					continue;
 				}
-				grantFrostShield(target);
+				grantFrostShield(target, shieldRatio);
 				FROST_PENDING.remove(grant);
 			}
 			FROST_PENDING.keySet().removeIf(grant -> grant.owner().equals(owner.getUUID()) && !nearby.contains(grant.target()));
-		}
-		// 减速光环属于攻击效果，按施法者一侧的敌对关系筛选。
-		if (owner.tickCount % 10 == 0) {
-			for (LivingEntity target : targets(owner, 3.0D, true)) {
-				applyFrostSlow(target, now + 20L);
+			// 减速光环属于攻击效果，按施法者一侧的敌对关系筛选。
+			double movementSlow = number(id, "movement_slow_ratio");
+			double attackSlow = number(id, "attack_slow_ratio");
+			if (movementSlow > 0.0D || attackSlow > 0.0D) {
+				long until = now + ticks(id, "slow_duration_ticks");
+				for (LivingEntity target : targets(owner, slowRadius, true)) {
+					applyFrostSlow(target, until, movementSlow, attackSlow);
+				}
 			}
 		}
 		float pulse = Math.max(0.0F, (4 - owner.tickCount % 10) / 4.0F);
 		show(owner, EximusArchetype.FROST, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
-				owner.position(), 3.0D, 0.0F, pulse, Vec3.ZERO, 2);
+				owner.position(), slowRadius, 0.0F, pulse, Vec3.ZERO, 2);
 	}
 
 	private static boolean frostGranted(LivingEntity target) {
@@ -607,8 +623,8 @@ public final class EximusArchetypeEffects {
 				|| target.getPersistentData().getBoolean(TAG_FROST_GRANTED);
 	}
 
-	private static void grantFrostShield(LivingEntity target) {
-		double max = target.getMaxHealth() * 0.25D;
+	private static void grantFrostShield(LivingEntity target, double ratio) {
+		double max = target.getMaxHealth() * ratio;
 		target.getPersistentData().putDouble(TAG_FROST_SHIELD_MAX, max);
 		target.getPersistentData().putDouble(TAG_FROST_SHIELD, max);
 		target.getPersistentData().putBoolean(TAG_FROST_GRANTED, true);
@@ -663,18 +679,18 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	private static void applyFrostSlow(LivingEntity target, long until) {
+	private static void applyFrostSlow(LivingEntity target, long until, double movementSlow, double attackSlow) {
 		AttributeInstance speed = target.getAttribute(Attributes.MOVEMENT_SPEED);
 		if (speed != null) {
 			speed.removeModifier(FROST_SLOW_SPEED);
-			speed.addTransientModifier(new AttributeModifier(FROST_SLOW_SPEED, "summy_threat:frost_slow_speed",
-					-0.50D, AttributeModifier.Operation.MULTIPLY_TOTAL));
+			if (movementSlow > 0.0D) speed.addTransientModifier(new AttributeModifier(FROST_SLOW_SPEED,
+					"summy_threat:frost_slow_speed", -movementSlow, AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
 		AttributeInstance attack = target.getAttribute(Attributes.ATTACK_SPEED);
 		if (attack != null) {
 			attack.removeModifier(FROST_SLOW_ATTACK);
-			attack.addTransientModifier(new AttributeModifier(FROST_SLOW_ATTACK, "summy_threat:frost_slow_attack",
-					-0.50D, AttributeModifier.Operation.MULTIPLY_TOTAL));
+			if (attackSlow > 0.0D) attack.addTransientModifier(new AttributeModifier(FROST_SLOW_ATTACK,
+					"summy_threat:frost_slow_attack", -attackSlow, AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
 		FROST_SLOW.put(target.getUUID(), until);
 	}
@@ -710,13 +726,13 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	/** 缓慢 I 的环境兜底：-15% 移速，30 tick 后移除。 */
-	private static void applyVampireSlow(LivingEntity target, long until) {
+	/** 使用 ST 自己的减速，避免被其它模组按药水状态清理。 */
+	private static void applyVampireSlow(LivingEntity target, long until, double ratio) {
 		AttributeInstance speed = target.getAttribute(Attributes.MOVEMENT_SPEED);
 		if (speed != null) {
 			speed.removeModifier(VAMPIRE_SLOW_SPEED);
 			speed.addTransientModifier(new AttributeModifier(VAMPIRE_SLOW_SPEED,
-					"summy_threat:vampire_slow_speed", -0.15D,
+					"summy_threat:vampire_slow_speed", -ratio,
 					AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
 		VAMPIRE_SLOW.put(target.getUUID(), until);
@@ -752,18 +768,20 @@ public final class EximusArchetypeEffects {
 	// ==================== 剧毒 ====================
 
 	private static void tickPoison(LivingEntity owner) {
-		var params = parameters(owner, EximusArchetype.POISON);
-		double radius = params.get(RADIUS, POISON_RADIUS);
-		float pulse = Math.max(0.0F, (4 - owner.tickCount % 20) / 4.0F);
+		var id = EximusArchetype.POISON;
+		var params = parameters(owner, id);
+		double radius = params.get(RADIUS, number(id, RADIUS));
+		int phase = owner.tickCount % ticks(id, "hit_interval_ticks");
+		float pulse = Math.max(0.0F, (4 - phase) / 4.0F);
 		Vec3 plumeSource = new Vec3(0.0D, owner.getBbHeight() * 0.58D, 0.0D);
 		show(owner, EximusArchetype.POISON, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
 				owner.position(), radius, 0.0F, pulse, plumeSource, 2);
-		if (owner.tickCount % 20 != 0 || !(owner.level() instanceof ServerLevel level)) {
+		if (phase != 0 || !(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
 		for (LivingEntity target : targets(owner, radius, true)) {
 			hurt(owner, target, owner.damageSources().indirectMagic(owner, owner),
-					skillDamage(owner, target, params.get(DAMAGE, 9)), EximusArchetype.POISON.id());
+					skillDamage(owner, target, params.get(DAMAGE, number(id, DAMAGE))), id.id());
 			level.sendParticles(ParticleTypes.SPORE_BLOSSOM_AIR, target.getX(),
 					target.getY() + target.getBbHeight() * 0.5D, target.getZ(), 4, 0.4D, 0.4D, 0.4D, 0.01D);
 		}
@@ -777,7 +795,8 @@ public final class EximusArchetypeEffects {
 	}
 
 	private static void tickStorm(LivingEntity owner, long now) {
-		StormState state = STORM.computeIfAbsent(owner.getUUID(), id -> new StormState());
+		var id = EximusArchetype.STORM;
+		StormState state = STORM.computeIfAbsent(owner.getUUID(), uuid -> new StormState());
 		// 接战始终由生物自己的 AI 决定；不改仇恨或跟随距离。
 		LivingEntity combatTarget = currentTarget(owner);
 		boolean hasTarget = canStormTrack(owner, combatTarget);
@@ -787,7 +806,7 @@ public final class EximusArchetypeEffects {
 		boolean paused = owner instanceof AbstractSkeleton skeleton
 				&& skeleton.isUsingItem() && skeleton.getUseItem().is(Items.BOW);
 
-		// 只做直线接近：冲刺 2 秒、休息 4 秒；拉弓期间暂停整套循环计时。
+		// 只做直线接近；拉弓期间暂停整套冲刺循环计时。
 		if (!hasTarget) {
 			state.sprint = 0;
 			state.rest = 0;
@@ -795,12 +814,12 @@ public final class EximusArchetypeEffects {
 			if (state.sprint > 0) {
 				state.sprint--;
 				if (state.sprint == 0) {
-					state.rest = 80;
+					state.rest = ticks(id, "sprint_rest_ticks");
 				}
 			} else if (state.rest > 0) {
 				state.rest--;
-			} else if (state.castStart < 0L) {
-				state.sprint = 40;
+			} else if (state.castStart < 0L && ticks(id, "sprint_ticks") > 0) {
+				state.sprint = ticks(id, "sprint_ticks");
 				state.stuckTicks = 0;
 				state.lastX = owner.getX();
 				state.lastZ = owner.getZ();
@@ -840,27 +859,32 @@ public final class EximusArchetypeEffects {
 		// 前 3 秒追踪与预警同步：落点跟随目标，施法者不根定。
 		if (state.castStart < 0L && !sprinting && hasTarget && now >= state.nextCast) {
 			if (owner.level() instanceof ServerLevel level) {
+				var params = parameters(owner, id);
+				state.targetRange = number(id, "target_range");
+				int lockSlots = ticks(id, "lock_slots");
 				List<LockSlot> slots = new ArrayList<>();
-				for (LivingEntity target : selectUniqueTargets(owner, STORM_TARGET_RANGE, STORM_LOCK_SLOTS,
+				for (LivingEntity target : selectUniqueTargets(owner, state.targetRange, lockSlots,
 						candidate -> (extraTargets || candidate == combatTarget) && canStormTrack(owner, candidate))) {
 					slots.add(new LockSlot(target.getUUID(), groundPointAt(level, target)));
 				}
-				while (slots.size() < STORM_LOCK_SLOTS) {
-					slots.add(new LockSlot(null, groundPoint(level, owner, STORM_TARGET_RANGE)));
+				while (slots.size() < lockSlots) {
+					slots.add(new LockSlot(null, groundPoint(level, owner, state.targetRange)));
 				}
 				state.lockSlots = slots;
 				state.castStart = now;
-				var params = parameters(owner, EximusArchetype.STORM);
-				state.strikeRadius = params.get(RADIUS, STORM_STRIKE_RADIUS);
-				state.damage = params.get(DAMAGE, STORM_WAVE_DAMAGE);
-				state.waveInterval = params.ticks(WAVE_INTERVAL, STORM_WAVE_INTERVAL);
-				state.nextCast = now + params.ticks(COOLDOWN, 160);
+				state.strikeRadius = params.get(RADIUS, number(id, RADIUS));
+				state.damage = params.get(DAMAGE, number(id, DAMAGE));
+				state.trackTicks = ticks(id, "track_ticks");
+				state.firstWaveAt = state.trackTicks + ticks(id, "windup_ticks");
+				state.waveCount = ticks(id, "wave_count");
+				state.waveInterval = params.ticks(WAVE_INTERVAL, ticks(id, WAVE_INTERVAL));
+				state.nextCast = now + params.ticks(COOLDOWN, ticks(id, COOLDOWN));
 				state.stuckTicks = 0;
 			}
 		}
 		if (state.castStart >= 0L) {
 			long elapsed = now - state.castStart;
-			if (elapsed < STORM_TRACK_TICKS) {
+			if (elapsed < state.trackTicks) {
 				if (owner.level() instanceof ServerLevel level) {
 					updateStormTracking(owner, state, level, hasTarget ? combatTarget : null, extraTargets);
 					for (int index = 0; index < state.lockSlots.size(); index++) {
@@ -868,7 +892,7 @@ public final class EximusArchetypeEffects {
 						LivingEntity target = !slot.fixed && slot.targetId != null
 								&& level.getEntity(slot.targetId) instanceof LivingEntity living ? living : null;
 						showStorm(owner, "strike_" + index, ThreatVisualEntity.MARKER, ThreatVisualEntity.WARNING,
-								slot.point, (float) state.strikeRadius, elapsed / (float) STORM_TRACK_TICKS, 2,
+								slot.point, (float) state.strikeRadius, elapsed / (float) state.trackTicks, 2,
 								target == null ? -1 : target.getId());
 						if (elapsed % 4L == 0L) {
 							stormTrackingSparks(level, slot.point, target, elapsed / 4L);
@@ -880,17 +904,17 @@ public final class EximusArchetypeEffects {
 			if (state.points.isEmpty()) {
 				state.points = state.lockSlots.stream().map(slot -> slot.point).toList();
 			}
-			int waveAt = STORM_FIRST_WAVE + state.waves * state.waveInterval;
-			if (state.waves < STORM_WAVE_COUNT && elapsed >= waveAt) {
+			int waveAt = state.firstWaveAt + state.waves * state.waveInterval;
+			if (state.waves < state.waveCount && elapsed >= waveAt) {
 				state.waves++;
 				var points = state.points;
-				int flash = state.waves == STORM_WAVE_COUNT ? STORM_FINAL_FLASH_TICKS : STORM_FLASH_TICKS;
+				int flash = state.waves == state.waveCount ? STORM_FINAL_FLASH_TICKS : STORM_FLASH_TICKS;
 				for (int index = 0; index < points.size(); index++) {
 					showStormPoint(owner, state, index, points.get(index), ThreatVisualEntity.IMPACT, 1.0F, flash);
 				}
 				strikeStormWave(owner, state, points);
-			} else if (state.waves < STORM_WAVE_COUNT) {
-				int warningStart = state.waves == 0 ? STORM_TRACK_TICKS
+			} else if (state.waves < state.waveCount) {
+				int warningStart = state.waves == 0 ? state.trackTicks
 						: waveAt - state.waveInterval + STORM_FLASH_TICKS;
 				if (elapsed >= warningStart) {
 					float progress = (elapsed - warningStart) / (float) (waveAt - warningStart);
@@ -957,7 +981,7 @@ public final class EximusArchetypeEffects {
 			Entity entity = level.getEntity(slot.targetId);
 			if (combatTarget != null && entity instanceof LivingEntity target
 					&& (extraTargets || target == combatTarget) && canStormTrack(owner, target)
-					&& target.distanceTo(owner) <= STORM_TARGET_RANGE) {
+					&& target.distanceTo(owner) <= state.targetRange) {
 				slot.point = groundPointAt(level, target);
 			} else {
 				slot.fixed = true;
@@ -1047,12 +1071,15 @@ public final class EximusArchetypeEffects {
 		// 1.20.1 原版没有 STEP_HEIGHT 属性，Forge 用 STEP_HEIGHT_ADDITION 叠在 0.6 基础值上。
 		AttributeInstance step = owner.getAttribute(ForgeMod.STEP_HEIGHT_ADDITION.get());
 		if (speed != null) {
-			boolean present = speed.getModifier(STORM_SPEED) != null;
-			if (sprinting && !present) {
-				speed.addTransientModifier(new AttributeModifier(STORM_SPEED, "summy_threat:storm_sprint",
-						3.0D, AttributeModifier.Operation.MULTIPLY_TOTAL));
-			} else if (!sprinting && present) {
+			AttributeModifier current = speed.getModifier(STORM_SPEED);
+			double boost = sprinting ? number(EximusArchetype.STORM, "sprint_speed_multiplier") - 1.0D : 0.0D;
+			if (current != null && current.getAmount() != boost) {
 				speed.removeModifier(STORM_SPEED);
+				current = null;
+			}
+			if (boost > 0.0D && current == null) {
+				speed.addTransientModifier(new AttributeModifier(STORM_SPEED, "summy_threat:storm_sprint",
+						boost, AttributeModifier.Operation.MULTIPLY_TOTAL));
 			}
 		}
 		if (step != null) {
@@ -1070,15 +1097,21 @@ public final class EximusArchetypeEffects {
 	// ==================== 震荡 ====================
 
 	private static void tickShock(LivingEntity owner, long now) {
+		var id = EximusArchetype.SHOCK;
 		ShockState state = SHOCK.get(owner.getUUID());
 		if (state == null) {
-			if (currentTargetInRange(owner, SHOCK_RANGE)
-					&& now >= SHOCK_READY.getOrDefault(owner.getUUID(), 0L)) {
+			if (now >= SHOCK_READY.getOrDefault(owner.getUUID(), 0L)) {
 				// 起手锁定世界位置。预警、竖向爆发和命中都沿同一条路径。
-				var params = parameters(owner, EximusArchetype.SHOCK);
-				state = new ShockState(now, owner.position(), aimDirection(owner), params.get(DAMAGE, 30));
+				var params = parameters(owner, id);
+				double range = params.get(RANGE, number(id, RANGE));
+				if (!currentTargetInRange(owner, range)) return;
+				state = new ShockState(now, owner.position(), aimDirection(owner),
+						params.get(DAMAGE, number(id, DAMAGE)), range, params.get(RADIUS, number(id, RADIUS)),
+						ticks(id, "windup_ticks"), ticks(id, "column_count"), ticks(id, "column_interval_ticks"),
+						ticks(id, "column_windup_ticks"), ticks(id, "column_active_ticks"),
+						number(id, "push_strength"), number(id, "lift_strength"));
 				SHOCK.put(owner.getUUID(), state);
-				SHOCK_READY.put(owner.getUUID(), now + params.ticks(COOLDOWN, 160));
+				SHOCK_READY.put(owner.getUUID(), now + params.ticks(COOLDOWN, ticks(id, COOLDOWN)));
 				showShockPath(owner, state, 0.0F);
 				if (owner.level() instanceof ServerLevel level) {
 					level.playSound(null, owner.getX(), owner.getY(), owner.getZ(),
@@ -1089,29 +1122,31 @@ public final class EximusArchetypeEffects {
 		}
 		root(owner, true);
 		long elapsed = now - state.start;
-		if (elapsed < 20L) {
-			showShockPath(owner, state, elapsed / 20.0F);
+		if (elapsed < state.windup) {
+			showShockPath(owner, state, elapsed / (float) state.windup);
 			return;
 		}
-		if (elapsed == 20L) {
+		if (elapsed == state.windup) {
 			SkillVisuals.finish(owner, EximusArchetype.SHOCK.id(), "path");
 		}
-		for (int i = 0; i < SHOCK_COLUMN_COUNT; i++) {
-			long columnStart = 20L + i * 4L;
-			if (elapsed > columnStart + 20L) {
+		for (int i = 0; i < state.columns; i++) {
+			long columnStart = state.windup + (long) i * state.columnInterval;
+			long blastAt = columnStart + state.columnWindup;
+			if (elapsed > blastAt + state.columnActive) {
 				continue;
 			}
-			Vec3 point = state.origin.add(state.direction.scale(SHOCK_COLUMN_SPACING * (i + 1)));
-			if (elapsed < columnStart + 8L) {
-				showShockColumn(owner, i, point, ThreatVisualEntity.WARNING, Math.max(0L, elapsed - columnStart) / 8.0F);
+			Vec3 point = state.origin.add(state.direction.scale(state.range / state.columns * (i + 1)));
+			if (elapsed < blastAt) {
+				showShockColumn(owner, i, point, state, ThreatVisualEntity.WARNING,
+						Math.max(0L, elapsed - columnStart) / (float) state.columnWindup);
 				continue;
 			}
 			if (owner.level() instanceof ServerLevel level && state.burst.add(i)) {
 				shockBurst(level, point);
 			}
-			byte phase = elapsed < columnStart + 10L ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE;
-			showShockColumn(owner, i, point, phase, (elapsed - columnStart - 8L) / 12.0F);
-			for (LivingEntity target : targetsAt(owner, point, SHOCK_COLUMN_RADIUS)) {
+			byte phase = elapsed < blastAt + 2L ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE;
+			showShockColumn(owner, i, point, state, phase, (elapsed - blastAt) / (float) state.columnActive);
+			for (LivingEntity target : targetsAt(owner, point, state.radius)) {
 				if (!state.hit.add(target.getUUID() + "#" + i)) {
 					continue;
 				}
@@ -1119,16 +1154,17 @@ public final class EximusArchetypeEffects {
 						skillDamage(owner, target, state.damage), EximusArchetype.SHOCK.id());
 				if (!isOffensiveTarget(owner, target)) continue;
 				Vec3 away = target.position().subtract(state.origin);
-				if (away.lengthSqr() > 1.0E-4D) {
+				if ((state.push > 0.0D || state.lift > 0.0D) && away.lengthSqr() > 1.0E-4D) {
 					Vec3 dir = away.normalize();
+					double push = state.push, lift = state.lift;
 					ThreatMovementContext.run(target,
 							"eximus_shock:" + owner.getUUID() + ":" + state.start + ":" + i,
 							now + 20L,
-							() -> pushTarget(target, dir.x, 0.25D, dir.z));
+							() -> pushTarget(target, dir.x * push, lift, dir.z * push));
 				}
 			}
 		}
-		if (elapsed > 20L + SHOCK_COLUMN_COUNT * 4L + 20L) {
+		if (elapsed > state.windup + (long) state.columns * state.columnInterval + state.columnWindup + state.columnActive) {
 			SHOCK.remove(owner.getUUID());
 			root(owner, false);
 		}
@@ -1136,13 +1172,14 @@ public final class EximusArchetypeEffects {
 
 	private static void showShockPath(LivingEntity owner, ShockState state, float progress) {
 		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.SHOCK.id(), EximusArchetype.SHOCK.color(),
-				"path", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING, state.origin, (float) SHOCK_COLUMN_RADIUS,
-				progress, 1.0F, SHOCK_COLUMN_COUNT, state.direction.scale(SHOCK_RANGE), 2);
+				"path", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING, state.origin, (float) state.radius,
+				progress, 1.0F, state.columns, state.direction.scale(state.range), 2);
 	}
 
-	private static void showShockColumn(LivingEntity owner, int index, Vec3 point, byte phase, float progress) {
-		show(owner, EximusArchetype.SHOCK, "column_" + index, ThreatVisualEntity.MARKER, phase,
-				point, SHOCK_COLUMN_RADIUS, progress, 1.0F, new Vec3(0.0D, 2.6D, 0.0D), 2);
+	private static void showShockColumn(LivingEntity owner, int index, Vec3 point, ShockState state, byte phase, float progress) {
+		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.SHOCK.id(), EximusArchetype.SHOCK.color(),
+				"column_" + index, ThreatVisualEntity.MARKER, phase, point, (float) state.radius,
+				progress, 1.0F, state.columnActive, new Vec3(0.0D, 2.6D, 0.0D), 2);
 	}
 
 	/** 柱体由代理绘制，现有音效和首次爆发碎屑继续播放。 */
@@ -1169,25 +1206,36 @@ public final class EximusArchetypeEffects {
 			SkillVisuals.finish(owner, archetype.id(), cloud.linkSlot);
 			return true;
 		});
-		if (currentTarget(owner) != null && clouds.size() < 3
+		int count = ticks(archetype, "cloud_count");
+		if (currentTarget(owner) != null && clouds.size() < count
 				&& now >= NEXT_CLOUD.getOrDefault(owner.getUUID(), 0L)) {
 			var params = parameters(owner, archetype);
-			NEXT_CLOUD.put(owner.getUUID(), now + params.ticks(COOLDOWN, 160));
+			NEXT_CLOUD.put(owner.getUUID(), now + params.ticks(COOLDOWN, ticks(archetype, COOLDOWN)));
 			if (owner.level() instanceof ServerLevel level) {
+				double targetRange = number(archetype, "target_range");
+				int available = count - clouds.size();
 				List<Vec3> positions = new ArrayList<>();
-				// 每个目标最多匹配一团；不足 3 团时随机补位。
-				for (LivingEntity target : selectUniqueTargets(owner, CLOUD_RELEASE_RADIUS, 3)) {
+				// 每个目标最多匹配一团；空缺槽位随机补齐。
+				for (LivingEntity target : selectUniqueTargets(owner, targetRange, available)) {
 					positions.add(groundPointAt(level, target));
 				}
-				while (positions.size() < 3) {
-					positions.add(groundPoint(level, owner, CLOUD_RELEASE_RADIUS));
+				while (positions.size() < available) {
+					positions.add(groundPoint(level, owner, targetRange));
 				}
+				boolean vampire = archetype == EximusArchetype.VAMPIRE;
+				int windup = ticks(archetype, "windup_ticks");
+				int duration = ticks(archetype, DURATION);
+				double radius = params.get(RADIUS, number(archetype, RADIUS));
+				double damage = params.get(DAMAGE, number(archetype, DAMAGE));
+				double heal = vampire ? params.get(HEAL_PERCENT, number(archetype, HEAL_PERCENT)) / 100.0D : 0.0D;
+				double slow = vampire ? number(archetype, "movement_slow_ratio") : 0.0D;
+				int slowDuration = vampire ? ticks(archetype, "slow_duration_ticks") : 0;
+				double pull = vampire ? 0.0D : number(archetype, "pull_strength");
 				for (int index = 0; index < positions.size(); index++) {
 					Vec3 pos = positions.get(index);
-					// 1.5 秒预警 + 10 秒生效，每团有固定中心与独立槽位。
-					clouds.add(new Cloud(pos.x, pos.y, pos.z, now + 30L, now + 230L,
-							now + 30L, "cloud_" + now + "_" + index, params.get(RADIUS, CLOUD_EFFECT_RADIUS),
-							params.get(DAMAGE, archetype == EximusArchetype.VAMPIRE ? 18 : 15)));
+					// 每团的中心和阶段固定，进行中的云不随重载跳变。
+					clouds.add(new Cloud(pos.x, pos.y, pos.z, now + windup, windup, duration,
+							"cloud_" + now + "_" + index, radius, damage, heal, slow, slowDuration, pull));
 				}
 			}
 		}
@@ -1196,26 +1244,26 @@ public final class EximusArchetypeEffects {
 			Vec3 center = new Vec3(cloud.x, cloud.y, cloud.z);
 			if (now < cloud.armUntil) {
 				warning = true;
-				float progress = Mth.clamp(1.0F - (cloud.armUntil - now) / 30.0F, 0.0F, 1.0F);
+				float progress = Mth.clamp(1.0F - (cloud.armUntil - now) / (float) cloud.windup, 0.0F, 1.0F);
 				show(owner, archetype, cloud.slot, ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING,
 						center, cloud.radius, progress, 0.0F, Vec3.ZERO, 2);
 				continue;
 			}
-			boolean pulse = now >= cloud.nextTick || cloud.nextTick - now >= 17L;
-			float progress = Mth.clamp((now - cloud.armUntil) / 200.0F, 0.0F, 1.0F);
+			boolean pulse = now >= cloud.nextTick || cloud.nextTick - now >= CLOUD_HIT_INTERVAL - 3;
+			float progress = Mth.clamp((now - cloud.armUntil) / (float) cloud.duration, 0.0F, 1.0F);
 			show(owner, archetype, cloud.slot, ThreatVisualEntity.PRIMARY,
 					pulse ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE,
 					center, cloud.radius, progress, pulse ? 1.0F : 0.0F, Vec3.ZERO, 2);
 			boolean linked = false;
 			for (LivingEntity target : targetsAt(owner, center, cloud.radius)) {
-				if (archetype == EximusArchetype.MAGNET && !isBossLike(target)) {
+				if (cloud.pull > 0.0D && !isBossLike(target)) {
 					boolean pulled = pull(owner, target, cloud, now);
 					if (pulled && !linked) {
 						showLink(owner, archetype, cloud.linkSlot, chest(target), center.add(0.0D, 0.5D, 0.0D), 2);
 						linked = true;
 					}
 				}
-				if (now < cloud.nextTick || now - CLOUD_HIT.getOrDefault(target.getUUID(), -100L) < 20L) {
+				if (now < cloud.nextTick || now - CLOUD_HIT.getOrDefault(target.getUUID(), -100L) < CLOUD_HIT_INTERVAL) {
 					continue;
 				}
 				CLOUD_HIT.put(target.getUUID(), now);
@@ -1233,7 +1281,7 @@ public final class EximusArchetypeEffects {
 				if (archetype == EximusArchetype.VAMPIRE && landed) {
 					// 不同目标分别回血；同一目标已由 CLOUD_HIT 限制为每秒一次。
 					float beforeHeal = owner.getHealth();
-					owner.heal(owner.getMaxHealth() * 0.05F);
+					if (cloud.heal > 0.0D) owner.heal((float) (owner.getMaxHealth() * cloud.heal));
 					if (!linked) {
 						showLink(owner, archetype, cloud.linkSlot, chest(target), chest(owner), 7);
 						linked = true;
@@ -1242,15 +1290,14 @@ public final class EximusArchetypeEffects {
 						show(owner, archetype, "renewal", ThreatVisualEntity.MARKER, ThreatVisualEntity.IMPACT,
 								owner.position(), 1.4D, 1.0F, 1.0F, Vec3.ZERO, 7);
 					}
-					// 使用 ST 自己的等价缓慢 I，避免原版负面效果被其它模组清理后失效。
-					applyVampireSlow(target, now + 30L);
+					if (cloud.slow > 0.0D) applyVampireSlow(target, now + cloud.slowDuration, cloud.slow);
 				}
 			}
 			if (archetype == EximusArchetype.MAGNET && !linked) {
 				SkillVisuals.finish(owner, archetype.id(), cloud.linkSlot);
 			}
 			if (now >= cloud.nextTick) {
-				cloud.nextTick += 20L;
+				cloud.nextTick += CLOUD_HIT_INTERVAL;
 			}
 		}
 		root(owner, warning);
@@ -1258,7 +1305,8 @@ public final class EximusArchetypeEffects {
 
 	private static Vec3 groundPoint(ServerLevel level, LivingEntity owner, double radius) {
 		double angle = level.random.nextDouble() * Math.PI * 2.0D;
-		double distance = 2.0D + level.random.nextDouble() * (radius - 2.0D);
+		double inner = Math.min(2.0D, radius);
+		double distance = inner + level.random.nextDouble() * (radius - inner);
 		double x = owner.getX() + Math.cos(angle) * distance;
 		double z = owner.getZ() + Math.sin(angle) * distance;
 		BlockPos pos = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
@@ -1282,7 +1330,7 @@ public final class EximusArchetypeEffects {
 		// 拉拽按击退抗性削减；击退抗性 1.0 时完全免疫。
 		double resistance = Math.max(0.0D, Math.min(1.0D,
 				target.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE)));
-		double strength = MAGNET_PULL_STRENGTH * (1.0D - resistance);
+		double strength = cloud.pull * (1.0D - resistance);
 		boolean applied = ThreatMovementContext.call(target,
 				"eximus_magnet:" + owner.getUUID() + ":" + cloud.x + ":" + cloud.y
 						+ ":" + cloud.z + ":" + cloud.armUntil,
@@ -1318,8 +1366,8 @@ public final class EximusArchetypeEffects {
 		if (shield == null || event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
 			return;
 		}
-		// 护盾存在时先吃 50% 全伤害减免；非物理伤害穿盾，但保留这 50%。
-		event.setAmount(event.getAmount() * 0.5F);
+		// 非物理伤害穿盾，但仍受盾在场时的减伤影响。
+		event.setAmount(event.getAmount() * (float) (1.0D - number(EximusArchetype.FROST, "shield_reduction")));
 		boolean nonPhysical = event.getSource().is(DamageTypeTags.BYPASSES_ARMOR)
 				|| event.getSource().is(DamageTypeTags.IS_FIRE)
 				|| event.getSource().is(DamageTypeTags.IS_EXPLOSION)
@@ -1353,7 +1401,7 @@ public final class EximusArchetypeEffects {
 
 	private static void tickGuardianVisual(LivingEntity owner) {
 		show(owner, EximusArchetype.GUARDIAN, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
-				owner.position(), 8.0D, 0.0F, 1.0F, Vec3.ZERO, 2);
+				owner.position(), number(EximusArchetype.GUARDIAN, RADIUS), 0.0F, 1.0F, Vec3.ZERO, 2);
 	}
 
 	// LOW：在坚韧/冰盾（NORMAL）之后、卓越护盾（LOWEST）之前结算守护转移。
@@ -1367,21 +1415,23 @@ public final class EximusArchetypeEffects {
 			return;
 		}
 		if (archetype(victim) == EximusArchetype.GUARDIAN) {
-			// 守护者自身直接承伤与转移伤害都只吃 40% 减伤。
-			event.setAmount(event.getAmount() * 0.6F);
+			// 守护者自身直接承伤与转移伤害按同一比例减免。
+			event.setAmount(event.getAmount() * (float) (1.0D - number(EximusArchetype.GUARDIAN, "damage_reduction")));
 			return;
 		}
 		if (!(victim instanceof Enemy) || !SkillHostility.enabled() && isBetrayalTarget(victim)) {
 			return;
 		}
+		double transfer = number(EximusArchetype.GUARDIAN, "transfer_ratio");
+		if (transfer <= 0.0D) return;
 		LivingEntity guardian = nearestGuardian(victim);
 		if (guardian == null) {
 			return;
 		}
 		float original = event.getAmount();
-		event.setAmount(original * 0.1F);
+		event.setAmount(original * (float) (1.0D - transfer));
 		guardian.invulnerableTime = 0;
-		guardian.hurt(guardian.damageSources().generic(), original * 0.9F);
+		guardian.hurt(guardian.damageSources().generic(), original * (float) transfer);
 		if (original > 0.0F) {
 			// 同一目标再次分伤时刷新自己的连线，同刻分伤的几个目标互不覆盖。
 			showLink(guardian, EximusArchetype.GUARDIAN, "transfer_" + victim.getUUID(), chest(victim), chest(guardian), 7);
@@ -1394,15 +1444,16 @@ public final class EximusArchetypeEffects {
 		}
 		LivingEntity best = null;
 		double bestDistance = Double.MAX_VALUE;
+		double radius = number(EximusArchetype.GUARDIAN, RADIUS);
 		for (LivingEntity candidate : level.getEntitiesOfClass(LivingEntity.class,
-				victim.getBoundingBox().inflate(8.0D))) {
+				victim.getBoundingBox().inflate(radius))) {
 			if (!(candidate instanceof Mob) || !candidate.isAlive() || candidate == victim
 					|| !SkillHostility.enabled() && isBetrayalTarget(candidate)
 					|| !isSupportTarget(candidate, victim) || archetype(candidate) != EximusArchetype.GUARDIAN) {
 				continue;
 			}
 			double distance = candidate.distanceToSqr(victim);
-			if (distance <= 64.0D && distance < bestDistance) {
+			if (distance <= radius * radius && distance < bestDistance) {
 				best = candidate;
 				bestDistance = distance;
 			}
@@ -1534,10 +1585,8 @@ public final class EximusArchetypeEffects {
 		ROOTED.clear();
 	}
 
-	private record FlameCast(long start, double radius, double damage, Set<UUID> hit) {
-		private FlameCast(long start, double radius, double damage) {
-			this(start, radius, damage, new HashSet<>());
-		}
+	private record FlameCast(long start, double radius, double damage, int windup, int expansion, double halfWidth,
+			int burnSeconds, double push, double lift, Set<UUID> hit) {
 	}
 
 	private static final class FrostShield {
@@ -1548,7 +1597,7 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	private record FrostState(long start) {
+	private record FrostState(long start, int windup) {
 	}
 
 	private static final class StormState {
@@ -1562,7 +1611,11 @@ public final class EximusArchetypeEffects {
 		private long nextCast;
 		private long castStart = -1L;
 		private int waves;
+		private int trackTicks;
+		private int firstWaveAt;
+		private int waveCount;
 		private int waveInterval;
+		private double targetRange;
 		private double strikeRadius;
 		private double damage;
 		private List<Vec3> points = List.of();
@@ -1580,20 +1633,13 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	private static final class ShockState {
-		private final long start;
-		private final Vec3 origin;
-		private final Vec3 direction;
-		private final Set<String> hit = new HashSet<>();
-		private final Set<Integer> burst = new HashSet<>();
-
-		private final double damage;
-
-		private ShockState(long start, Vec3 origin, Vec3 direction, double damage) {
-			this.start = start;
-			this.origin = origin;
-			this.direction = direction;
-			this.damage = damage;
+	private record ShockState(long start, Vec3 origin, Vec3 direction, double damage, double range, double radius,
+			int windup, int columns, int columnInterval, int columnWindup, int columnActive,
+			double push, double lift, Set<String> hit, Set<Integer> burst) {
+		private ShockState(long start, Vec3 origin, Vec3 direction, double damage, double range, double radius,
+				int windup, int columns, int columnInterval, int columnWindup, int columnActive, double push, double lift) {
+			this(start, origin, direction, damage, range, radius, windup, columns, columnInterval,
+					columnWindup, columnActive, push, lift, new HashSet<>(), new HashSet<>());
 		}
 	}
 
@@ -1603,23 +1649,36 @@ public final class EximusArchetypeEffects {
 		private final double z;
 		private final long armUntil;
 		private final long end;
+		private final int windup;
+		private final int duration;
 		private final String slot;
 		private final String linkSlot;
 		private final double radius;
 		private final double damage;
+		private final double heal;
+		private final double slow;
+		private final int slowDuration;
+		private final double pull;
 		private long nextTick;
 
-		private Cloud(double x, double y, double z, long armUntil, long end, long nextTick, String slot, double radius, double damage) {
+		private Cloud(double x, double y, double z, long armUntil, int windup, int duration,
+				String slot, double radius, double damage, double heal, double slow, int slowDuration, double pull) {
 			this.x = x;
 			this.y = y;
 			this.z = z;
 			this.armUntil = armUntil;
-			this.end = end;
-			this.nextTick = nextTick;
+			this.end = armUntil + duration;
+			this.nextTick = armUntil;
+			this.windup = windup;
+			this.duration = duration;
 			this.slot = slot;
 			this.linkSlot = slot + "_link";
 			this.radius = radius;
 			this.damage = damage;
+			this.heal = heal;
+			this.slow = slow;
+			this.slowDuration = slowDuration;
+			this.pull = pull;
 		}
 	}
 }

@@ -25,8 +25,8 @@ public final class LegendaryActionContext {
 		this.action = action;
 		this.center = center;
 		this.test = test;
-		this.parameters = test ? ScriptedSkillParameters.Values.EMPTY
-				: ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.ACTION, action.id());
+		this.parameters = LegendaryActionConfig.parameters(action.id(), test ? ScriptedSkillParameters.Values.EMPTY
+				: ScriptedSkillParameters.forOwner(owner, ScriptedSkillRules.Family.ACTION, action.id()));
 	}
 
 	public ServerLevel level() { return level; }

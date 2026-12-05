@@ -27,7 +27,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 	private static final int WARNING_TICKS = 30;
 	private static final int ACTIVE_TICKS = 160;
 	// 原版玩家平地基础步行约 4.317 格/秒，每秒 20 刻。
-	private static final double SPEED = 4.317D / 20.0D * 0.90D;
+	private static final double PLAYER_SPEED = 4.317D / 20.0D;
 	static final double CONTACT_RADIUS = 0.4D;
 	private static final double CONTACT_HEIGHT = 4.0D;
 
@@ -41,6 +41,10 @@ final class JadeLightAction implements LegendaryActionHandler {
 		int warning = context.parameters().ticks(WINDUP, WARNING_TICKS);
 		int active = context.parameters().ticks(DURATION, ACTIVE_TICKS);
 		double radius = context.parameters().get(RADIUS, CONTACT_RADIUS);
+		var params = context.parameters();
+		double speed = PLAYER_SPEED * params.get("tracking_speed_ratio", 0.90D);
+		int interval = params.ticks("hit_interval_ticks", 10);
+		int burn = params.ticks("burn_seconds", 2);
 		long expiresAt = level.getGameTime() + warning + active + 20L;
 		List<Beam> beams = new ArrayList<>();
 		for (LivingEntity target : selected.values()) {
@@ -60,7 +64,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 		}
 		LegendaryVisuals.sound(level, context.center(), SoundEvents.BEACON_ACTIVATE,
 				0.7F, 1.7F);
-		return new Instance(beams, warning, active, radius);
+		return new Instance(beams, warning, active, radius, speed, interval, burn);
 	}
 
 	private static Map<UUID, LivingEntity> selectTargets(LegendaryActionContext context) {
@@ -100,13 +104,19 @@ final class JadeLightAction implements LegendaryActionHandler {
 		private final int warning;
 		private final int active;
 		private final double radius;
+		private final double speed;
+		private final int interval;
+		private final int burn;
 		private final Map<UUID, Integer> hitCounts = new HashMap<>();
 
-		private Instance(List<Beam> beams, int warning, int active, double radius) {
+		private Instance(List<Beam> beams, int warning, int active, double radius, double speed, int interval, int burn) {
 			this.beams = beams;
 			this.warning = warning;
 			this.active = active;
 			this.radius = radius;
+			this.speed = speed;
+			this.interval = interval;
+			this.burn = burn;
 		}
 
 		@Override
@@ -134,7 +144,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 				Vec3 delta = goal.subtract(beam.contact);
 				double distance = delta.length();
 				if (distance > 1.0E-6D) {
-					Vec3 step = delta.scale(Math.min(distance, SPEED) / distance);
+					Vec3 step = delta.scale(Math.min(distance, speed) / distance);
 					beam.contact = beam.contact.add(step);
 				}
 				if (beam.hasVisual()) {
@@ -156,7 +166,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 				}
 				return true;
 			}
-			boolean damageTick = (age - warning) % 10 == 0;
+			boolean damageTick = (age - warning) % interval == 0;
 			Set<UUID> hitThisCycle = new HashSet<>();
 			for (Beam beam : beams) {
 				beam.impactTicks = Math.max(0, beam.impactTicks - 1);
@@ -168,7 +178,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 						if (LegendaryActionCombat.hit(context, victim,
 								LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, 12.0D, multiplier)) {
 							hitCounts.put(victim.getUUID(), previous + 1);
-							victim.setSecondsOnFire(2);
+							if (burn > 0) victim.setSecondsOnFire(burn);
 							beam.impactTicks = 5;
 							beam.intensity = Math.min(1.0F, multiplier / 12.0F);
 						}
