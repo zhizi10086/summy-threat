@@ -102,6 +102,58 @@ SummyThreatRules.armorItem('minecraft:diamond_chestplate', { armor: 16 })
 - `armorItem` 的护甲和韧性单位为属性点，可单独设置，`0` 是有效覆盖。每个字段独立匹配：物品 ID 优先于标签；同类中明确指定槽位的优先；同优先级后声明覆盖。槽位可选 `head`、`chest`、`legs`、`feet`，省略时仍只应用到物品实际穿戴的盔甲槽位。可选模组的不存在的 ID 或标签不会报错。
 - 重填仅替换玩家穿戴时的基础贡献，优先于内置盔甲表。卓越、星渊、物品 NBT 和其他模组的独立修饰继续叠加；若某模组只提供独立的装备修饰而没有可识别的基础修饰，则脚本值与其独立修饰相加。成功重载后在线穿戴值和原版物品提示会刷新；移除规则后恢复基础值。两种规则不写回 TOML。
 
+## CDF、PCF 与自动 TL
+
+三项可以单独声明。未写的选项和函数继续用当前配置及内置算法，不会写回 TOML。下列接口适用于 Forge 1.20.1。
+
+```js
+// CDF 增长每次多加 0.25；衰减用内置公式，只改参数。
+SummyThreatRules.cdf({ decayRate: 0.0003 }, (value, target, rate, fallback) =>
+  Math.min(20, fallback + 0.25))
+
+// PCF 保留计分和追踪；只改普通怪的多人选值。
+SummyThreatRules.pcf({ smoothing: 0.5 }, null, (kind, scores, min, max, fallback) =>
+  kind === 'normal' ? (min + max) / 2 : fallback)
+
+// 只改自动 TL；例：普通怪额外加一级，但保留近零难度。
+SummyThreatRules.tl((entity, kind, source, region, pcf, cdf, fallback) =>
+  kind === 'normal' && fallback > 0 ? Math.min(20, fallback + 1) : fallback)
+```
+
+| 入口 | 可独立指定的选项 |
+|---|---|
+| `cdf(options)` | `enabled`；`riseRate`、`decayRate`、`decayFloorRatio`、`legacyChunkInitRatio`、`killRiseBonus`、`killRiseMaxBonus`、`deathRisePenalty` 均为 0～1；`deathPenaltyDuration` 是 0～100000 秒的整数。 |
+| `pcf(options)` | `enabled`；`equipmentWeight`、`bossWeight`、`explorationWeight`、`resourceWeight`、`smoothing`、`normalMinWeight`、`eximusHighWeight` 均为 0～1；`playerRadius` 为 1～512 格整数；`resetLockDays` 为 0～1000 游戏日整数；`resetLockCap` 为 0～20。四项计分权重直接参与求和，不自动归一化。 |
+
+`cdf(options, rise, decay, kill, death)` 与 `pcf(options, score, group)` 可用 `null` 跳过槽位；只传第一个函数也可以。回调在服务端主线程执行，应只读取所需信息并返回计算结果。`fallback` 是应用本次参数后，内置算法算出的默认结果。相同回调槽重复声明时以最后一个函数为准。
+
+| 函数 | 参数顺序 | 返回 |
+|---|---|---|
+| CDF 增长 | `value, target, rate, fallback` | 新 CDF，0～20；每秒计算一次，`target` 是同区块最高有效 PCF，`rate` 已计击杀和死亡。 |
+| CDF 衰减 | `value, peak, ticks, rate, floor, fallback` | 衰减后 CDF，0～20；`ticks` 为累计空置游戏刻，`floor` 为内置衰减下限。应按经过刻数计算，避免查询频率影响结果。 |
+| CDF 击杀 | `bonus, player, killed, fallback` | 本次停留的新击杀加成，0～1，仍受 `killRiseMaxBonus` 限制。 |
+| CDF 死亡 | `remaining, player, fallback` | 新的死亡惩罚剩余时间，0～2000000 刻的整数；0 清除。 |
+| PCF 计分 | `player, equipment, boss, exploration, resources, fallback` | 平滑及创世纪重置保护前的目标分，0～20。 |
+| PCF 多人 | `kind, scores, min, max, fallback` | 选用的 PCF，0～20；`scores` 是分数数组的副本，通过 `scores.length` 和 `scores[index]` 访问。无人时为 0；自动生成时无阶玩家先按 0 计入，仅有无阶玩家时沿用 0。 |
+| 自动 TL | `entity, kind, source, region, pcf, cdf, fallback` | 0～20 整数。`source` 是小写生成原因，可能为 `unknown`；`region` 是区域 ID。 |
+
+- 单独关掉一项时，默认自动 TL 只使用仍开启的另一项；都关闭时默认自动 TL 为 0。自定义自动 TL 的停用输入为 0，仍可返回自定义等级。脚本停用时暂停对应的内置记账和周期更新，查询返回 0，写入不生效。CDF 的有效时间暂停，重新启用会开启新停留，旧区块及玩家记录仍可恢复。PCF 恢复正常实时装备计分，但停用期间的击杀、拾取和探索事件不补记。
+- 生态 `NONE`、全局关闭接管、静域自动免阶、原生参与检查及区域首领 TL10 门槛继续执行。全局固定 TL 跳过自动计算；逐实体固定值沿用现有优先级。自动公式重载影响后续需要选级的实体，已存档的 TL 不会因重载批量重抽。
+- 运行时返回非法值或抛错，该次计算取 `fallback`，每个回调每次加载只报一次。任何非法声明使整次规则重载回滚。`/reload` 和 `/kubejs reload server_scripts` 都可用于应用或撤销规则。
+
+如果要改用固定等级，可以用下面的脚本**替换**上面的示例：
+
+```js
+SummyThreatRules.cdf({ enabled: false })
+SummyThreatRules.pcf({ enabled: false })
+SummyThreatRules.entity('minecraft:zombie', { tl: 3, attributes: { health: 63 } })
+SummyThreatRules.entity('twilightforest:minotaur', { kind: 'normal', tl: 10 })
+SummyThreatRules.entity('iceandfire:fire_dragon', {
+  when: { minDragonStage: 5 }, tl: 20,
+  skills: { resistance: { fixed: ['ancient_dragon_scales'] } }
+})
+```
+
 ## 服务端 SummyThreat
 
 读取：

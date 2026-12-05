@@ -3,6 +3,7 @@ package com.summy.threat.pcf;
 import com.summy.threat.Config;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedThreatRules;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
@@ -56,22 +57,35 @@ public final class CdfManager {
 	private CdfManager() {
 	}
 
+	public static boolean tracking() {
+		return ScalingState.enabled() && rules().cdfEnabled();
+	}
+
+	private static ScriptedDifficultyRules rules() {
+		return ScriptedThreatRules.active().difficulty();
+	}
+
+	public static long remainingDeathPenalty(Snapshot snapshot) {
+		return Math.max(0L, snapshot.deathPenaltyUntil() - effectiveNow);
+	}
+
 	public static double current(ServerLevel level, BlockPos pos) {
-		return snapshot(level, pos).value();
+		return rules().cdfEnabled() ? snapshot(level, pos).value() : 0.0D;
 	}
 
 	public static Snapshot snapshot(ServerLevel level, BlockPos pos) {
 		CdfKey key = key(level, pos);
 		boolean present = hasPlayers(level, key);
+		var rules = rules();
 		CdfState state = STATES.get(key);
-		if (!ScalingState.enabled()) {
-			return new Snapshot(state == null ? 0.0D : state.value, 0.0D,
+		if (!tracking()) {
+			return new Snapshot(!rules.cdfEnabled() || state == null ? 0.0D : state.value, 0.0D,
 					state == null ? 0.0D : state.peakPcf, 0.0D, 0L, present,
 					state == null ? 0L : state.lastUpdate);
 		}
 		ensureClock(level.getServer());
 		state = state(level, key);
-		if (!present && !occupied.containsKey(key) && state.decay(effectiveNow)) {
+		if (!present && !occupied.containsKey(key) && state.decay(effectiveNow, level.getServer().isSameThread())) {
 			markDirty(level, key);
 		}
 		return new Snapshot(state.value, maxPcf(level, key), state.peakPcf,
@@ -79,7 +93,7 @@ public final class CdfManager {
 	}
 
 	public static void setCurrent(ServerLevel level, BlockPos pos, double value) {
-		if (!ScalingState.enabled()) {
+		if (!tracking()) {
 			return;
 		}
 		ensureClock(level.getServer());
@@ -120,8 +134,8 @@ public final class CdfManager {
 		if (state == null) {
 			return;
 		}
-		if (ScalingState.enabled() && !hasPlayers(level, key) && !occupied.containsKey(key)) {
-			state.decay(effectiveNow);
+		if (tracking() && !hasPlayers(level, key) && !occupied.containsKey(key)) {
+			state.decay(effectiveNow, level.getServer().isSameThread());
 		}
 		CompoundTag saved = new CompoundTag();
 		saved.putDouble(VALUE, state.value);
@@ -135,7 +149,7 @@ public final class CdfManager {
 		if (event.getLevel() instanceof ServerLevel level) {
 			CdfKey key = key(level, event.getChunk().getPos());
 			LEAVING.remove(key);
-			if (event.isNewChunk() && ScalingState.enabled()) {
+			if (event.isNewChunk() && tracking()) {
 				ensureClock(level.getServer());
 				STATES.computeIfAbsent(key, ignored -> {
 					CdfState state = new CdfState();
@@ -176,7 +190,7 @@ public final class CdfManager {
 			}
 			iterator.remove();
 		}
-		if (!ScalingState.enabled()) {
+		if (!tracking()) {
 			endVisits();
 			return;
 		}
@@ -197,17 +211,18 @@ public final class CdfManager {
 		for (var entry : groups.entrySet()) {
 			ServerLevel level = entry.getValue().get(0).serverLevel();
 			CdfState state = state(level, entry.getKey());
-			if (!occupied.containsKey(entry.getKey()) && state.decay(effectiveNow)) {
+			if (!occupied.containsKey(entry.getKey()) && state.decay(effectiveNow, true)) {
 				markDirty(level, entry.getKey());
 			}
 			if (server.getTickCount() % 20 == 0) {
 				double target = maxPcf(entry.getValue());
 				state.peakPcf = Math.max(state.peakPcf, target);
-				double rate = doubleCfg(Config.CDF_RISE_RATE, 0.01D)
-						+ Math.min(state.killBonus, doubleCfg(Config.CDF_KILL_RISE_MAX_BONUS, 0.05D))
+				var rules = rules();
+				double rate = rules.cdf("riseRate", doubleCfg(Config.CDF_RISE_RATE, 0.01D))
+						+ Math.min(state.killBonus, rules.cdf("killRiseMaxBonus", doubleCfg(Config.CDF_KILL_RISE_MAX_BONUS, 0.05D)))
 						- (effectiveNow < state.deathPenaltyUntil
-								? doubleCfg(Config.CDF_DEATH_RISE_PENALTY, 0.10D) : 0.0D);
-				state.value = rise(state.value, target, rate);
+								? rules.cdf("deathRisePenalty", doubleCfg(Config.CDF_DEATH_RISE_PENALTY, 0.10D)) : 0.0D);
+				state.value = rules.rise(state.value, target, clamp(rate, 0.0D, 1.0D), rise(state.value, target, rate));
 				markDirty(level, entry.getKey());
 			}
 			state.lastUpdate = effectiveNow;
@@ -249,16 +264,18 @@ public final class CdfManager {
 
 	@SubscribeEvent
 	public static void onLivingDeath(LivingDeathEvent event) {
-		if (!ScalingState.enabled() || event.getEntity().level().isClientSide()) {
+		if (!tracking() || !(event.getEntity().level() instanceof ServerLevel level)) {
 			return;
 		}
-		ensureClock(((ServerLevel) event.getEntity().level()).getServer());
+		ensureClock(level.getServer());
+		var rules = rules();
 		long now = effectiveNow;
 		if (event.getEntity() instanceof ServerPlayer player) {
 			CdfKey key = key(player.serverLevel(), player.blockPosition());
 			CdfState state = state(player.serverLevel(), key);
-			state.deathPenaltyUntil = Math.max(state.deathPenaltyUntil,
-					now + intCfg(Config.CDF_DEATH_PENALTY_DURATION, 60) * 20L);
+			long remaining = Math.max(0L, state.deathPenaltyUntil - now);
+			long duration = (long)rules.cdf("deathPenaltyDuration", intCfg(Config.CDF_DEATH_PENALTY_DURATION, 60)) * 20L;
+			state.deathPenaltyUntil = now + rules.death(remaining, player, Math.max(remaining, duration));
 			markDirty(player.serverLevel(), key);
 			return;
 		}
@@ -269,12 +286,12 @@ public final class CdfManager {
 		if (killer == null) {
 			return;
 		}
-		CdfKey key = key(killer.serverLevel(), event.getEntity().blockPosition());
-		CdfState state = state(killer.serverLevel(), key);
-		state.killBonus = Math.min(
-				doubleCfg(Config.CDF_KILL_RISE_MAX_BONUS, 0.05D),
-				state.killBonus + doubleCfg(Config.CDF_KILL_RISE_BONUS, 0.005D));
-		markDirty(killer.serverLevel(), key);
+		CdfKey key = key(level, event.getEntity().blockPosition());
+		CdfState state = state(level, key);
+		double cap = rules.cdf("killRiseMaxBonus", doubleCfg(Config.CDF_KILL_RISE_MAX_BONUS, 0.05D));
+		double bonus = rules.cdf("killRiseBonus", doubleCfg(Config.CDF_KILL_RISE_BONUS, 0.005D));
+		state.killBonus = Math.min(cap, rules.kill(state.killBonus, killer, event.getEntity(), Math.min(cap, state.killBonus + bonus)));
+		markDirty(level, key);
 	}
 
 	@SubscribeEvent
@@ -315,7 +332,7 @@ public final class CdfManager {
 		SpawnRegion region = SpawnRegion.detect(level, Vec3.atCenterOf(center), MobSpawnType.NATURAL);
 		double max = maxPcf(level, key);
 		state.value = Math.min(max, region.legacyCdfReferenceTl())
-				* doubleCfg(Config.CDF_LEGACY_CHUNK_INIT_RATIO, 0.5D);
+				* rules().cdf("legacyChunkInitRatio", doubleCfg(Config.CDF_LEGACY_CHUNK_INIT_RATIO, 0.5D));
 		state.lastUpdate = now;
 		state.peakPcf = max;
 		return state;
@@ -418,14 +435,18 @@ public final class CdfManager {
 		private double killBonus;
 		private long deathPenaltyUntil;
 
-		private boolean decay(long now) {
+		private boolean decay(long now, boolean mainThread) {
 			if (now <= lastUpdate) {
 				return false;
 			}
+			var rules = rules();
+			// 后台保存不能调用 Rhino；有脚本公式时把衰减留给下一次主线程读取。
+			if (!mainThread && rules.hasDecay()) return false;
 			long ticks = now - lastUpdate;
-			double rate = doubleCfg(Config.CDF_DECAY_RATE, 0.0002D);
-			value *= Math.pow(1.0D - clamp(rate, 0.0D, 1.0D), ticks);
-			value = Math.max(value, peakPcf * doubleCfg(Config.CDF_DECAY_FLOOR_RATIO, 0.20D));
+			double rate = rules.cdf("decayRate", doubleCfg(Config.CDF_DECAY_RATE, 0.0002D));
+			double floor = peakPcf * rules.cdf("decayFloorRatio", doubleCfg(Config.CDF_DECAY_FLOOR_RATIO, 0.20D));
+			double fallback = Math.max(value * Math.pow(1.0D - clamp(rate, 0.0D, 1.0D), ticks), floor);
+			value = rules.decay(value, peakPcf, ticks, rate, floor, fallback);
 			lastUpdate = now;
 			killBonus = 0.0D;
 			return true;

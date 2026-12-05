@@ -2,6 +2,7 @@ package com.summy.threat.scaling;
 
 import com.summy.threat.SummyThreat;
 import com.summy.threat.armor.ScriptedArmorRules;
+import com.summy.threat.pcf.ScriptedDifficultyRules;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -22,7 +23,7 @@ public final class ScriptedThreatRules {
 	private enum Attribute { HEALTH, ATTACK, ARMOR, TOUGHNESS }
 	private static final Pattern ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9/._-]+");
 	private static final ScriptedThreatRules EMPTY = new ScriptedThreatRules(Map.of(), Map.of(), Map.of(),
-			Map.of(), ScriptedArmorRules.EMPTY);
+			Map.of(), ScriptedArmorRules.EMPTY, ScriptedDifficultyRules.DEFAULT);
 	private static volatile ScriptedThreatRules active = EMPTY;
 
 	public record Facts(String id, String dimension, String source, int dragonStage) { }
@@ -89,26 +90,29 @@ public final class ScriptedThreatRules {
 	private final boolean hasSkills;
 	private final Map<ArmorSide, ArmorFormula> armorFormulas;
 	private final ScriptedArmorRules armorItems;
+	private final ScriptedDifficultyRules difficulty;
 
 	private record ArmorFormula(ScriptedArmorRules.Formula callback, AtomicBoolean warned) { }
 
 	private ScriptedThreatRules(Map<Role, Map<Attribute, Map<Integer, Double>>> categories,
 			Map<String, List<Row>> entities, Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills,
-			Map<ArmorSide, ArmorFormula> armorFormulas, ScriptedArmorRules armorItems) {
+			Map<ArmorSide, ArmorFormula> armorFormulas, ScriptedArmorRules armorItems, ScriptedDifficultyRules difficulty) {
 		this.categories = categories;
 		this.entities = entities;
 		this.categorySkills = categorySkills;
 		this.hasSkills = !categorySkills.isEmpty() || entities.values().stream().flatMap(List::stream).anyMatch(row -> !row.skills.isEmpty());
 		this.armorFormulas = armorFormulas;
 		this.armorItems = armorItems;
+		this.difficulty = difficulty;
 	}
 
 	public static ScriptedThreatRules active() { return active; }
 	public static void install(ScriptedThreatRules rules) { active = rules; }
 	public static void reset() { active = EMPTY; }
-	public boolean isEmpty() { return !hasMonsterRules() && armorFormulas.isEmpty() && armorItems.isEmpty(); }
+	public boolean isEmpty() { return !hasMonsterRules() && armorFormulas.isEmpty() && armorItems.isEmpty() && difficulty == ScriptedDifficultyRules.DEFAULT; }
 	public boolean hasMonsterRules() { return !categories.isEmpty() || !entities.isEmpty() || hasSkills; }
 	public ScriptedArmorRules armorItems() { return armorItems; }
+	public ScriptedDifficultyRules difficulty() { return difficulty; }
 
 	public double armorReduction(boolean player, double armor, double toughness, double damage,
 			double ea, double scaledEa, double fallback) {
@@ -194,6 +198,7 @@ public final class ScriptedThreatRules {
 		private final Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills = new EnumMap<>(Role.class);
 		private final Map<ArmorSide, ArmorFormula> armorFormulas = new EnumMap<>(ArmorSide.class);
 		private final List<ScriptedArmorRules.Row> armorItems = new ArrayList<>();
+		private final ScriptedDifficultyRules.Draft difficulty = new ScriptedDifficultyRules.Draft();
 		private IllegalArgumentException failure;
 
 		public void category(String kind, Map<?, ?> options) {
@@ -257,6 +262,19 @@ public final class ScriptedThreatRules {
 			});
 		}
 
+		public void cdf(Map<?, ?> options, ScriptedDifficultyRules.Rise rise, ScriptedDifficultyRules.Decay decay,
+				ScriptedDifficultyRules.Kill kill, ScriptedDifficultyRules.Death death) {
+			validate("cdf", () -> difficulty.cdf(options, rise, decay, kill, death));
+		}
+
+		public void pcf(Map<?, ?> options, ScriptedDifficultyRules.Score score, ScriptedDifficultyRules.Group group) {
+			validate("pcf", () -> difficulty.pcf(options, score, group));
+		}
+
+		public void tl(ScriptedDifficultyRules.Level formula) {
+			validate("tl", () -> difficulty.level(formula));
+		}
+
 		private void validate(String context, Runnable action) {
 			try {
 				action.run();
@@ -286,7 +304,7 @@ public final class ScriptedThreatRules {
 				if (!skills.isEmpty()) frozenSkills.put(role, Map.copyOf(skills));
 			});
 			return new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities), Map.copyOf(frozenSkills),
-					Map.copyOf(armorFormulas), new ScriptedArmorRules(armorItems));
+					Map.copyOf(armorFormulas), new ScriptedArmorRules(armorItems), difficulty.finish());
 		}
 	}
 

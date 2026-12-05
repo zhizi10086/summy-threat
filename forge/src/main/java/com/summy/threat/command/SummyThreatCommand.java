@@ -419,6 +419,7 @@ public final class SummyThreatCommand {
 		if (!ScalingState.enabled()) {
 			return fail(ctx, "怪物侧缩放已停用");
 		}
+		if (!PcfManager.tracking()) return fail(ctx, "????? PCF ??");
 		PcfManager.setValue(player, value);
 		ctx.getSource().sendSuccess(() -> Component.literal(
 				"[Summy Threat] PCF 已设为 %s（%s）".formatted(fmt(value), player.getGameProfile().getName())), true);
@@ -434,7 +435,7 @@ public final class SummyThreatCommand {
 				"[Summy Threat] CDF %s（目标 %s，峰值 %s）｜区域 %s（×%s，首领TL 0~20，<10取消）｜击杀加成 %s｜死亡惩罚 %s｜玩家 %s"
 						.formatted(fmt(s.value()), fmt(s.target()), fmt(s.peakPcf()), region.id(),
 								fmt(region.multiplier()), fmt(s.killBonus()),
-								s.deathPenaltyUntil() > level.getGameTime() ? "有效" : "无",
+								CdfManager.remainingDeathPenalty(s) > 0L ? "有效" : "无",
 								s.hasPlayers() ? "在区块内" : "无")), false);
 		return 1;
 	}
@@ -446,6 +447,7 @@ public final class SummyThreatCommand {
 		if (!ScalingState.enabled()) {
 			return fail(ctx, "怪物侧缩放已停用");
 		}
+		if (!CdfManager.tracking()) return fail(ctx, "????? CDF ??");
 		CdfManager.setCurrent(level, pos, value);
 		ctx.getSource().sendSuccess(() -> Component.literal(
 				"[Summy Threat] 当前区块 CDF 已设为 %s".formatted(fmt(value))), true);

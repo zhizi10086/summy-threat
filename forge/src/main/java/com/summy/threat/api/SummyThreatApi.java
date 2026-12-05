@@ -142,6 +142,7 @@ public final class SummyThreatApi {
 		if (value < 0.0D || value > 20.0D) {
 			throw new IllegalArgumentException("pcf 必须在 0~20");
 		}
+		if (!PcfManager.tracking()) return PcfManager.value(player);
 		PcfManager.setValue(player, value);
 		return value;
 	}
@@ -154,6 +155,7 @@ public final class SummyThreatApi {
 		if (value < 0.0D || value > 20.0D) {
 			throw new IllegalArgumentException("cdf 必须在 0~20");
 		}
+		if (!CdfManager.tracking()) return CdfManager.current(level, pos);
 		CdfManager.setCurrent(level, pos, value);
 		return value;
 	}

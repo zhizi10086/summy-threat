@@ -6,6 +6,7 @@ import com.summy.threat.potion.ThreatPotions;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ScriptedThreatRules;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -65,8 +66,17 @@ public final class PcfManager {
 	private PcfManager() {
 	}
 
+	public static boolean tracking() {
+		return ScalingState.enabled() && rules().pcfEnabled();
+	}
+
+	private static ScriptedDifficultyRules rules() {
+		return ScriptedThreatRules.active().difficulty();
+	}
+
 	public static double value(ServerPlayer player) {
-		if (ScalingState.enabled()) {
+		if (!rules().pcfEnabled()) return 0.0D;
+		if (tracking()) {
 			ensureData(player);
 		}
 		CompoundTag root = root(player);
@@ -74,7 +84,7 @@ public final class PcfManager {
 	}
 
 	public static void setValue(ServerPlayer player, double value) {
-		if (!ScalingState.enabled()) {
+		if (!tracking()) {
 			return;
 		}
 		CompoundTag root = root(player);
@@ -89,7 +99,9 @@ public final class PcfManager {
 	}
 
 	static double selectedPcf(ServerLevel level, Vec3 pos, MonsterScaler.Kind kind, boolean automaticSpawn) {
-		int radius = intCfg(Config.MULTIPLAYER_PLAYER_DETECTION_RADIUS, 128);
+		var rules = rules();
+		if (!rules.pcfEnabled()) return 0.0D;
+		int radius = (int)rules.pcf("playerRadius", intCfg(Config.MULTIPLAYER_PLAYER_DETECTION_RADIUS, 128));
 		double r2 = (double) radius * radius;
 		List<ServerPlayer> players = level.getPlayers(player -> player.distanceToSqr(pos) <= r2);
 		if (players.isEmpty()) {
@@ -97,21 +109,30 @@ public final class PcfManager {
 		}
 		double min = 20.0D;
 		double max = 0.0D;
+		boolean eligible = false;
+		boolean scripted = ScalingState.enabled() && rules.hasGroup() && level.getServer().isSameThread();
+		double[] scores = scripted ? new double[players.size()] : null;
+		int index = 0;
 		for (ServerPlayer player : players) {
-			double pcf = automaticSpawn && player.hasEffect(ThreatPotions.UNRANKED.effect()) ? 0.0D : value(player);
+			boolean unranked = automaticSpawn && player.hasEffect(ThreatPotions.UNRANKED.effect());
+			double pcf = unranked ? 0.0D : value(player);
+			eligible |= !unranked;
+			if (scripted) scores[index++] = pcf;
 			min = Math.min(min, pcf);
 			max = Math.max(max, pcf);
 		}
-		return switch (kind) {
-			case NORMAL -> min * doubleCfg(Config.MULTIPLAYER_WEIGHTED_MIN_WEIGHT, 0.7D)
-					+ max * (1.0D - doubleCfg(Config.MULTIPLAYER_WEIGHTED_MIN_WEIGHT, 0.7D));
-			case EXIMUS -> min + (max - min) * doubleCfg(Config.MULTIPLAYER_ELITE_HIGH_WEIGHT, 0.5D);
+		double normalWeight = rules.pcf("normalMinWeight", doubleCfg(Config.MULTIPLAYER_WEIGHTED_MIN_WEIGHT, 0.7D));
+		double fallback = switch (kind) {
+			case NORMAL -> min * normalWeight + max * (1.0D - normalWeight);
+			case EXIMUS -> min + (max - min) * rules.pcf("eximusHighWeight", doubleCfg(Config.MULTIPLAYER_ELITE_HIGH_WEIGHT, 0.5D));
 			case LEADER, BOSS -> max;
 		};
+		return scripted && eligible ? rules.group(kind.name().toLowerCase(Locale.ROOT), scores, min, max, fallback) : fallback;
 	}
 
 	public static Snapshot snapshot(ServerPlayer player) {
-		if (ScalingState.enabled()) {
+		if (!rules().pcfEnabled()) return new Snapshot(0, 0, 0, 0, 0, 0, false);
+		if (tracking()) {
 			ensureData(player);
 		}
 		CompoundTag root = root(player);
@@ -119,7 +140,7 @@ public final class PcfManager {
 		boolean locked = player.level().getGameTime() < root.getLong(RESET_LOCK_UNTIL);
 		return new Snapshot(
 				clamp(root.getDouble(VALUE), 0.0D, 20.0D),
-				weighted(components),
+				ScalingState.enabled() ? score(player, components) : weighted(components, ScriptedDifficultyRules.DEFAULT),
 				components.equipment,
 				components.boss,
 				components.exploration,
@@ -129,7 +150,7 @@ public final class PcfManager {
 
 	@SubscribeEvent
 	public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
-		if (!ScalingState.enabled()) {
+		if (!tracking()) {
 			return;
 		}
 		if (event.getEntity() instanceof ServerPlayer player) {
@@ -150,7 +171,7 @@ public final class PcfManager {
 
 	@SubscribeEvent
 	public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
-		if (!ScalingState.enabled()) {
+		if (!tracking()) {
 			return;
 		}
 		if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer player)) {
@@ -167,7 +188,7 @@ public final class PcfManager {
 
 	@SubscribeEvent
 	public static void onItemPickup(PlayerEvent.ItemPickupEvent event) {
-		if (!ScalingState.enabled()) {
+		if (!tracking()) {
 			return;
 		}
 		if (!(event.getEntity() instanceof ServerPlayer player)) {
@@ -209,7 +230,7 @@ public final class PcfManager {
 
 	@SubscribeEvent
 	public static void onBossDeath(LivingDeathEvent event) {
-		if (!ScalingState.enabled() || !MonsterScaler.allowsAdvancedRoles(event.getEntity())) {
+		if (!tracking() || !MonsterScaler.allowsAdvancedRoles(event.getEntity())) {
 			return;
 		}
 		ServerPlayer killer = playerOf(event.getSource());
@@ -233,7 +254,7 @@ public final class PcfManager {
 
 	@SubscribeEvent
 	public static void onChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-		if (!ScalingState.enabled()) {
+		if (!tracking()) {
 			return;
 		}
 		if (event.getEntity() instanceof ServerPlayer player) {
@@ -251,19 +272,19 @@ public final class PcfManager {
 		if (genesisUsed && !root.getBoolean(GENESIS_SEEN)) {
 			root.putBoolean(GENESIS_SEEN, true);
 			root.putDouble(VALUE, 0.0D);
-			long days = Math.max(0, intCfg(Config.PCF_RESET_LOCK_DAYS, 3));
+			long days = (long)rules().pcf("resetLockDays", intCfg(Config.PCF_RESET_LOCK_DAYS, 3));
 			root.putLong(RESET_LOCK_UNTIL, now + days * 24_000L);
 			SummyThreat.LOGGER.info("[Summy Threat] 检测到创世纪使用：{} 的 PCF 已归零并进入重置锁", player.getGameProfile().getName());
 		}
 
 		Components components = components(player, root);
-		double calc = weighted(components);
-		double smoothing = clamp(doubleCfg(Config.PCF_SMOOTHING, 0.3D), 0.0D, 1.0D);
+		double calc = score(player, components);
+		double smoothing = rules().pcf("smoothing", doubleCfg(Config.PCF_SMOOTHING, 0.3D));
 		double next = root.getBoolean(INITIALIZED)
 				? root.getDouble(VALUE) + (calc - root.getDouble(VALUE)) * smoothing
 				: calc;
 		if (now < root.getLong(RESET_LOCK_UNTIL)) {
-			next = Math.min(next, doubleCfg(Config.PCF_RESET_LOCK_CAP, 3.0D));
+			next = Math.min(next, rules().pcf("resetLockCap", doubleCfg(Config.PCF_RESET_LOCK_CAP, 3.0D)));
 		}
 		root.putDouble(VALUE, clamp(next, 0.0D, 20.0D));
 		root.putBoolean(INITIALIZED, true);
@@ -272,7 +293,7 @@ public final class PcfManager {
 
 	private static void ensureData(ServerPlayer player) {
 		CompoundTag root = root(player);
-		if (root.getBoolean(INITIALIZED)) {
+		if (root.contains(BIOMES, Tag.TAG_LIST) || root.getBoolean(INITIALIZED)) {
 			return;
 		}
 		root.putDouble(VALUE, 0.0D);
@@ -329,12 +350,20 @@ public final class PcfManager {
 		return new Components(equipment, boss, exploration, resource);
 	}
 
-	private static double weighted(Components components) {
+	private static double score(ServerPlayer player, Components components) {
+		var rules = rules();
+		double fallback = weighted(components, rules);
+		return player.serverLevel().getServer().isSameThread()
+				? rules.score(player, components.equipment, components.boss, components.exploration, components.resource, fallback)
+				: fallback;
+	}
+
+	private static double weighted(Components components, ScriptedDifficultyRules rules) {
 		return clamp(
-				components.equipment * doubleCfg(Config.PCF_EQUIPMENT_WEIGHT, 0.30D)
-						+ components.boss * doubleCfg(Config.PCF_BOSS_WEIGHT, 0.25D)
-						+ components.exploration * doubleCfg(Config.PCF_EXPLORATION_WEIGHT, 0.20D)
-						+ components.resource * doubleCfg(Config.PCF_RESOURCE_WEIGHT, 0.25D),
+				components.equipment * rules.pcf("equipmentWeight", doubleCfg(Config.PCF_EQUIPMENT_WEIGHT, 0.30D))
+						+ components.boss * rules.pcf("bossWeight", doubleCfg(Config.PCF_BOSS_WEIGHT, 0.25D))
+						+ components.exploration * rules.pcf("explorationWeight", doubleCfg(Config.PCF_EXPLORATION_WEIGHT, 0.20D))
+						+ components.resource * rules.pcf("resourceWeight", doubleCfg(Config.PCF_RESOURCE_WEIGHT, 0.25D)),
 				0.0D, 20.0D);
 	}
 
