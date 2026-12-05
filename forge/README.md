@@ -1,17 +1,6 @@
 # Summy Threat
 
-Forge 1.20.1 的"属性与怪物机制改造"模组，承载四块内容：
-
-1. **属性上限抬升**（已实现）
-2. **护甲减伤公式替换**（已实现）
-3. **基础数值表**：怪物侧 TL 缩放（护甲 / 生命 / 攻击）、区域首领与 Boss 倍率、生态分档、
-   玩家护甲重填、测量命令（已实现，2026-10-16）；**TL 数值、PCF/CDF、TL 能力、卓越者与 8 个原型、
-   区域首领 12 项专用能力、结构/自然/刷怪笼生成分层已实装；Boss 硬编码攻击接管、
-   单次穿甲与临时削甲已实装；Boss / 超级 Boss 专属能力池仍未实装**
-4. **卓越精华与星渊棱晶（B15 内部预览）**：通用装备两段升级、双槽、固定能力与三系 34 项词条已实装；
-   神化、匠魂与 Tetra 通过可选数据互操作接入，不新增硬依赖。
-
-这套方案原本挂在 Summy Enchantment（原 Enchantment Reforged）上，现独立成模组；**Summy Enchantment 与 Summy Reliquary 的代码不动。**
+Minecraft 1.20.1 Forge 的构建与开发文档。[玩家简介](../README.md)概述当前玩法；[KubeJS 接口](../docs/kubejs.md)说明整合包可覆盖的规则。
 
 - 仓库：<https://github.com/zhizi10086/summy-threat>
 - 身份：`mod_id=summy_threat`、包 `com.summy.threat`、`archives_base_name=summy-threat`、版本 `0.1.0`、许可 MIT、作者 Summy
@@ -58,18 +47,8 @@ EA = A + (A×T)/15
 
 ## 已实现③：基础数值表 + 生态分档 + 测量命令
 
-口径唯一来源是内部《Summy Threat — 核心数值系统交接文档》v2.73 的 §4~§8。
-当前已实装数值表、PCF/CDF、TL 能力池、卓越护盾、8 个卓越者原型、5% 自然刷新与
-区域首领 12 项专用能力与完整生成分层；Boss / 超级 Boss 能力池仍未实装。
-
-**当前状态（B15 阶段 3 内部预览）**：
-
-- 已完成：TL 数值、PCF/CDF 与 TL 合成、6 预设档 + 手动 free 档、TL 能力、8 个卓越者原型高风险平衡档、区域首领 12 项专用能力、区域首领结构/自然/刷怪笼生成分层、主动技能 TL 缩放与高威胁强化、基础传奇抗性、末影龙 / 凋灵 / 古守硬编码攻击接管、显式单次穿甲与临时削甲、A37 TL 魔法抗性、可选 KubeJS 全配置/生成/自定义能力与原型 API、承伤日志、可配置再生、模组 Boss 分类及生命缩放、卓越者精华/星渊棱晶掉落与 SR 2.0 慈善包 Forge 联合验收。
-- B15 阶段 3：实现通用装备两段升级、双槽、四项盔甲固定能力、12 项盔甲词条、22 项武器词条、武器投射物快照、附伤清帧与可选匠魂/Tetra 桥接；神化、匠魂、Tetra 分别通过隔离兼容矩阵。
-- 验收中：SE 1.4.2 与神化 7.4.8 分别通过；同装时二者自身的 `AnvilScreenHandlerMixin` / `AnvilMenuMixin` 冲突仍需上游处理。B15/A35 暂不闭合；内部 RC `0.1.0` 已归档，尚未推送远端。
-- 未完成：Boss / 超级 Boss 能力池与传奇动作/升级抗性。
-- SR 2.0 起，定值真伤增伤与 SE 死神祝福已统一由 SR 的 `exact_damage_gets_multiplier` 接管；ST 旧兼容层已移除。
-- 历史验证记录保留原样；以后续“当前状态”与内部《缺失项清单》为准。
+普通敌人、卓越者、区域首领和 Boss 分别按各自规则成长。自然生成遵守独立能力池，Boss 可获得传奇动作与传奇抗性。
+以下数值和命令样例保留作开发记录。当前默认值以源码和游戏内置配置页为准。
 
 **TL 驱动**：默认 `global_tl = -1`，由 PCF/CDF 自动计算；`/summythreat tl <0-20>` 可手动覆盖，
 `tl auto` 恢复自动，`tl off` 完全关闭。开启后**新刷的敌对生物**（`Enemy` 接口的怪 + 末影龙）会按该 TL 数值化。
@@ -144,7 +123,7 @@ free 必须由玩家显式选择，即使安装了 SR/SE/SRA 也允许强制使�
 关闭后不再逐击记录，但仍计入 `/summythreat stats`。
 内部承伤审计脚本可按攻击者/伤害类型统计每秒命中数与最小间隔，便于排查高频连击。
 
-## 已实现④：卓越精华与星渊棱晶（B15 内部预览）
+## 已实现④：卓越精华与星渊棱晶
 
 - **卓越者精华**（`summy_threat:eximus_essence`）：保留原 ID，用于通用装备两段升级、棱晶刷新与材料交易；
   卓越者、区域首领和 Boss 仍按既有掉落规则产出。
@@ -158,7 +137,7 @@ free 必须由玩家显式选择，即使安装了 SR/SE/SRA 也允许强制使�
   开发模式保留品级标记。全部数值通过配置和 KubeJS 暴露。
 - **兼容矩阵**：神化 7.4.8 双向保留 `affix_data`、宝石和 ST 双槽；匠魂 3.12.1.231 覆盖护甲、近战与弓弩；
   Tetra 6.17.0 覆盖模块化近战与弓弩。正式 JAR 不打包对方类，不增加硬依赖。
-- **验收边界**：SE 1.4.2 与神化分别通过，但二者同装存在其自身铁砧 Mixin 冲突；B15/A35 当前为“验收中”。
+- **历史验收边界**：SE 1.4.2 与神化 7.4.8 分别验证时通过；这两个版本同装时曾出现铁砧 Mixin 冲突。
 
 ## 配置
 
@@ -288,7 +267,7 @@ Summy Enchantment 曾因为注解里的包路径写错、被 dev 环境的宽松
 - 用第三方**生产 jar** 做冒烟时不能直接丢进 `run/mods`（它的普通类里硬引用 SRG 字段，dev 下会崩），要用 `fg.deobf` 生成 dev 副本：把 jar 放进 `libs/`（已在 `.gitignore` 里排除），执行 `gradlew copyAttributeFixDevJar` 复制到 `run/mods`。
 - dev 不接标准输入：`gradlew runServer` 控制台**收不到**手敲的指令（Gradle 的 JavaExec 未接 stdin）。要跑指令请在 `run/server.properties` 里开 RCON，或用客户端连接。
 
-## 后续路线图
+## 历史实现笔记
 
 ### ② 护甲减伤公式替换（已实现，见上方"已实现②"）
 
@@ -305,7 +284,7 @@ Summy Enchantment 曾因为注解里的包路径写错、被 dev 环境的宽松
 
 三者口径必须一致：**改公式先改 txt，再同步 py 与 java**。
 
-### ③ 怪物刷新与属性强化（数值与卓越者核心已实现，完整刷新链路与专属能力池待做）
+### ③ 怪物刷新与属性强化
 
 - 刷新链路（Forge 官方事件）：`LevelEvent.PotentialSpawns`（候选怪与权重）→ `SpawnPlacementRegisterEvent` / `MobSpawnEvent.SpawnPlacementCheck`（刷新规则）→ `MobSpawnEvent.PositionCheck`（落点）→ `MobSpawnEvent.FinalizeSpawn`（初始化时加属性/标记）→ `EntityJoinLevelEvent`（兜底）。
 - 属性：所有生物默认就带 `MAX_HEALTH` / `ATTACK_DAMAGE` / `ARMOR` / `ARMOR_TOUGHNESS`，可直接挂修饰符；注意永久修饰符会随 NBT 存档，重复施加会叠加，需要"只挂一次"的标记。
@@ -328,7 +307,7 @@ Summy Enchantment 曾因为注解里的包路径写错、被 dev 环境的宽松
 
 ## 验证记录
 
-> 以下为各轮次历史记录；旧轮次的“未做 / 未包含”不代表当前状态，当前状态见上方 v2.42 块。
+> 以下为各轮次历史记录；旧轮次的“未做／未包含”不代表当前状态。
 
 ### PCF / CDF + TL 合成（2026-10-17，v2.34，构建 / RCON）
 

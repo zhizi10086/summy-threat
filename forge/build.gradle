@@ -490,8 +490,9 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
-// 把 gradle.properties 的版本号写进 mods.toml
+// 展开 mods.toml 的版本号时按 UTF-8 读写，避免系统默认编码破坏中文。
 processResources {
+    filteringCharset = 'UTF-8'
     inputs.property 'version', project.mod_version
     filesMatching('META-INF/mods.toml') {
         expand('version': project.mod_version)
@@ -645,6 +646,13 @@ tasks.register('verifyTconstructMixinTargets') {
     }
 }
 
+// 普通包和发布用的嵌套依赖包都随附同一份项目许可证。
+def includeProjectLicense = { archive ->
+    archive.from('LICENSE') {
+        rename { "${it}_${project.base.archivesName.get()}" }
+    }
+}
+
 jar {
     // refmap 既在 resources 里（供 dev 运行），又被 MixinGradle 加进 jar，去重即可
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -667,13 +675,12 @@ jar {
         // 注意：配置文件名不带连字符（写成 xxx-mixins.json 会让 Mixin 读不到）
         attributes 'MixinConfigs': 'summy_threat.mixins.json,summy_threat.tconstruct.mixins.json,summy_threat.cataclysm.mixins.json,summy_threat.goety.mixins.json,summy_threat.extended_boss.mixins.json,summy_threat.lost_aether.mixins.json,summy_threat.aquamirae.mixins.json,summy_threat.iceandfire.mixins.json,summy_threat.graveyard.mixins.json,summy_threat.meet_your_fight.mixins.json,summy_threat.kubejs.mixins.json'
     }
-    from('LICENSE') {
-        rename { "${it}_${project.base.archivesName.get()}" }
-    }
+    includeProjectLicense(delegate)
 }
 
 // JarJar 会重新打包主 jar；同样把 devcheck 排除在正式产物之外。
 tasks.named('jarJar') {
+    includeProjectLicense(it)
     if (!project.hasProperty('devcheck') && !project.hasProperty('stormcheck')
             && !project.hasProperty('rewardcheck')
             && !project.hasProperty('archetypecheck') && !project.hasProperty('rangecheck')

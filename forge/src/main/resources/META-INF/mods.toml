@@ -9,9 +9,9 @@ version = "${version}"
 displayName = "Summy Threat"
 authors = "Summy"
 description = '''
-属性与怪物机制改造（Forge 1.20.1）。
-当前版本：属性上限抬升——把 generic.armor 与 generic.max_health 的上限改由配置驱动，
-默认 100 / 100000，可关闭以回到原版上限；后续接入护甲减伤公式与怪物刷新/属性强化。
+敌人的威胁随玩家进度与区域活动而变化。卓越者拥有护盾与专属能力，区域首领和 Boss 各有独立的技能池；击败高威胁敌人能获得更多战利品和经验。
+
+用药水应对不同威胁，或用卓越升级与星渊棱晶强化装备。只装本模组时，在配置页将「生态档」切到「自由档」即可开启敌人强化。整合包也可通过 KubeJS 自定义难度与技能。
 '''
 
 [[dependencies.summy_threat]]
