@@ -7,9 +7,12 @@ import net.minecraftforge.common.ForgeConfigSpec;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** 分类、标签、默认值和限制均取自已有 Forge 配置规范。 */
 final class ThreatConfigEntries {
+	private static final Pattern GROUP_NUMBER = Pattern.compile("^([0-9]{2}) ");
+
 	record Group(List<String> path, String translation, String comment, List<Entry> entries, List<Group> children) {
 	}
 
@@ -63,10 +66,34 @@ final class ThreatConfigEntries {
 				entries.add(new Entry(elementPath, spec));
 			}
 		});
-		// Configured 的目录序号同时作为内置页的顺序，新增分类沿用同一套翻译。
-		children.sort(Comparator.comparing(group ->
-				net.minecraft.network.chat.Component.translatable(group.translation()).getString()));
+		// 复用已有的目录序号。同序号或没有序号时，保留 Forge 规范的声明顺序。
+		children.sort(Comparator.comparingInt(ThreatConfigEntries::groupNumber));
+		entries.sort(Comparator.comparingInt(entry -> entryOrder(path, entry.path().get(path.size()))));
 		return new Group(path, Config.SPEC.getLevelTranslationKey(path), Config.SPEC.getLevelComment(path),
 				List.copyOf(entries), List.copyOf(children));
+	}
+
+	private static int groupNumber(Group group) {
+		var matcher = GROUP_NUMBER.matcher(net.minecraft.network.chat.Component.translatable(group.translation()).getString());
+		return matcher.find() ? Integer.parseInt(matcher.group(1)) : Integer.MAX_VALUE;
+	}
+
+	private static int entryOrder(List<String> path, String key) {
+		return switch (String.join(".", path)) {
+			case "growth.regional_leader" -> position(key, "pcf_base_factor", "pcf_scale_divisor",
+					"leader_zombie", "leader_zombie_attack", "piglin_brute", "piglin_brute_attack",
+					"elder_guardian", "elder_guardian_attack");
+			case "growth.boss" -> position(key, "auto_calculate_mod_boss", "default_mod_boss_attack",
+					"warden", "warden_melee_attack", "ender_dragon", "ender_dragon_attack", "wither", "wither_attack");
+			case "rewards.equipment_drops" -> position(key, "enable", "require_player_kill", "boss_prism_tl_threshold",
+					"eximus_essence_chance_percent", "leader_essence_chance_percent", "boss_essence_count_low_tl",
+					"boss_prism_chance_low_tl_percent", "boss_essence_count_high_tl", "boss_prism_count_high_tl");
+			default -> 0;
+		};
+	}
+
+	private static int position(String key, String... order) {
+		for (int i = 0; i < order.length; i++) if (order[i].equals(key)) return i;
+		return order.length;
 	}
 }

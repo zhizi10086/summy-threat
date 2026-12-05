@@ -1101,6 +1101,7 @@
   "gui.summy_threat.config.confirm_message": "返回后，尚未应用的更改将丢失。",
   "gui.summy_threat.config.continue_editing": "继续编辑",
   "gui.summy_threat.config.unit.percent": "%",
+  "gui.summy_threat.config.unit.percentage_points": "百分点",
   "gui.summy_threat.config.unit.seconds": "秒",
   "gui.summy_threat.config.unit.ticks": "刻",
   "gui.summy_threat.config.unit.blocks": "格",

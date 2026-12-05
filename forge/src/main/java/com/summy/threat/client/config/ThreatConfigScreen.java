@@ -24,6 +24,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.lwjgl.glfw.GLFW;
 
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,6 +60,7 @@ public final class ThreatConfigScreen extends Screen {
 	private Button up;
 	private List<FormattedCharSequence> breadcrumb = List.of();
 	private Component groupTooltip;
+	private EnumDropdown dropdown;
 	private Scrollbar dragging;
 	private boolean narrow;
 	private boolean showNavigation;
@@ -96,6 +98,7 @@ public final class ThreatConfigScreen extends Screen {
 
 	@Override
 	protected void init() {
+		closeDropdown(false);
 		navigation.clear();
 		editors.clear();
 		rows.clear();
@@ -192,6 +195,7 @@ public final class ThreatConfigScreen extends Screen {
 	}
 
 	private void buildContent() {
+		closeDropdown(false);
 		for (Placement item : editors) {
 			if (getFocused() == item.widget()) setFocused(null);
 			removeWidget(item.widget());
@@ -214,6 +218,8 @@ public final class ThreatConfigScreen extends Screen {
 				if (selected.children().isEmpty()) groupTooltip = description;
 				else y = label(textLeft, y, description, bodyWidth, MUTED) + 8;
 			}
+			for (Entry entry : selected.entries()) y = addEntry(entry, y, bodyWidth);
+			if (!selected.entries().isEmpty() && !selected.children().isEmpty()) y += 4;
 			for (Group child : selected.children()) {
 				Component title = groupTitle(child);
 				Button link = new ThemedButton(textLeft, 0, bodyWidth, title,
@@ -221,7 +227,6 @@ public final class ThreatConfigScreen extends Screen {
 				place(editors, link, y, true);
 				y += BUTTON_HEIGHT + 4;
 			}
-			for (Entry entry : selected.entries()) y = addEntry(entry, y, bodyWidth);
 		} else {
 			String[] words = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
 			List<Entry> results = groups.stream().flatMap(g -> g.entries().stream())
@@ -249,17 +254,20 @@ public final class ThreatConfigScreen extends Screen {
 	private int addEntry(Entry entry, int y, int bodyWidth) {
 		int x = contentLeft + 10;
 		int inner = x + 8;
+		Object current = displayValue(entry);
 		int controlWidth = Math.max(88, buttonWidth(tr("on")) + 10);
 		int resetWidth = Math.max(buttonWidth(tr("reset")), buttonWidth(tr("at_default")));
 		int available = bodyWidth - 16;
+		if (current instanceof Enum<?> option) {
+			for (Enum<?> choice : option.getDeclaringClass().getEnumConstants()) {
+				controlWidth = Math.max(controlWidth, buttonWidth(dropdownLabel(choice)));
+			}
+			controlWidth = Math.min(controlWidth, Math.max(1, available - resetWidth - 5));
+		}
 		int titleWidth = available - controlWidth - resetWidth - 13;
 		boolean stacked = titleWidth < 105;
 		if (stacked) titleWidth = available;
-		Object current = displayValue(entry);
-		MutableComponent title = entryTitle(entry).copy();
-		Component unit = current instanceof Number ? unit(entry) : null;
-		if (unit != null) title.append(" (").append(unit).append(")");
-		List<FormattedCharSequence> lines = font.split(title, titleWidth);
+		List<FormattedCharSequence> lines = font.split(settingTitle(entry), titleWidth);
 		int lineSpacing = font.lineHeight + 2;
 		int textHeight = lines.size() * lineSpacing - 2;
 		int rowHeight = (stacked ? textHeight + BUTTON_HEIGHT + 3 : Math.max(textHeight, BUTTON_HEIGHT)) + 4;
@@ -287,12 +295,8 @@ public final class ThreatConfigScreen extends Screen {
 		} else if (current instanceof Enum<?> option) {
 			var options = java.util.Arrays.stream(option.getDeclaringClass().getEnumConstants())
 					.filter(entry::accepts).toList();
-			control = button(controlX, 0, controlWidth, formattedValue(current), Kind.NORMAL, b -> {
-				int index = options.indexOf(displayValue(entry));
-				var next = options.get((index + 1) % options.size());
-				stage(entry, new Draft(null, next));
-				b.setMessage(formattedValue(next));
-			});
+			control = button(controlX, 0, controlWidth, dropdownLabel(option), Kind.NORMAL,
+					b -> dropdown = new EnumDropdown(entry, b, options));
 		} else {
 			EditBox field = new EditBox(font, controlX + 1, 0, controlWidth - 1, BUTTON_HEIGHT, entryTitle(entry));
 			field.setMaxLength(current instanceof Number ? 40 : 320);
@@ -417,6 +421,15 @@ public final class ThreatConfigScreen extends Screen {
 		updateButtons();
 	}
 
+	private void closeDropdown(boolean returnFocus) {
+		if (dropdown == null) return;
+		EnumDropdown closing = dropdown;
+		dropdown = null;
+		if (closing.choices.contains(getFocused())) setFocused(null);
+		closing.choices.forEach(this::removeWidget);
+		if (returnFocus) setFocused(closing.trigger);
+	}
+
 	private boolean editable() {
 		return switch (session.scope()) {
 			case TEMPLATE -> minecraft.getConnection() == null && minecraft.getSingleplayerServer() == null;
@@ -524,6 +537,17 @@ public final class ThreatConfigScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (dropdown != null) {
+			switch (keyCode) {
+				case GLFW.GLFW_KEY_ESCAPE -> closeDropdown(true);
+				case GLFW.GLFW_KEY_UP -> dropdown.move(-1);
+				case GLFW.GLFW_KEY_DOWN -> dropdown.move(1);
+				case GLFW.GLFW_KEY_TAB -> dropdown.move(hasShiftDown() ? -1 : 1);
+				case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER, GLFW.GLFW_KEY_SPACE -> dropdown.choose(dropdown.focus);
+				default -> { return false; }
+			}
+			return true;
+		}
 		if (hasControlDown() && keyCode == GLFW.GLFW_KEY_F) {
 			setFocused(search);
 			return true;
@@ -533,11 +557,19 @@ public final class ThreatConfigScreen extends Screen {
 					(keyCode == GLFW.GLFW_KEY_PAGE_UP ? -1 : 1) * Math.max(20, bodyBottom - bodyTop - 15));
 			return true;
 		}
-		return super.keyPressed(keyCode, scanCode, modifiers);
+		boolean handled = super.keyPressed(keyCode, scanCode, modifiers);
+		if (dropdown != null) dropdown.focusChoice(dropdown.focus);
+		return handled;
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double vertical) {
+		if (dropdown != null) {
+			if (vertical != 0 && dropdown.contains(mouseX, mouseY) && dropdown.maxOffset() > 0) {
+				dropdown.scroll(vertical > 0 ? -1 : 1);
+			}
+			return true;
+		}
 		if (mouseX < left || mouseX >= right || mouseY < bodyTop || mouseY >= bodyBottom || vertical == 0) return false;
 		return moveScroll(showNavigation || (!narrow && mouseX < contentLeft), (int) Math.round(-vertical * 28));
 	}
@@ -561,6 +593,16 @@ public final class ThreatConfigScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (dropdown != null) {
+			if (button == 0) {
+				// 点在菜单外只收起菜单，避免穿透到重置、应用或其他设置。
+				for (ThemedButton choice : dropdown.choices) {
+					if (choice.mouseClicked(mouseX, mouseY, button)) return true;
+				}
+				closeDropdown(true);
+			}
+			return true;
+		}
 		if (button == 0) {
 			Scrollbar track = scrollbarAt(mouseX, mouseY);
 			if (track != null) {
@@ -569,7 +611,9 @@ public final class ThreatConfigScreen extends Screen {
 				return true;
 			}
 		}
-		return super.mouseClicked(mouseX, mouseY, button);
+		boolean handled = super.mouseClicked(mouseX, mouseY, button);
+		if (dropdown != null) dropdown.focusChoice(dropdown.focus);
+		return handled;
 	}
 
 	@Override
@@ -666,8 +710,13 @@ public final class ThreatConfigScreen extends Screen {
 			scrollbar(graphics, right - 6, new Scrollbar(false, contentTop, contentHeight, scroll));
 		}
 		drawStatus(graphics);
-		super.render(graphics, mouseX, mouseY, partialTick);
-		if (tooltip != null) setTooltipForNextRenderPass(font.split(tooltip, Math.min(250, right - left - 16)));
+		if (dropdown == null) {
+			super.render(graphics, mouseX, mouseY, partialTick);
+			if (tooltip != null) setTooltipForNextRenderPass(font.split(tooltip, Math.min(250, right - left - 16)));
+		} else {
+			super.render(graphics, -1, -1, partialTick);
+			dropdown.render(graphics, mouseX, mouseY, partialTick);
+		}
 	}
 
 	private static int scrollbarThumb(int viewport, int total) {
@@ -723,15 +772,39 @@ public final class ThreatConfigScreen extends Screen {
 	private static Component unit(Entry entry) {
 		String comment = entry.spec().getComment();
 		if (comment == null) return null;
+		comment = Normalizer.normalize(comment, Normalizer.Form.NFKC);
 		String unit;
-		if (comment.contains("（%）")) unit = "percent";
-		else if (comment.contains("（秒）")) unit = "seconds";
-		else if (comment.contains("（刻）")) unit = "ticks";
-		else if (comment.contains("（游戏日）")) unit = "days";
-		else if (comment.contains("（点）")) unit = "points";
-		else if (comment.contains("（格）")) unit = "blocks";
+		if (comment.contains("(%)")) unit = "percent";
+		else if (comment.contains("(百分点)")) unit = "percentage_points";
+		else if (comment.contains("(秒)")) unit = "seconds";
+		else if (comment.contains("(刻)")) unit = "ticks";
+		else if (comment.contains("(游戏日)")) unit = "days";
+		else if (comment.contains("(点)")) unit = "points";
+		else if (comment.contains("(格)")) unit = "blocks";
 		else return null;
 		return tr("unit." + unit);
+	}
+
+	private static Component settingTitle(Entry entry) {
+		Component title = entryTitle(entry);
+		Component unit = entry.spec().getDefault() instanceof Number ? unit(entry) : null;
+		if (unit == null) return title;
+		// 译名可能已带单位；只比对后缀，不改变译名、输入的数值或 TOML 注释。
+		String name = Normalizer.normalize(title.getString(), Normalizer.Form.NFKC).strip();
+		String folded = name.toLowerCase(Locale.ROOT);
+		int start = name.lastIndexOf('(');
+		String suffix = start >= 0 && name.endsWith(")") ? folded.substring(start + 1, folded.length() - 1).strip() : "";
+		String expected = unit.getString().toLowerCase(Locale.ROOT);
+		boolean present = suffix.equals(expected) || switch (expected) {
+			case "%" -> folded.endsWith(" percent") || folded.endsWith("百分比") || suffix.startsWith("% of ");
+			case "刻", "ticks" -> suffix.equals("tick") || suffix.equals("ticks") || suffix.equals("刻");
+			case "秒", "s" -> List.of("秒", "s", "sec", "second", "seconds").contains(suffix);
+			case "百分点", "pp" -> folded.endsWith("百分点") || folded.endsWith(" percentage points")
+					|| suffix.equals("pp") || suffix.equals("百分点");
+			default -> false;
+		};
+		if (present) return title;
+		return title.copy().append(" (").append(unit).append(")");
 	}
 
 	private Component breadcrumb(List<String> path) {
@@ -785,6 +858,10 @@ public final class ThreatConfigScreen extends Screen {
 		return Component.literal(value.toString());
 	}
 
+	private static Component dropdownLabel(Enum<?> value) {
+		return formattedValue(value).copy().append(" ▾");
+	}
+
 	private static String listText(List<?> list) {
 		return String.join("\n", list.stream().map(Object::toString).toList());
 	}
@@ -835,6 +912,84 @@ public final class ThreatConfigScreen extends Screen {
 
 	private enum Kind {
 		NORMAL, SELECTED, PRIMARY, QUIET
+	}
+
+	private final class EnumDropdown {
+		private static final int GAP = 2;
+		private final Entry entry;
+		private final Button trigger;
+		private final List<? extends Enum<?>> options;
+		private final List<ThemedButton> choices = new ArrayList<>();
+		private final int x, y, menuWidth, visibleCount;
+		private int focus, offset;
+
+		private EnumDropdown(Entry entry, Button trigger, List<? extends Enum<?>> options) {
+			this.entry = entry;
+			this.trigger = trigger;
+			this.options = options;
+			int inset = 4;
+			visibleCount = Math.min(options.size(), Math.max(1, (height - 2 * inset) / BUTTON_HEIGHT));
+			int menuHeight = visibleCount * BUTTON_HEIGHT;
+			int desiredWidth = options.stream().map(ThreatConfigScreen::formattedValue)
+					.mapToInt(ThreatConfigScreen.this::buttonWidth).max().orElse(0);
+			menuWidth = Math.min(width - 2 * inset, Math.max(trigger.getWidth(), desiredWidth));
+			x = Mth.clamp(trigger.getX() + trigger.getWidth() - menuWidth, inset, width - menuWidth - inset);
+			int below = trigger.getY() + trigger.getHeight() + GAP;
+			int above = trigger.getY() - GAP - menuHeight;
+			y = below + menuHeight <= height - inset ? below : above >= inset ? above : height - inset - menuHeight;
+			focus = Math.max(0, options.indexOf(displayValue(entry)));
+			for (int i = 0; i < options.size(); i++) {
+				int index = i;
+				var choice = new ThemedButton(x, 0, menuWidth, formattedValue(options.get(i)), b -> choose(index),
+						i == focus ? Kind.PRIMARY : Kind.NORMAL, true, ItemStack.EMPTY);
+				choice.narrationContext = entryTitle(entry);
+				choices.add(addWidget(choice));
+			}
+		}
+
+		private int maxOffset() {
+			return options.size() - visibleCount;
+		}
+
+		private boolean contains(double mouseX, double mouseY) {
+			return mouseX >= x && mouseX < x + menuWidth && mouseY >= y && mouseY < y + visibleCount * BUTTON_HEIGHT;
+		}
+
+		private void focusChoice(int index) {
+			focus = index;
+			offset = Mth.clamp(offset, Math.max(0, index - visibleCount + 1), Math.min(index, maxOffset()));
+			for (int i = 0; i < choices.size(); i++) {
+				ThemedButton choice = choices.get(i);
+				choice.setY(y + (i - offset) * BUTTON_HEIGHT);
+				choice.visible = i >= offset && i < offset + visibleCount;
+			}
+			setFocused(choices.get(focus));
+		}
+
+		private void move(int amount) {
+			focusChoice(Math.floorMod(focus + amount, options.size()));
+		}
+
+		private void scroll(int amount) {
+			offset = Mth.clamp(offset + amount, 0, maxOffset());
+			focusChoice(Mth.clamp(focus, offset, offset + visibleCount - 1));
+		}
+
+		private void choose(int index) {
+			Enum<?> choice = options.get(index);
+			stage(entry, new Draft(null, choice));
+			trigger.setMessage(dropdownLabel(choice));
+			closeDropdown(true);
+		}
+
+		private void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+			// 输入框文字自带深度偏移，菜单整体抬高才能盖住后方控件的文字。
+			graphics.pose().pushPose();
+			graphics.pose().translate(0, 0, 200);
+			graphics.fill(x - 2, y - 2, x + menuWidth + 2, y + visibleCount * BUTTON_HEIGHT + 2, BACKGROUND);
+			for (ThemedButton choice : choices) choice.render(graphics, mouseX, mouseY, partialTick);
+			graphics.pose().popPose();
+		}
 	}
 
 	private final class ThemedButton extends Button {

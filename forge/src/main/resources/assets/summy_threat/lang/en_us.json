@@ -1101,6 +1101,7 @@
   "gui.summy_threat.config.confirm_message": "Unapplied changes will be lost if you go back.",
   "gui.summy_threat.config.continue_editing": "Continue Editing",
   "gui.summy_threat.config.unit.percent": "%",
+  "gui.summy_threat.config.unit.percentage_points": "pp",
   "gui.summy_threat.config.unit.seconds": "s",
   "gui.summy_threat.config.unit.ticks": "ticks",
   "gui.summy_threat.config.unit.blocks": "blocks",
