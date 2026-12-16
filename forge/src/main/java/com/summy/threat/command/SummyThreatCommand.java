@@ -57,7 +57,7 @@ import java.util.Arrays;
  * <ul>
  *     <li>{@code tier [mode]}：查看或强制生态档位（auto / none / sr / se / sr_apocrypha / se_sr / full / free）。</li>
  *     <li>{@code free list|get|set}：查看或修改 free 档白名单内的成长缩放参数。</li>
- *     <li>{@code tl [0-20|auto|off]}：查看或设置全局 TL（auto = PCF/CDF，off = 完全关闭）。</li>
+ *     <li>{@code tl [0-max_tl|auto|off]}：查看或设置全局 TL（auto = PCF/CDF，off = 完全关闭）。</li>
  *     <li>{@code pcf [玩家]} / {@code pcf set <玩家> <0-20>}：查看或调试 PCF。</li>
  *     <li>{@code cdf} / {@code cdf <0-20>}：查看或调试当前区块 CDF。</li>
  *     <li>{@code spawnstats [on|off|reset]}：查看刷怪类型与卓越者词条发布审计。</li>
@@ -98,7 +98,7 @@ public final class SummyThreatCommand {
 						.executes(SummyThreatCommand::showTl)
 						.then(Commands.literal("off").executes(ctx -> setTl(ctx, -2)))
 						.then(Commands.literal("auto").executes(ctx -> setTl(ctx, -1)))
-						.then(Commands.argument("tl", IntegerArgumentType.integer(0, 20))
+						.then(Commands.argument("tl", IntegerArgumentType.integer(0, com.summy.threat.scaling.ThreatLevelTables.LIMIT))
 								.executes(ctx -> setTl(ctx, IntegerArgumentType.getInteger(ctx, "tl")))))
 				.then(Commands.literal("pcf")
 						.executes(ctx -> showPcf(ctx, ctx.getSource().getPlayer()))
@@ -142,7 +142,7 @@ public final class SummyThreatCommand {
 						.then(Commands.literal("off").executes(ctx -> setSpawnAudit(ctx, false))))
 				.then(Commands.literal("spawn")
 						.then(Commands.argument("entity", ResourceLocationArgument.id())
-								.then(Commands.argument("tl", IntegerArgumentType.integer(0, 20))
+								.then(Commands.argument("tl", IntegerArgumentType.integer(0, com.summy.threat.scaling.ThreatLevelTables.LIMIT))
 										.executes(ctx -> spawn(ctx, "auto", 20.0D, null))
 										.then(Commands.argument("kind", StringArgumentType.word())
 												.executes(ctx -> spawn(ctx, StringArgumentType.getString(ctx, "kind"), 20.0D, null))
@@ -158,7 +158,7 @@ public final class SummyThreatCommand {
 				.then(Commands.literal("eximus")
 						.then(Commands.argument("entity", ResourceLocationArgument.id())
 								.executes(ctx -> spawnEximus(ctx, defaultSpawnTl(), null, null))
-								.then(Commands.argument("tl", IntegerArgumentType.integer(0, 20))
+								.then(Commands.argument("tl", IntegerArgumentType.integer(0, com.summy.threat.scaling.ThreatLevelTables.LIMIT))
 										.executes(ctx -> spawnEximus(ctx, IntegerArgumentType.getInteger(ctx, "tl"), null, null))
 										.then(Commands.argument("first", StringArgumentType.word())
 												.executes(ctx -> spawnEximus(ctx,
@@ -365,13 +365,14 @@ public final class SummyThreatCommand {
 	private static int showTl(CommandContext<CommandSourceStack> ctx) {
 		int tl = ScalingState.globalTl();
 		ctx.getSource().sendSuccess(() -> Component.literal(
-				"[Summy Threat] 全局 TL = %s（档位 %s，接管%s）".formatted(
-						tl == -2 ? "关闭" : tl == -1 ? "自动 PCF/CDF" : String.valueOf(tl), ScalingState.tier(),
+				"[Summy Threat] 全局 TL = %s（最高 %d，档位 %s，接管%s）".formatted(
+						tl == -2 ? "关闭" : tl == -1 ? "自动 PCF/CDF" : String.valueOf(tl), ScalingState.maxTl(), ScalingState.tier(),
 						ScalingState.enabled() ? "生效" : "未生效")), false);
 		return 1;
 	}
 
 	private static int setTl(CommandContext<CommandSourceStack> ctx, int tl) {
+		if (tl > ScalingState.maxTl()) return fail(ctx, "当前最高 TL 为 " + ScalingState.maxTl());
 		// 手动 TL 写回配置：free set 等操作会保存并触发配置重载，
 		// 只改运行期字段会在重载时被 global_tl 默认值覆盖。
 		Config.SCALING_GLOBAL_TL.set(tl);
@@ -432,7 +433,7 @@ public final class SummyThreatCommand {
 		CdfManager.Snapshot s = CdfManager.snapshot(level, pos);
 		SpawnRegion region = SpawnRegion.detect(level, ctx.getSource().getPosition(), MobSpawnType.NATURAL);
 		ctx.getSource().sendSuccess(() -> Component.literal(
-				"[Summy Threat] CDF %s（目标 %s，峰值 %s）｜区域 %s（×%s，首领TL 0~20，<10取消）｜击杀加成 %s｜死亡惩罚 %s｜玩家 %s"
+				"[Summy Threat] CDF %s（目标 %s，峰值 %s）｜区域 %s（×%s，首领自动TL 0~20，<10取消）｜击杀加成 %s｜死亡惩罚 %s｜玩家 %s"
 						.formatted(fmt(s.value()), fmt(s.target()), fmt(s.peakPcf()), region.id(),
 								fmt(region.multiplier()), fmt(s.killBonus()),
 								CdfManager.remainingDeathPenalty(s) > 0L ? "有效" : "无",
@@ -552,6 +553,10 @@ public final class SummyThreatCommand {
 
 	private static int spawnInternal(CommandSourceStack source, ResourceLocation entityId, int tl,
 			String kindRaw, double pcf, String ability, EximusArchetype archetype, boolean clearArchetype) {
+		if (tl < 0 || tl > ScalingState.maxTl()) {
+			source.sendFailure(Component.literal("当前可用 TL 为 0～" + ScalingState.maxTl()));
+			return 0;
+		}
 		EntityType<?> type = EntityType.byString(entityId.toString()).orElse(null);
 		if (type == null) {
 			source.sendFailure(Component.literal("未知实体 ID：" + entityId));

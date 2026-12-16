@@ -24,6 +24,25 @@ class ServerConfigLayoutTest {
 	@TempDir
 	Path directory;
 
+	@Test void 等级组合一次应用且无效重载保留旧值() throws Exception {
+		Path path = directory.resolve("bounds.toml");
+		Files.writeString(path, "[difficulty]\nmax_tl=20\nglobal_tl=25\n");
+		try (var file = new ServerConfigFile.OrderedFile(path)) {
+			file.load();
+			assertEquals(-1, file.<Integer>get("difficulty.global_tl"));
+			var key = List.of("difficulty", "max_tl");
+			file.applyEdits(java.util.Map.of(key,50,List.of("difficulty","global_tl"),50));
+			String valid = Files.readString(path);
+			org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+					() -> file.applyEdits(java.util.Map.of(key,20)));
+			assertEquals(valid, Files.readString(path));
+			Files.writeString(path, "[difficulty]\nmax_tl=20\nglobal_tl=50\n");
+			org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class, file::reload);
+			assertEquals(50, file.<Integer>get(key));
+			assertEquals(50, file.<Integer>get("difficulty.global_tl"));
+		}
+	}
+
 	@Test
 	void movesRegenerationAndCorrosionWithoutLosingPreviousOverrides() throws Exception {
 		Path path = directory.resolve("skill-groups.toml");
@@ -71,8 +90,8 @@ class ServerConfigLayoutTest {
 				"rewards", "equipment", "compatibility", "potions");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(957, ThreatConfigApi.snapshot().size());
-		assertEquals(List.of("difficulty.mode", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
+		assertEquals(958, ThreatConfigApi.snapshot().size());
+		assertEquals(List.of("difficulty.mode", "difficulty.max_tl", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));
 		assertTrue(ThreatConfigApi.keys("skills.boss_abilities.general")
@@ -281,7 +300,7 @@ class ServerConfigLayoutTest {
 			String old = ServerConfigLayout.legacyPath(path);
 			assertTrue(aliases.add(old), old);
 			// 重排后新增的键自始使用现路径。
-			assertEquals(path.startsWith("potions.") || path.startsWith("skills.archetypes.")
+			assertEquals(path.equals("difficulty.max_tl") || path.startsWith("potions.") || path.startsWith("skills.archetypes.")
 					|| path.startsWith("skills.leader_abilities.") || path.startsWith("skills.legendary_actions.")
 					|| path.equals("defense.eximus_shield.break_guard_ticks")
 					|| path.equals("defense.eximus_shield.eximus_shield_tl20_ratio_se"), old.equals(path), path);

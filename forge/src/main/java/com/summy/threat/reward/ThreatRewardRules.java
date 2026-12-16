@@ -25,6 +25,14 @@ public final class ThreatRewardRules {
 		return 1.0D + 1.5D * progress(tl);
 	}
 
+	/** 只延续内置奖励的末段，不让自定义生命倍率或单点覆盖改变整条收益曲线。 */
+	static double extend(double configured, int tl, boolean materials) {
+		if (tl <= 20) return configured;
+		double delta = materials ? materialMultiplier(20) - materialMultiplier(15)
+				: experienceMultiplier(20) - experienceMultiplier(15);
+		return Math.min(64.0D, configured + (tl - 20) * delta / 5.0D);
+	}
+
 	public static double rareChance(double nativeChance, double multiplier) {
 		return Math.max(0.0D, Math.min(1.0D, nativeChance * multiplier));
 	}

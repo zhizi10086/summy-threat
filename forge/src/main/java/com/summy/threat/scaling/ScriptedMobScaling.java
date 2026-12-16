@@ -109,7 +109,7 @@ final class ScriptedMobScaling {
 			kind = MonsterScaler.Kind.NORMAL;
 		}
 		int baseTl = requestedTl != null ? requestedTl : managed ? state.getInt("base_tl")
-				: scaled ? data.getInt(MonsterScaler.TAG_TL) : -1;
+				: scaled ? MonsterScaler.requestedLevel(data) : -1;
 		Integer fixedTl = quiet ? Integer.valueOf(0) : rule.tl();
 		boolean directive = !quiet && (forceScaled || fixedTl != null || overrideRole);
 		var role = ScriptedThreatRules.Role.valueOf(kind.name());
@@ -135,10 +135,11 @@ final class ScriptedMobScaling {
 					() -> MonsterScaler.selectJoinTl(level, mob, baseKind, existing));
 		}
 		state.putInt("base_tl", baseTl);
-		int tl = fixedTl != null ? fixedTl : baseTl;
+		int requested = fixedTl != null ? fixedTl : baseTl;
+		int tl = ScalingState.clampTl(requested);
 		if (kind == MonsterScaler.Kind.LEADER && tl < 10) kind = MonsterScaler.Kind.NORMAL;
 		var values = quiet ? ScriptedThreatRules.Values.EMPTY
-				: rules.resolve(rule, ScriptedThreatRules.Role.valueOf(kind.name()), tl);
+				: MonsterScaler.resolveValues(entity, rule, kind, tl);
 		boolean override = directive || !values.equals(ScriptedThreatRules.Values.EMPTY);
 		if (!override) {
 			if (!managed && (scaled || requestedTl != null)) return Result.UNHANDLED;
@@ -152,7 +153,7 @@ final class ScriptedMobScaling {
 			if (existing) MonsterScaler.restoreScriptedRuntime(entity);
 			return Result.SCALED;
 		}
-		boolean applied = MonsterScaler.applyScaling(entity, tl, kind, allowNecro, fraction,
+		boolean applied = MonsterScaler.applyScaling(entity, requested, kind, allowNecro, fraction,
 				new Override(state, rule, overrideRole, fixedTl != null, forceScaled, signature));
 		return applied ? Result.SCALED : Result.CANCELED;
 	}
@@ -169,6 +170,16 @@ final class ScriptedMobScaling {
 		state.putBoolean("health_override", healthOverride);
 		state.putString("signature", override.signature());
 		data.put(TAG, state);
+	}
+
+	static ScriptedThreatRules.Values valuesForLevel(LivingEntity entity, MonsterScaler.Kind kind, int tl) {
+		var data = entity.getPersistentData();
+		if (data.getBoolean(MonsterScaler.TAG_QUIET_SPAWN) || !ScriptedThreatRules.active().hasMonsterRules()) {
+			return ScriptedThreatRules.Values.EMPTY;
+		}
+		var values = MonsterScaler.resolveValues(entity, rule(entity, null), kind, tl);
+		if (data.contains(TAG)) data.getCompound(TAG).putBoolean("health_override", values.health().value() != null);
+		return values;
 	}
 
 	static boolean hasHealthOverride(LivingEntity entity) {

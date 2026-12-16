@@ -5,6 +5,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ThreatRewardRulesTest {
+	@Test void 扩展奖励沿默认末段延续并封顶() {
+		for (boolean material : new boolean[]{true, false}) {
+			double high = ThreatRewardRules.extend(3, 25, material);
+			assertEquals(3, ThreatRewardRules.extend(3, 20, material));
+			assertTrue(high > 3 && high < 4);
+			assertEquals(64, ThreatRewardRules.extend(3, 9999, material));
+		}
+		assertEquals(ThreatRewardRules.echoCredit(20), ThreatRewardRules.echoCredit(9999));
+	}
+
 	@Test
 	void approvedAnchorsAndAllIntermediateLevelsAreMonotone() {
 		int[] levels = {0, 1, 5, 10, 15, 20};

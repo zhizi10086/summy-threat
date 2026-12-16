@@ -162,7 +162,8 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue HP_SCALE_FREE;
 	public static final ForgeConfigSpec.DoubleValue ATK_SCALE_FREE;
 
-	/** 调试：全局 TL（-2 = 完全关闭；-1 = 自动 PCF/CDF；0~20 = 手动覆盖） */
+	/** 手动与脚本等级域；全局值 −2 停用，−1 自动，0 至最高 TL 为固定值。 */
+	public static final ForgeConfigSpec.IntValue SCALING_MAX_TL;
 	public static final ForgeConfigSpec.IntValue SCALING_GLOBAL_TL;
 
 	// ================= PCF / CDF（v2.34） =================
@@ -444,9 +445,12 @@ public final class Config {
 				.comment("AUTO 按已安装模组选择；NONE 停用怪物侧强化；其余固定选档。")
 				.defineEnum("mode", TierMode.AUTO);
 
+		SCALING_MAX_TL = builder
+				.comment("手动与脚本可用的最高 TL。超过 20 时延续成长曲线，内置自动选级仍至 20。")
+				.defineInRange("max_tl", 20, 20, ThreatLevelTables.LIMIT);
 		SCALING_GLOBAL_TL = builder
-				.comment("-2 关闭 TL 接管；-1 自动；0～20 固定 TL。")
-				.defineInRange("global_tl", -1, -2, 20);
+				.comment("-2 关闭接管；-1 自动；非负值固定 TL，不可超过最高 TL。")
+				.defineInRange("global_tl", -1, -2, ThreatLevelTables.LIMIT);
 		builder.pop();
 
 		builder.comment("玩家与区块难度、区域修正和自然生成。").push("generation");
@@ -806,7 +810,7 @@ public final class Config {
 				.defineInRange("armor_toughness_max_value", 100.0D, 20.0D, 1_000_000.0D);
 		MAX_HEALTH_MAX_VALUE = builder
 				.comment("最大生命属性上限（点）。")
-				.defineInRange("max_health_max_value", 1_000_000.0D, 1024.0D, 10_000_000.0D);
+				.defineInRange("max_health_max_value", 1_000_000.0D, 1024.0D, 1_000_000_000.0D);
 		builder.pop(2);
 
 		builder.comment("承伤公式、法抗及卓越护盾。").push("defense");
@@ -1208,7 +1212,7 @@ public final class Config {
 				.defineInRange("boss_prism_count_high_tl", 1, 0, 8);
 		BOSS_PRISM_TL_THRESHOLD = builder
 				.comment("Boss 卓越精华与星渊棱晶共用的 TL 分档阈值。")
-				.defineInRange("boss_prism_tl_threshold", 10, 0, 20);
+				.defineInRange("boss_prism_tl_threshold", 10, 0, ThreatLevelTables.LIMIT);
 		builder.pop(2);
 
 		builder.comment("卓越装备、星渊棱晶和词条数值。").push("equipment");

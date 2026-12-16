@@ -56,7 +56,7 @@ public final class ScriptedThreatRules {
 	}
 
 	private record Row(Selector selector, Participation participation, Role role, Integer tl,
-			Map<Attribute, Map<Integer, Double>> curves, Map<Attribute, Double> attributes,
+			Map<Attribute, Curve> curves, Map<Attribute, Double> attributes,
 			Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy> skills) { }
 
 	public static final class EntityRule {
@@ -64,12 +64,12 @@ public final class ScriptedThreatRules {
 		private final Participation participation;
 		private final Role role;
 		private final Integer tl;
-		private final Map<Attribute, Map<Integer, Double>> curves;
+		private final Map<Attribute, Curve> curves;
 		private final Map<Attribute, Double> attributes;
 		private final Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy> skills;
 
 		private EntityRule(Participation participation, Role role, Integer tl,
-				Map<Attribute, Map<Integer, Double>> curves, Map<Attribute, Double> attributes,
+				Map<Attribute, Curve> curves, Map<Attribute, Double> attributes,
 				Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy> skills) {
 			this.participation = participation;
 			this.role = role;
@@ -85,7 +85,7 @@ public final class ScriptedThreatRules {
 		boolean hasValues() { return !curves.isEmpty() || !attributes.isEmpty(); }
 	}
 
-	private final Map<Role, Map<Attribute, Map<Integer, Double>>> categories;
+	private final Map<Role, Map<Attribute, Curve>> categories;
 	private final Map<String, List<Row>> entities;
 	private final Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills;
 	private final boolean hasSkills;
@@ -97,7 +97,7 @@ public final class ScriptedThreatRules {
 
 	private record ArmorFormula(ScriptedArmorRules.Formula callback, AtomicBoolean warned) { }
 
-	private ScriptedThreatRules(Map<Role, Map<Attribute, Map<Integer, Double>>> categories,
+	private ScriptedThreatRules(Map<Role, Map<Attribute, Curve>> categories,
 			Map<String, List<Row>> entities, Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills,
 			Map<ArmorSide, ArmorFormula> armorFormulas, ScriptedArmorRules armorItems, ScriptedDifficultyRules difficulty,
 			ScriptedEquipmentRules equipment) {
@@ -150,7 +150,7 @@ public final class ScriptedThreatRules {
 		Participation participation = null;
 		Role role = null;
 		Integer tl = null;
-		var curves = new EnumMap<Attribute, Map<Integer, Double>>(Attribute.class);
+		var curves = new EnumMap<Attribute, Curve>(Attribute.class);
 		var attributes = new EnumMap<Attribute, Double>(Attribute.class);
 		var skills = new EnumMap<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>(ScriptedSkillRules.Family.class);
 		for (var row : rows) {
@@ -176,29 +176,79 @@ public final class ScriptedThreatRules {
 
 	public Values resolve(Facts facts, Role role, int tl) { return resolve(entity(facts), role, tl); }
 
-	public Values resolve(EntityRule entity, Role role, int tl) {
-		var category = categories.getOrDefault(role, Map.of());
-		return new Values(value(entity, category, Attribute.HEALTH, tl), value(entity, category, Attribute.ATTACK, tl),
-				value(entity, category, Attribute.ARMOR, tl), value(entity, category, Attribute.TOUGHNESS, tl));
+	private record Curve(Map<Integer, Double> points, LevelSegments segments) {
+		Curve merge(Curve later) {
+			var merged = new HashMap<>(points);
+			merged.putAll(later.points);
+			return new Curve(Map.copyOf(merged), later.segments != null ? later.segments : segments);
+		}
+
+		Double at(int tl, Attribute attr, java.util.function.Supplier<MonsterScaler.ScalingValues> anchor) {
+			Double point = points.get(tl);
+			if (point != null || tl <= 20 || segments == null) return point;
+			double inherited = segments.base() == null ? switch (attr) {
+				case HEALTH -> anchor.get().healthMultiplier();
+				case ATTACK -> anchor.get().attackMultiplier();
+				case ARMOR -> anchor.get().armor();
+				case TOUGHNESS -> anchor.get().toughness();
+			} : segments.base();
+			try {
+				return segments.evaluate(tl, inherited, attr == Attribute.HEALTH ? 0.01D : 0.0D);
+			} catch (IllegalArgumentException error) {
+				// 仅在实际实体的基准与预检不同时可能到这里，保留原生回退路径。
+				SummyThreat.LOGGER.warn("[Summy Threat] {} 使用下层曲线：{}", attr, error.getMessage());
+				return null;
+			}
+		}
 	}
 
-	private static Value value(EntityRule entity, Map<Attribute, Map<Integer, Double>> category,
-			Attribute attr, int tl) {
+	public Values resolve(EntityRule entity, Role role, int tl) {
+		return resolve(entity, role, tl, () -> {
+			if (role != Role.NORMAL) throw invalid("非普通曲线需要实体锚点或指定 base");
+			return new MonsterScaler.ScalingValues(ThreatLevelTables.armor(20), ThreatLevelTables.toughness(20),
+					ThreatLevelTables.normalHealthMultiplier(20), ThreatLevelTables.normalAttackMultiplier(20));
+		});
+	}
+
+	Values resolve(EntityRule entity, Role role, int tl, java.util.function.Supplier<MonsterScaler.ScalingValues> source) {
+		var category = categories.getOrDefault(role, Map.of());
+		// 需要隐式锚点时才求值一次，避免低级或纯单点配置重复计算属性。
+		var anchor = new java.util.function.Supplier<MonsterScaler.ScalingValues>() {
+			private MonsterScaler.ScalingValues cached;
+			public MonsterScaler.ScalingValues get() {
+				if (cached == null) cached = source.get();
+				return cached;
+			}
+		};
+		return new Values(value(entity, category, Attribute.HEALTH, tl, anchor), value(entity, category, Attribute.ATTACK, tl, anchor),
+				value(entity, category, Attribute.ARMOR, tl, anchor), value(entity, category, Attribute.TOUGHNESS, tl, anchor));
+	}
+
+	private static Value value(EntityRule entity, Map<Attribute, Curve> category, Attribute attr, int tl,
+			java.util.function.Supplier<MonsterScaler.ScalingValues> anchor) {
 		Double absolute = entity.attributes.get(attr);
 		if (absolute != null) return new Value(absolute, false);
-		Double value = entity.curves.getOrDefault(attr, Map.of()).get(tl);
-		if (value == null) value = category.getOrDefault(attr, Map.of()).get(tl);
+		Curve local = entity.curves.get(attr);
+		Double value = local == null ? null : local.at(tl, attr, anchor);
+		if (value == null && category.containsKey(attr)) value = category.get(attr).at(tl, attr, anchor);
 		return value == null ? Value.INHERIT : new Value(value, attr == Attribute.HEALTH || attr == Attribute.ATTACK);
 	}
 
-	private static void mergeCurves(Map<Attribute, Map<Integer, Double>> into,
-			Map<Attribute, Map<Integer, Double>> additions) {
-		additions.forEach((attr, points) -> into.computeIfAbsent(attr, ignored -> new HashMap<>()).putAll(points));
+	private static void mergeCurves(Map<Attribute, Curve> into, Map<Attribute, Curve> additions) {
+		additions.forEach((attr, curve) -> into.merge(attr, curve, Curve::merge));
 	}
 
 	/** 一次重载只提交一份草稿；即使脚本捕获输入错误，草稿仍然标记为无效。 */
 	public static final class Draft {
-		private final Map<Role, Map<Attribute, Map<Integer, Double>>> categories = new EnumMap<>(Role.class);
+		private final int maximum;
+
+		public Draft() { this(ScalingState.maxTl()); }
+
+		public Draft(int maximum) {
+			ThreatLevelTables.validate(maximum, -1);
+			this.maximum = maximum;
+		}
+		private final Map<Role, Map<Attribute, Curve>> categories = new EnumMap<>(Role.class);
 		private final Map<String, List<Row>> entities = new HashMap<>();
 		private final Map<Role, Map<ScriptedSkillRules.Family, ScriptedSkillRules.Policy>> categorySkills = new EnumMap<>(Role.class);
 		private final Map<ArmorSide, ArmorFormula> armorFormulas = new EnumMap<>(ArmorSide.class);
@@ -210,11 +260,12 @@ public final class ScriptedThreatRules {
 
 		public void category(String kind, Map<?, ?> options) {
 			validate("category " + kind, () -> {
-				knownKeys(options, Set.of("health", "attack", "armor", "toughness", "skills"));
+				knownKeys(options, Set.of("health", "attack", "armor", "toughness", "segments", "skills"));
 				Role role = parseEnum(Role.class, kind);
 				var curves = new HashMap<>(options);
 				curves.remove("skills");
-				mergeCurves(categories.computeIfAbsent(role, ignored -> new EnumMap<>(Attribute.class)), parseCurves(curves));
+				curves.remove("segments");
+				mergeCurves(categories.computeIfAbsent(role, ignored -> new EnumMap<>(Attribute.class)), parseCurves(curves, optionalMap(options, "segments"), maximum));
 				ScriptedSkillRules.merge(categorySkills.computeIfAbsent(role, ignored -> new EnumMap<>(ScriptedSkillRules.Family.class)),
 						ScriptedSkillRules.parse(optionalMap(options, "skills")));
 			});
@@ -223,7 +274,7 @@ public final class ScriptedThreatRules {
 		public void entity(String key, Map<?, ?> options) {
 			validate("entity " + key, () -> {
 				String id = resourceId(key);
-				knownKeys(options, Set.of("when", "participation", "kind", "tl", "curves", "attributes", "skills"));
+				knownKeys(options, Set.of("when", "participation", "kind", "tl", "curves", "segments", "attributes", "skills"));
 				var when = optionalMap(options, "when");
 				knownKeys(when, Set.of("dimension", "source", "minDragonStage", "maxDragonStage"));
 				String dimension = when.containsKey("dimension") ? resourceId(when.get("dimension")) : null;
@@ -233,9 +284,9 @@ public final class ScriptedThreatRules {
 				if (min != null && max != null && min > max) throw invalid("冰火龙阶段下界大于上界");
 				var participation = options.containsKey("participation") ? parseEnum(Participation.class, options.get("participation")) : null;
 				var role = options.containsKey("kind") ? parseEnum(Role.class, options.get("kind")) : null;
-				var tl = optionalInt(options, "tl", 0, 20);
+				var tl = optionalInt(options, "tl", 0, maximum);
 				if (role == Role.LEADER && tl != null && tl < 10) throw invalid("区域首领固定 TL 至少为 10");
-				var curves = parseCurves(optionalMap(options, "curves"));
+				var curves = parseCurves(optionalMap(options, "curves"), optionalMap(options, "segments"), maximum);
 				var attributes = new EnumMap<Attribute, Double>(Attribute.class);
 				optionalMap(options, "attributes").forEach((attr, input) -> {
 					var name = parseEnum(Attribute.class, attr);
@@ -292,13 +343,16 @@ public final class ScriptedThreatRules {
 			}
 		}
 
-		public ScriptedThreatRules finish() {
+		public ScriptedThreatRules finish() { return finish(maximum); }
+
+		// KubeJS 冷启动先于世界 SERVER 配置，此时才按实际存档收紧等级域。
+		public ScriptedThreatRules finish(int limit) {
 			if (failure != null) throw failure;
-			var frozenCategories = new EnumMap<Role, Map<Attribute, Map<Integer, Double>>>(Role.class);
+			ThreatLevelTables.validate(limit, -1);
+
+			var frozenCategories = new EnumMap<Role, Map<Attribute, Curve>>(Role.class);
 			categories.forEach((kind, curves) -> {
-				var frozen = new EnumMap<Attribute, Map<Integer, Double>>(Attribute.class);
-				curves.forEach((attr, points) -> frozen.put(attr, Map.copyOf(points)));
-				if (!frozen.isEmpty()) frozenCategories.put(kind, Map.copyOf(frozen));
+				if (!curves.isEmpty()) frozenCategories.put(kind, Map.copyOf(curves));
 			});
 			var frozenEntities = new HashMap<String, List<Row>>();
 			entities.forEach((id, rows) -> {
@@ -310,29 +364,58 @@ public final class ScriptedThreatRules {
 				skills.forEach((family, policy) -> policy.validate(family));
 				if (!skills.isEmpty()) frozenSkills.put(role, Map.copyOf(skills));
 			});
-			return new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities), Map.copyOf(frozenSkills),
+			var result = new ScriptedThreatRules(Map.copyOf(frozenCategories), Map.copyOf(frozenEntities), Map.copyOf(frozenSkills),
 					Map.copyOf(armorFormulas), new ScriptedArmorRules(armorItems), difficulty.finish(), equipment.finish());
+			validate("TL", () -> result.validateMaximum(limit));
+			return result;
 		}
 	}
 
-	private static Map<Attribute, Map<Integer, Double>> parseCurves(Map<?, ?> input) {
+	/** 调整世界上限前检查已发布规则，避免写出下次开服无法加载的组合。 */
+	public void validateMaximum(int limit) {
+		categories.forEach((role, curves) -> checkLevels(role.name(), curves, limit));
+		entities.forEach((id, rows) -> rows.forEach(row -> {
+			if (row.tl != null && row.tl > limit) throw invalid(id + " 固定 TL 超出上限 " + limit);
+			checkLevels(id, row.curves, limit);
+		}));
+	}
+
+	private static void checkLevels(String owner, Map<Attribute, Curve> curves, int limit) {
+		curves.forEach((attr, curve) -> {
+			for (int level : curve.points.keySet()) if (level > limit) throw invalid(owner + " " + attr + " TL" + level + " 超出上限 " + limit);
+			if (curve.segments != null) {
+				try {
+					curve.segments.validate(limit, attr == Attribute.HEALTH ? 0.01D : 0.0D);
+				} catch (IllegalArgumentException e) {
+					throw invalid(owner + " " + attr + " " + e.getMessage());
+				}
+			}
+		});
+	}
+
+	private static Map<Attribute, Curve> parseCurves(Map<?, ?> input, Map<?, ?> segments, int maximum) {
 		if (input == null) throw invalid("需要对象形式的成长表");
-		var curves = new EnumMap<Attribute, Map<Integer, Double>>(Attribute.class);
+		var curves = new EnumMap<Attribute, Curve>(Attribute.class);
 		input.forEach((name, points) -> {
 			var attr = parseEnum(Attribute.class, name);
 			if (!(points instanceof Map<?, ?> table)) throw invalid("成长表应以 TL 为键：" + name);
 			var values = new HashMap<Integer, Double>();
-			table.forEach((tl, value) -> values.put(integer(tl, 0, 20), amount(attr, value, false)));
-			if (!values.isEmpty()) curves.put(attr, Map.copyOf(values));
+			table.forEach((tl, value) -> values.put(integer(tl, 0, maximum), amount(attr, value, false)));
+			if (!values.isEmpty()) curves.put(attr, new Curve(Map.copyOf(values), null));
 		});
-		return curves;
+		segments.forEach((name, list) -> {
+			var attr = parseEnum(Attribute.class, name);
+			var curve = new Curve(Map.of(), LevelSegments.parse(list, maximum, attr == Attribute.HEALTH ? 0.01D : 0.0D));
+			curves.merge(attr, curve, Curve::merge);
+		});
+		return Map.copyOf(curves);
 	}
 
 	private static double amount(Attribute attr, Object input, boolean absolute) {
 		if (!(input instanceof Number number) || !Double.isFinite(number.doubleValue())) throw invalid("属性必须为有限数值：" + attr);
 		double value = number.doubleValue();
 		double minimum = attr == Attribute.HEALTH ? (absolute ? 1.0D : 0.01D) : 0.0D;
-		if (value < minimum || value > 1_000_000.0D) throw invalid("属性超出可用范围：" + attr + " = " + value);
+		if (value < minimum || value > (absolute && attr == Attribute.HEALTH ? 1_000_000_000.0D : 1_000_000.0D)) throw invalid("属性超出可用范围：" + attr + " = " + value);
 		return value;
 	}
 

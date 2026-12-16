@@ -2,7 +2,36 @@ package com.summy.threat.scaling;
 
 /** TL0～20 的内置公式默认值；服务端配置逐档覆盖公式结果。 */
 public final class ThreatLevelTables {
-	private static final int MAX_TL = 20;
+	/** 标定点和兼容表长度固定；技术上限不参与归一化。 */
+	public static final int ANCHOR = 20;
+	public static final int LIMIT = 9999;
+
+	public static void validate(int max, int global) {
+		if (max < ANCHOR || max > LIMIT || global < -2 || global > max) {
+			throw new IllegalArgumentException("全局 TL 必须在 -2～" + max + "，最高 TL 必须在 20～" + LIMIT);
+		}
+	}
+
+	/** 共享表没有显式第三段，使用内置 TL15～20 的割线，单点覆盖不影响斜率。 */
+	public enum Tail {
+		NORMAL_HEALTH(3.50), NORMAL_ATTACK(1.56), HEALTH(4.90), ATTACK(1.93),
+		ARMOR(3.2), TOUGHNESS(2), EXIMUS(0.075), MAGIC(6), ELITE_MAGIC(1);
+
+		private final double slope;
+		Tail(double slope) { this.slope = slope; }
+
+		public double extend(double base, int tl) {
+			int n = Math.max(0, tl - ANCHOR);
+			if (n == 0) return base;
+			return switch (this) {
+				case ARMOR -> base + (16 * n / 5);
+				case EXIMUS -> java.math.BigDecimal.valueOf(base).add(java.math.BigDecimal.valueOf(75L * n, 3))
+						.setScale(2, java.math.RoundingMode.HALF_EVEN).doubleValue();
+				case MAGIC, ELITE_MAGIC -> Math.min(100.0D, base + slope * n);
+				default -> base + slope * n;
+			};
+		}
+	}
 	private static final int[] NORMAL_MAGIC_BREAKPOINTS = {2, 5, 9, 14, 16, 19};
 
 	private ThreatLevelTables() {
@@ -82,7 +111,7 @@ public final class ThreatLevelTables {
 	}
 
 	private static int clampTl(int tl) {
-		return Math.max(0, Math.min(MAX_TL, tl));
+		return Math.max(0, Math.min(ANCHOR, tl));
 	}
 
 	private static int positivePart(int value) {

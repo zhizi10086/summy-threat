@@ -41,7 +41,7 @@ public final class ThreatRewards {
 		if (tl == 0) return;
 		// SR 在 LOWEST 读取本次事件的最终数值，再按击杀事务翻倍。
 		event.setDroppedExperience(ThreatRewardRules.scaleCount(event.getDroppedExperience(),
-				Config.TL_XP_REWARD[tl].get(), victim.getRandom()::nextDouble));
+				ThreatRewardRules.extend(Config.TL_XP_REWARD[Math.min(tl, 20)].get(), tl, false), victim.getRandom()::nextDouble));
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST)

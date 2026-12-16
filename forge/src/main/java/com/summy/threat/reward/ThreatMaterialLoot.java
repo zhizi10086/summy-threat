@@ -42,7 +42,7 @@ public final class ThreatMaterialLoot extends LootModifier {
 				|| !victim.getLootTable().equals(context.getQueriedLootTableId())) return loot;
 		int tl = ThreatRewards.effectiveTl(victim);
 		if (tl == 0) return loot;
-		double multiplier = Config.TL_MATERIAL_REWARD[tl].get();
+		double multiplier = ThreatRewardRules.extend(Config.TL_MATERIAL_REWARD[Math.min(tl, 20)].get(), tl, true);
 		if (multiplier == 1.0D) return loot;
 		// Forge 已拆过原始物品栈；新增部分仍须按物品自身的最大堆叠拆开。
 		ObjectArrayList<ItemStack> result = new ObjectArrayList<>(loot.size());

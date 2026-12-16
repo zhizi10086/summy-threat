@@ -92,7 +92,7 @@ public final class TlSkillConfig {
 		builder.pop();
 		builder.push("necro_reinforcement");
 		WEIGHTS.put(AbilityId.NECRO_REINFORCEMENT, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));
-		NECRO_REINFORCEMENT_UNLOCK_TL = builder.comment("自然抽取与触发的最低 TL（级）。").defineInRange("unlock_tl", 16, 0, 1000);
+		NECRO_REINFORCEMENT_UNLOCK_TL = builder.comment("自然抽取与触发的最低 TL（级）。").defineInRange("unlock_tl", 16, 0, com.summy.threat.scaling.ThreatLevelTables.LIMIT);
 		NECRO_REINFORCEMENT_BASE_CHANCE = builder.comment("达到最低 TL 时的召唤概率（0.05 = 5%）。").defineInRange("base_chance", 0.05D, 0.0D, 1.0D);
 		NECRO_REINFORCEMENT_CHANCE_PER_TL = builder.comment("每高一级 TL 增加的概率（0.02 = 2%）。").defineInRange("chance_per_tl", 0.02D, 0.0D, 1.0D);
 		NECRO_REINFORCEMENT_MAX_CHANCE = builder.comment("召唤概率上限（0.6 = 60%）。").defineInRange("max_chance", 0.6D, 0.0D, 1.0D);

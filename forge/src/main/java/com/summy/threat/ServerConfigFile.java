@@ -26,7 +26,6 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -72,7 +71,7 @@ final class ServerConfigFile extends ModConfig {
 					if (getConfigData() == file && file.reload()) {
 						publishReload(container, file);
 					}
-				} catch (ParsingException | UncheckedIOException e) {
+				} catch (ParsingException | UncheckedIOException | IllegalArgumentException e) {
 					SummyThreat.LOGGER.warn("[Summy Threat] 未能重载 {}，继续使用上一次有效配置", file.getNioPath(), e);
 				}
 			});
@@ -121,6 +120,14 @@ final class ServerConfigFile extends ModConfig {
 			load(false);
 		}
 
+		private void validateLevels(CommentedConfig edited) {
+			int maximum = edited.get("difficulty.max_tl");
+			com.summy.threat.scaling.ThreatLevelTables.validate(maximum, edited.get("difficulty.global_tl"));
+			if (lastWritten != null && maximum != config.<Integer>get("difficulty.max_tl") && this == ThreatConfigSession.activeWorld()) {
+				com.summy.threat.scaling.ScriptedThreatRules.active().validateMaximum(maximum);
+			}
+		}
+
 		private boolean load(boolean writeCorrections) {
 			try {
 				boolean exists = Files.exists(path);
@@ -130,7 +137,16 @@ final class ServerConfigFile extends ModConfig {
 				}
 				var edited = newConfig();
 				TomlFormat.instance().createParser().parse(source, edited, ParsingMode.REPLACE);
-				if (ServerConfigLayout.normalize(edited, Config.SPEC) && writeCorrections) {
+				boolean corrected = ServerConfigLayout.normalize(edited, Config.SPEC);
+				try {
+					validateLevels(edited);
+				} catch (IllegalArgumentException error) {
+					if (lastWritten != null) throw error;
+					SummyThreat.LOGGER.warn("[Summy Threat] {}：{}；首次加载回退到自动 TL", path, error.getMessage());
+					edited.set("difficulty.global_tl", -1);
+					corrected = true;
+				}
+				if (corrected && writeCorrections) {
 					if (exists && !source.isBlank() && lastWritten == null) {
 						// 首次迁移前保留原文件，供管理员核对或回退。
 						Path backup = path.resolveSibling(path.getFileName() + ".before-configured-layout.bak");
@@ -151,24 +167,31 @@ final class ServerConfigFile extends ModConfig {
 
 		/** 按现有格式一次写入整批草稿，写入成功后才更新运行值。 */
 		void applyEdits(Map<List<String>, Object> updates) {
-			boolean changed;
-			synchronized (this) {
-				var edited = newConfig();
-				TomlFormat.instance().createParser().parse(new TomlWriter().writeToString(config), edited, ParsingMode.REPLACE);
-				updates.forEach((key, value) -> edited.set(key, value instanceof Enum<?> option ? option.name() : value));
-				ServerConfigLayout.normalize(edited, Config.SPEC);
-				String serialized = new TomlWriter().writeToString(edited);
-				changed = !serialized.equals(lastWritten);
-				if (changed) {
-					try {
-						write(serialized);
-					} catch (IOException e) {
-						throw new UncheckedIOException(e);
-					}
-					replaceContents(edited);
+			if (writeUpdates(updates)) onBulkEdit.accept(this);
+		}
+
+		boolean writeUpdates(Map<List<String>, Object> updates) {
+			return editCopy(edited -> updates.forEach((key, value) -> edited.set(key,
+					value instanceof Enum<?> option ? option.name() : value)));
+		}
+
+		private synchronized boolean editCopy(Consumer<CommentedConfig> update) {
+			var edited = newConfig();
+			TomlFormat.instance().createParser().parse(new TomlWriter().writeToString(config), edited, ParsingMode.REPLACE);
+			update.accept(edited);
+			ServerConfigLayout.normalize(edited, Config.SPEC);
+			validateLevels(edited);
+			String serialized = new TomlWriter().writeToString(edited);
+			boolean changed = !serialized.equals(lastWritten);
+			if (changed) {
+				try {
+					write(serialized);
+				} catch (IOException e) {
+					throw new UncheckedIOException(e);
 				}
+				replaceContents(edited);
 			}
-			if (changed) onBulkEdit.accept(this);
+			return changed;
 		}
 
 		private void replaceContents(CommentedConfig edited) {
@@ -192,18 +215,7 @@ final class ServerConfigFile extends ModConfig {
 
 		@Override
 		public void putAll(UnmodifiableConfig values) {
-			boolean changed;
-			synchronized (this) {
-				String before = lastWritten;
-				// Configured 交回整份配置；与逐键修改一样保存，并保留 Forge 顺序。
-				config.putAll(values);
-				ServerConfigLayout.normalize(config, Config.SPEC);
-				save();
-				changed = !Objects.equals(before, lastWritten);
-			}
-			if (changed) {
-				onBulkEdit.accept(this);
-			}
+			if (editCopy(edited -> edited.putAll(values))) onBulkEdit.accept(this);
 		}
 
 		@Override

@@ -129,6 +129,10 @@ public final class ThreatConfigApi {
 		if (parsed.isEmpty()) {
 			return Map.of();
 		}
+		var max = parsed.get("difficulty.max_tl");
+		var global = parsed.get("difficulty.global_tl");
+		com.summy.threat.scaling.ThreatLevelTables.validate(max == null ? Config.SCALING_MAX_TL.get() : (Integer) max.value(),
+				global == null ? Config.SCALING_GLOBAL_TL.get() : (Integer) global.value());
 		Map<String, Object> oldValues = new LinkedHashMap<>();
 		for (Parsed change : parsed.values()) {
 			oldValues.put(change.key().path(), jsValue(change.key().value().get()));
@@ -177,10 +181,21 @@ public final class ThreatConfigApi {
 
 	private static void writeAll(Collection<Parsed> changes, Map<String, Object> oldValues,
 			String source) {
+		Map<List<String>, Object> updates = new LinkedHashMap<>();
+		for (Parsed change : changes) updates.put(change.key().value().getPath(), change.value());
+		if (!com.summy.threat.ThreatConfigSession.writeServerBatch(updates)) {
+			writeFallback(changes, oldValues);
+		}
+		Map<String, Object> newValues = new LinkedHashMap<>();
+		for (Parsed change : changes) {
+			newValues.put(change.key().path(), jsValue(change.key().value().get()));
+		}
+		publish(source, oldValues, newValues, snapshot());
+	}
+
+	private static void writeFallback(Collection<Parsed> changes, Map<String, Object> oldValues) {
 		try {
-			for (Parsed change : changes) {
-				write(change.key().value(), change.value());
-			}
+			for (Parsed change : changes) write(change.key().value(), change.value());
 			Config.SPEC.save();
 		} catch (RuntimeException exception) {
 			try {
@@ -191,11 +206,6 @@ public final class ThreatConfigApi {
 			}
 			throw new IllegalStateException("配置写入失败：" + exception.getMessage(), exception);
 		}
-		Map<String, Object> newValues = new LinkedHashMap<>();
-		for (Parsed change : changes) {
-			newValues.put(change.key().path(), jsValue(change.key().value().get()));
-		}
-		publish(source, oldValues, newValues, snapshot());
 	}
 
 	@SuppressWarnings({"rawtypes", "unchecked"})

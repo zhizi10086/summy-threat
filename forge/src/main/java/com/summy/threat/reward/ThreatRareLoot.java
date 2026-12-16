@@ -64,7 +64,7 @@ public final class ThreatRareLoot {
 				|| !rule.table().equals(victim.getLootTable())) return original.test(context);
 		int tl = ThreatRewards.effectiveTl(victim);
 		if (tl == 0) return original.test(context);
-		double multiplier = Config.TL_RARE_REWARD[tl].get();
+		double multiplier = ThreatRewardRules.extend(Config.TL_RARE_REWARD[Math.min(tl, 20)].get(), tl, false);
 		if (multiplier == 1.0D) return original.test(context);
 		// 仅替换已确认的两项池级条件中的概率；玩家击杀条件仍在随机数之前。
 		return context.hasParam(LootContextParams.LAST_DAMAGE_PLAYER)

@@ -1,6 +1,8 @@
 package com.summy.threat.scaling;
 
 import com.summy.threat.Config;
+import net.minecraftforge.common.ForgeConfigSpec;
+import com.summy.threat.scaling.ThreatLevelTables.Tail;
 import net.minecraftforge.fml.ModList;
 
 /**
@@ -14,7 +16,7 @@ import net.minecraftforge.fml.ModList;
  * </ul>
  *
  * <p>TL 来源：{@code global_tl = -2} 关闭接管；{@code -1} 使用 PCF/CDF 自动计算；
- * {@code 0~20} 为手动覆盖（调试 / 测试）。
+ * {@code 0~max_tl} 为手动覆盖（调试 / 测试）。
  */
 public final class ScalingState {
 	/** 预设档位 + 手动自由档；SRA 强制依赖 SR，故"仅 SRA"不存在。 */
@@ -25,6 +27,19 @@ public final class ScalingState {
 	private static double rHp = 1.0D;
 	private static double rAtk = 1.0D;
 	private static int globalTl = -1;
+	private static int loadedMaximum = 20;
+
+	public static int maxTl() {
+		return Config.SPEC.isLoaded() ? Config.SCALING_MAX_TL.get() : 20;
+	}
+
+	public static int loadedMaximum() { return loadedMaximum; }
+
+	/** 高等级只读第 20 档基准，不用实体等级直接下标访问旧表。 */
+	public static double value(ForgeConfigSpec.DoubleValue[] table, int tl, Tail tail) {
+		int level = clampTl(tl);
+		return tail.extend(table[Math.min(20, level)].get(), level);
+	}
 
 	private ScalingState() {
 	}
@@ -69,6 +84,7 @@ public final class ScalingState {
 				rAtk = 1.0D;
 			}
 		}
+		loadedMaximum = maxTl();
 		globalTl = Config.SCALING_GLOBAL_TL.get();
 		initialized = true;
 	}
@@ -81,7 +97,7 @@ public final class ScalingState {
 		int previous = globalTl;
 		refresh();
 		if (initialized) {
-			globalTl = previous;
+			globalTl = Math.min(previous, maxTl());
 		}
 	}
 
@@ -141,7 +157,8 @@ public final class ScalingState {
 
 	public static void setGlobalTl(int tl) {
 		ensureInit();
-		globalTl = Math.max(-2, Math.min(20, tl));
+		ThreatLevelTables.validate(maxTl(), tl);
+		globalTl = tl;
 	}
 
 	/** 是否接管怪物侧：档位不是 none，且未设置完全关闭（-2）。 */
@@ -156,32 +173,32 @@ public final class ScalingState {
 	}
 
 	public static int clampTl(int tl) {
-		return Math.max(0, Math.min(20, tl));
+		return Math.max(0, Math.min(maxTl(), tl));
 	}
 
 	// ================= 数值表读取（已含档位缩放） =================
 
 	public static double healthMultiplier(int tl) {
-		return scale(Config.HEALTH_MULTIPLIER_PER_TL[clampTl(tl)].get(), rHp());
+		return scale(value(Config.HEALTH_MULTIPLIER_PER_TL, tl, Tail.HEALTH), rHp());
 	}
 
 	/** 普通单位独立生命曲线，不改变卓越者、首领或 Boss 的共享基准。 */
 	public static double normalHealthMultiplier(int tl) {
-		return scale(Config.NORMAL_HEALTH_MULTIPLIER_PER_TL[clampTl(tl)].get(), rHp());
+		return scale(value(Config.NORMAL_HEALTH_MULTIPLIER_PER_TL, tl, Tail.NORMAL_HEALTH), rHp());
 	}
 
 	public static double attackMultiplier(int tl) {
-		return scale(Config.ATTACK_MULTIPLIER_PER_TL[clampTl(tl)].get(), rAtk());
+		return scale(value(Config.ATTACK_MULTIPLIER_PER_TL, tl, Tail.ATTACK), rAtk());
 	}
 
 	/** 普通单位独立攻击曲线；固定技能的共享相对倍率仍读既有攻击基准。 */
 	public static double normalAttackMultiplier(int tl) {
-		return scale(Config.NORMAL_ATTACK_MULTIPLIER_PER_TL[clampTl(tl)].get(), rAtk());
+		return scale(value(Config.NORMAL_ATTACK_MULTIPLIER_PER_TL, tl, Tail.NORMAL_ATTACK), rAtk());
 	}
 
 	/** 未叠加 r_atk 的原始 A(TL) 表值，供原型技能按文档公式单独计算。 */
 	public static double rawAttackMultiplier(int tl) {
-		return Config.ATTACK_MULTIPLIER_PER_TL[clampTl(tl)].get();
+		return value(Config.ATTACK_MULTIPLIER_PER_TL, tl, Tail.ATTACK);
 	}
 
 	/** 定值技能相对 TL20 的攻击比例 A(TL) / A(20)；基准为 0 时按零伤害处理。 */
@@ -192,17 +209,17 @@ public final class ScalingState {
 
 	public static double eximusMultiplier(int tl) {
 		int level = clampTl(tl);
-		double multiplier = scale(Config.EXIMUS_HEALTH_MULTIPLIER_PER_TL[level].get(), rHp());
+		double multiplier = scale(value(Config.EXIMUS_HEALTH_MULTIPLIER_PER_TL, level, Tail.EXIMUS), rHp());
 		// 仅 SE 的上半段降低本体生命，保留 TL10 及以下的耐久。
-		return tier() == Tier.SE && level > 10 ? multiplier * (1.0D - 0.05D * (level - 10)) : multiplier;
+		return tier() == Tier.SE && level > 10 ? multiplier * (1.0D - 0.05D * (Math.min(level, 20) - 10)) : multiplier;
 	}
 
 	/** 怪物护甲表值（未缩放——档位压缩在减伤计算里做，见 ArmorDamageFormula） */
 	public static double armorValue(int tl) {
-		return Config.MONSTER_ARMOR_PER_TL[clampTl(tl)].get();
+		return value(Config.MONSTER_ARMOR_PER_TL, tl, Tail.ARMOR);
 	}
 
 	public static double toughnessValue(int tl) {
-		return Config.MONSTER_TOUGHNESS_PER_TL[clampTl(tl)].get();
+		return value(Config.MONSTER_TOUGHNESS_PER_TL, tl, Tail.TOUGHNESS);
 	}
 }

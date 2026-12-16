@@ -384,6 +384,7 @@
   "summy_threat.configuration.skills.skill_targeting": "01 Targeting and Hostility",
   "summy_threat.configuration.skills.tl_abilities": "02 Ordinary and Eximus Abilities",
   "summy_threat.configuration.difficulty.mode": "Environment Tier",
+  "summy_threat.configuration.difficulty.max_tl": "Maximum TL",
   "summy_threat.configuration.difficulty.global_tl": "Global TL",
   "summy_threat.configuration.generation.player_challenge_factor.general.equipment_weight": "Equipment weight",
   "summy_threat.configuration.generation.player_challenge_factor.general.boss_weight": "Boss weight",

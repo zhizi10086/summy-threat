@@ -181,7 +181,15 @@ public class SummyThreat {
 	public static void applyServerConfiguration(net.minecraft.server.MinecraftServer server) {
 		AttributeCaps.apply();
 		boolean previouslyEnabled = ScalingState.enabled();
+		int previousMax = ScalingState.loadedMaximum();
 		ScalingState.refresh();
+		if (server != null && ScalingState.enabled() && (!previouslyEnabled || previousMax != ScalingState.loadedMaximum())) {
+			for (var level : server.getAllLevels()) {
+				for (var entity : level.getAllEntities()) {
+					if (entity instanceof net.minecraft.world.entity.LivingEntity living) MonsterScaler.reconcileLevel(living);
+				}
+			}
+		}
 		if (server != null && previouslyEnabled != ScalingState.enabled()) {
 			refreshMonsterMechanisms(server);
 		} else if (server != null) {

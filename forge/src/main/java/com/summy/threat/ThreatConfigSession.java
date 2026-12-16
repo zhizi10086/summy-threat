@@ -47,9 +47,17 @@ public final class ThreatConfigSession {
 		};
 	}
 
-	private static ServerConfigFile.OrderedFile activeWorld() {
+	static ServerConfigFile.OrderedFile activeWorld() {
 		var config = ConfigTracker.INSTANCE.fileMap().get(ServerConfigFile.NAME);
 		return config != null && config.getConfigData() instanceof ServerConfigFile.OrderedFile file ? file : null;
+	}
+
+	/** API 已逐键校验；一次替换文件并清除 Forge 旧值缓存，变更事件仍由 API 发布。 */
+	public static boolean writeServerBatch(Map<List<String>, Object> updates) {
+		var file = activeWorld();
+		if (file == null) return false;
+		if (file.writeUpdates(updates)) Config.SPEC.afterReload();
+		return true;
 	}
 
 	private void readValues(UnmodifiableConfig group, List<String> parent, UnmodifiableConfig source) {

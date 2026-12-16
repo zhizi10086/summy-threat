@@ -39,10 +39,10 @@ import java.util.UUID;
  * 卓越者核心机制：卓越护盾（Eximus Shield）。
  *
  * <p>数值按配置表图片的等级曲线：{@code d = TL}、{@code f1(d)=1+0.0015d⁴}，
- * 45–50 用 {@code g} 插值、>50 用 {@code f2(d)=1+260d^0.9}；当前 TL 上限 20，
+ * 45–50 用 {@code g} 插值、>50 用 {@code f2(d)=1+260d^0.9}；护盾占比在 TL20 封顶，
  * 以 {@code f1(20)=241} 归一化、TL20 锚点由配置决定（仅 SE 默认 50%，其他默认 75%）。
  *
- * <p>承伤在 {@link LivingDamageEvent}（HIGHEST）里、护甲/附魔/吸收之后扣，
+ * <p>承伤在 {@link LivingDamageEvent}（LOWEST）里、护甲/附魔/吸收之后扣，
  * 不可再生；破盾/死亡/重缩放时清除属性快照地板，负向 modifier 重新生效。
  */
 public final class EximusShield {
@@ -101,7 +101,7 @@ public final class EximusShield {
 
 	/**
 	 * 图中公式的完整实现：d ≤ 45 用 f1；45–50 用 g 三次平滑插值；>50 用 f2。
-	 * 当前 TL 上限 20，所以实际只走 f1，后两段为未来扩展保留。
+	 * 护盾占比在 TL20 封顶，所以实际只走 f1，后两段为未来扩展保留。
 	 */
 	private static double f(int d) {
 		if (d <= 45) {
@@ -122,7 +122,6 @@ public final class EximusShield {
 	 * 旧 {@code summy_threat:overguard} 标签会在这里迁移到新标签。
 	 */
 	public static void refresh(LivingEntity entity, int tl, boolean eximus) {
-		CompoundTag data = entity.getPersistentData();
 		GUARD_UNTIL.remove(entity.getUUID());
 		if (!eximus) {
 			clear(entity);
@@ -132,6 +131,21 @@ public final class EximusShield {
 		clearSnapshot(entity);
 		clearNegativeEffects(entity);
 		AbilityEffects.clearCorrosion(entity);
+		resize(entity, tl);
+	}
+
+	/** 仅重算上限时先撤属性地板，不清负面状态、吸收账或破盾保护。 */
+	public static void resizeAfter(LivingEntity entity, int tl, Runnable update) {
+		clearSnapshot(entity);
+		try {
+			update.run();
+		} finally {
+			resize(entity, tl);
+		}
+	}
+
+	private static void resize(LivingEntity entity, int tl) {
+		CompoundTag data = entity.getPersistentData();
 		double newMax = Math.max(0.0D, entity.getMaxHealth() * ratio(tl));
 		double current;
 		if (data.contains(TAG_SHIELD) && data.contains(TAG_SHIELD_MAX)) {

@@ -63,8 +63,7 @@ public final class EquipmentDropHandler {
 
 		// 死亡实体可能在同一 tick 再次触发掉落事件；先锁定一次判定。
 		victim.getPersistentData().putBoolean(TAG_PROCESSED, true);
-		int tl = Math.max(0, Math.min(20,
-				victim.getPersistentData().getInt(MonsterScaler.TAG_TL)));
+		int tl = com.summy.threat.scaling.ScalingState.clampTl(victim.getPersistentData().getInt(MonsterScaler.TAG_TL));
 		int threshold = Config.BOSS_PRISM_TL_THRESHOLD.get();
 		RandomSource random = victim.getRandom();
 

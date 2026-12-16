@@ -68,6 +68,7 @@ public final class MonsterScaler {
 	public static final String TAG_SCALED = "summy_threat:scaled";
 	/** 该实体的 TL（计量与显示用） */
 	public static final String TAG_TL = "summy_threat:tl";
+	private static final String REQUESTED_TL = "summy_threat:requested_tl";
 	/** 生成时最终使用的攻击倍率；供不走 ATTACK_DAMAGE 的硬编码 Boss 伤害继承。 */
 	public static final String TAG_HARDCODED_ATTACK_MULTIPLIER =
 			"summy_threat:hardcoded_attack_multiplier";
@@ -125,6 +126,7 @@ public final class MonsterScaler {
 	@SubscribeEvent
 	public static void onServerAboutToStart(ServerAboutToStartEvent event) {
 		sessionToken = System.nanoTime();
+		com.summy.threat.compat.kubejs.ThreatRuleReload.applyPending();
 	}
 
 	@SubscribeEvent
@@ -200,7 +202,7 @@ public final class MonsterScaler {
 		}
 		CompoundTag data = mob.getPersistentData();
 		if (participation == MobParticipation.ORDINARY && hasAdvancedState(data)) {
-			int savedTl = data.getInt(TAG_TL);
+			int savedTl = requestedLevel(data);
 			boolean hadScaling = data.getBoolean(TAG_SCALED);
 			float healthFraction = clearRestrictedScaling(mob, false);
 			if (ScalingState.enabled() && mob.isAlive()) {
@@ -328,7 +330,7 @@ public final class MonsterScaler {
 				!= ScriptedMobScaling.Result.UNHANDLED) return;
 		var data = entity.getPersistentData();
 		boolean wasScaled = data.getBoolean(TAG_SCALED);
-		int storedTl = data.getInt(TAG_TL);
+		int storedTl = requestedLevel(data);
 		MobParticipation participation = MobParticipation.forEntity(entity);
 		if (participation == MobParticipation.NATIVE) {
 			if (wasScaled) {
@@ -383,7 +385,8 @@ public final class MonsterScaler {
 				|| participation == MobParticipation.ORDINARY && kind != Kind.NORMAL) {
 			return false;
 		}
-		tl = ScalingState.clampTl(tl);
+		int requested = Math.max(0, Math.min(ThreatLevelTables.LIMIT, tl));
+		tl = ScalingState.clampTl(requested);
 		CompoundTag forcedData = entity.getPersistentData();
 		boolean forcedFixedLeader = isFixedLeaderType(entity)
 				&& forcedData.getBoolean(TAG_LEADER_PENDING);
@@ -398,7 +401,8 @@ public final class MonsterScaler {
 		if (pre.isCanceled()) {
 			return false;
 		}
-		if (override == null || !override.lockTl()) tl = ScalingState.clampTl(pre.getTl());
+		if ((override == null || !override.lockTl()) && pre.getTl() != tl
+				&& pre.getTl() >= 0 && pre.getTl() <= ScalingState.maxTl()) requested = tl = pre.getTl();
 		if (override == null || !override.lockKind()) kind = pre.getKind();
 		if (forcedFixedLeader && kind != Kind.BOSS && (override == null || !override.lockKind())) {
 			kind = Kind.LEADER;
@@ -417,7 +421,7 @@ public final class MonsterScaler {
 		boolean alreadyScaled = forcedData.getBoolean(TAG_SCALED);
 		float previousHealth = entity.getHealth();
 		var scriptedValues = override == null || override.state() == null ? ScriptedThreatRules.Values.EMPTY
-				: ScriptedThreatRules.active().resolve(override.rule(), ScriptedThreatRules.Role.valueOf(kind.name()), tl);
+				: resolveValues(entity, override.rule(), kind, tl);
 		ScalingValues values = applyBaseAttributes(entity, kind, tl, false, scriptedValues);
 
 		CompoundTag data = entity.getPersistentData();
@@ -425,7 +429,7 @@ public final class MonsterScaler {
 		data.putBoolean(TAG_BOSS, kind == Kind.BOSS);
 		data.putBoolean(TAG_LEADER, kind == Kind.LEADER);
 		data.putBoolean(TAG_EXIMUS, kind == Kind.EXIMUS);
-		data.putInt(TAG_TL, tl);
+		storeLevel(data, requested, tl);
 		if (override != null) ScriptedMobScaling.recordApplied(entity, override, kind, scriptedValues.health().value() != null);
 		refreshCataclysmBossHealth(entity);
 		if (savedHealthFraction >= 0.0F) {
@@ -520,6 +524,7 @@ public final class MonsterScaler {
 
 		data.remove(TAG_SCALED);
 		data.remove(TAG_TL);
+		data.remove(REQUESTED_TL);
 		data.remove(TAG_SESSION);
 		data.remove(TAG_PERSISTENT_ATTRIBUTES);
 		data.remove(TAG_HARDCODED_ATTACK_MULTIPLIER);
@@ -602,8 +607,42 @@ public final class MonsterScaler {
 		}
 	}
 
+	static int requestedLevel(CompoundTag data) {
+		return data.contains(REQUESTED_TL) ? data.getInt(REQUESTED_TL) : data.getInt(TAG_TL);
+	}
+
+	private static void storeLevel(CompoundTag data, int requested, int effective) {
+		data.putInt(TAG_TL, effective);
+		if (requested > effective) data.putInt(REQUESTED_TL, requested);
+		else data.remove(REQUESTED_TL);
+	}
+
+	/** 上限变更只重算属性，原有技能、施法和血盾剩余比例均保留。 */
+	public static void reconcileLevel(LivingEntity entity) {
+		var data = entity.getPersistentData();
+		if (!ScalingState.enabled() || !entity.isAlive() || !data.getBoolean(TAG_SCALED)) return;
+		int requested = requestedLevel(data);
+		int tl = ScalingState.clampTl(requested);
+		if (tl == data.getInt(TAG_TL)) return;
+		Kind kind = kindOf(entity);
+		float fraction = healthFraction(entity);
+		var overrides = ScriptedMobScaling.valuesForLevel(entity, kind, tl);
+		Runnable update = () -> {
+			var values = applyBaseAttributes(entity, kind, tl, false, overrides);
+			storeLevel(data, requested, tl);
+			data.putDouble(TAG_HARDCODED_ATTACK_MULTIPLIER, values.attackMultiplier());
+			if (usesCataclysmAttackCurve(entity, kind)) data.putDouble(TAG_CATACLYSM_ATTACK_PROGRESS, cataclysmAttackProgressFor(tl));
+			refreshCataclysmBossHealth(entity);
+			AbilityEffects.refreshStaticModifiers(entity, tl);
+			restoreHealthFraction(entity, fraction);
+		};
+		if (kind == Kind.EXIMUS) EximusShield.resizeAfter(entity, tl, update);
+		else update.run();
+	}
+
 	private static void restoreScaled(LivingEntity entity) {
 		restoreLegacyAttributes(entity, entity.getHealth());
+		reconcileLevel(entity);
 		entity.getPersistentData().putLong(TAG_SESSION, sessionToken);
 		refreshRuntimeMechanisms(entity);
 	}
@@ -639,7 +678,7 @@ public final class MonsterScaler {
 		LegendaryActionState.refresh(entity);
 	}
 
-	private record ScalingValues(double armor, double toughness, double healthMultiplier, double attackMultiplier) {
+	record ScalingValues(double armor, double toughness, double healthMultiplier, double attackMultiplier) {
 	}
 
 	private static ScalingValues applyBaseAttributes(LivingEntity entity, Kind kind, int tl, boolean legacyHealth) {
@@ -648,12 +687,49 @@ public final class MonsterScaler {
 
 	private static ScalingValues applyBaseAttributes(LivingEntity entity, Kind kind, int tl, boolean legacyHealth,
 			ScriptedThreatRules.Values overrides) {
-		double rHp = ScalingState.rHp();
+		var base = baseValues(entity, kind, tl, legacyHealth);
+		double speedBonus = kind == Kind.EXIMUS ? Config.EXIMUS_SPEED_BONUS.get() : 0.0D;
+		double armorTarget = overrides.armor().target(0.0D, base.armor());
+		double toughnessTarget = overrides.toughness().target(0.0D, base.toughness());
+		double healthMultiplier = base.healthMultiplier();
+		double attackMultiplier = base.attackMultiplier();
+		double nativeHealth = overrides.health().value() == null ? 0.0D : healthWithoutThreatMultiplier(entity);
+		if (nativeHealth > 0.0D) healthMultiplier = overrides.health().target(nativeHealth, nativeHealth * healthMultiplier) / nativeHealth;
+		var attack = entity.getAttribute(Attributes.ATTACK_DAMAGE);
+		if (overrides.attack().value() != null) {
+			if (overrides.attack().multiplier()) attackMultiplier = overrides.attack().value();
+			else if (attack != null && attack.getBaseValue() > 0.0D) attackMultiplier = overrides.attack().value() / attack.getBaseValue();
+		}
 
+		// 护甲 / 韧性：以"表值 − 当前基础值"的加法把它抬到目标值
+		setAddition(entity, Attributes.ARMOR, ID_ARMOR, armorTarget);
+		setAddition(entity, Attributes.ARMOR_TOUGHNESS, ID_TOUGHNESS, toughnessTarget);
+		// 生命：乘性；写完后补满血（新刷的怪本来就是满血）
+		setMultiplier(entity, Attributes.MAX_HEALTH, ID_HEALTH, healthMultiplier);
+		// 攻击：乘性
+		if (overrides.attack().value() != null && !overrides.attack().multiplier() && attack != null) {
+			// 以永久加法修饰提供目标攻击；基础为零的实体也可获得此值。
+			setAddition(entity, Attributes.ATTACK_DAMAGE, ID_ATTACK, overrides.attack().value());
+		} else {
+			setMultiplier(entity, Attributes.ATTACK_DAMAGE, ID_ATTACK, attackMultiplier);
+		}
+		// 移速：仅卓越者 +5%
+		setMultiplier(entity, Attributes.MOVEMENT_SPEED, ID_SPEED, 1.0D + speedBonus);
+
+		return new ScalingValues(armorTarget, toughnessTarget, healthMultiplier, attackMultiplier);
+	}
+
+	static ScriptedThreatRules.Values resolveValues(LivingEntity entity, ScriptedThreatRules.EntityRule rule, Kind kind, int tl) {
+		return ScriptedThreatRules.active().resolve(rule, ScriptedThreatRules.Role.valueOf(kind.name()), tl,
+				() -> baseValues(entity, kind, ThreatLevelTables.ANCHOR, false));
+	}
+
+	// 仅读取该实体在标定等级的原生曲线，不给它临时写入属性。
+	private static ScalingValues baseValues(LivingEntity entity, Kind kind, int tl, boolean legacyHealth) {
+		double rHp = ScalingState.rHp();
 		double armorTarget;
 		double toughnessTarget;
 		double healthMultiplier;
-		double speedBonus = 0.0D;
 
 		switch (kind) {
 			case LEADER -> {
@@ -679,36 +755,9 @@ public final class MonsterScaler {
 					healthMultiplier = anchoredHealthMultiplier(groupBase, standardBossHealthAnchor(groupBase),
 							bossHealthProgress(tl), rHp);
 				}
-				speedBonus = eximus ? Config.EXIMUS_SPEED_BONUS.get() : 0.0D;
 			}
 		}
-		double attackMultiplier = attackMultiplierFor(entity, kind, tl);
-		armorTarget = overrides.armor().target(0.0D, armorTarget);
-		toughnessTarget = overrides.toughness().target(0.0D, toughnessTarget);
-		double nativeHealth = overrides.health().value() == null ? 0.0D : healthWithoutThreatMultiplier(entity);
-		if (nativeHealth > 0.0D) healthMultiplier = overrides.health().target(nativeHealth, nativeHealth * healthMultiplier) / nativeHealth;
-		var attack = entity.getAttribute(Attributes.ATTACK_DAMAGE);
-		if (overrides.attack().value() != null) {
-			if (overrides.attack().multiplier()) attackMultiplier = overrides.attack().value();
-			else if (attack != null && attack.getBaseValue() > 0.0D) attackMultiplier = overrides.attack().value() / attack.getBaseValue();
-		}
-
-		// 护甲 / 韧性：以"表值 − 当前基础值"的加法把它抬到目标值
-		setAddition(entity, Attributes.ARMOR, ID_ARMOR, armorTarget);
-		setAddition(entity, Attributes.ARMOR_TOUGHNESS, ID_TOUGHNESS, toughnessTarget);
-		// 生命：乘性；写完后补满血（新刷的怪本来就是满血）
-		setMultiplier(entity, Attributes.MAX_HEALTH, ID_HEALTH, healthMultiplier);
-		// 攻击：乘性
-		if (overrides.attack().value() != null && !overrides.attack().multiplier() && attack != null) {
-			// 以永久加法修饰提供目标攻击；基础为零的实体也可获得此值。
-			setAddition(entity, Attributes.ATTACK_DAMAGE, ID_ATTACK, overrides.attack().value());
-		} else {
-			setMultiplier(entity, Attributes.ATTACK_DAMAGE, ID_ATTACK, attackMultiplier);
-		}
-		// 移速：仅卓越者 +5%
-		setMultiplier(entity, Attributes.MOVEMENT_SPEED, ID_SPEED, 1.0D + speedBonus);
-
-		return new ScalingValues(armorTarget, toughnessTarget, healthMultiplier, attackMultiplier);
+		return new ScalingValues(armorTarget, toughnessTarget, healthMultiplier, attackMultiplierFor(entity, kind, tl));
 	}
 
 	public static void setArchetype(LivingEntity entity, String archetypeId) {
@@ -809,7 +858,11 @@ public final class MonsterScaler {
 		var table = Config.ATTACK_MULTIPLIER_PER_TL;
 		double start = table[9].get();
 		double end = table[20].get();
-		double current = table[ScalingState.clampTl(tl)].get();
+		double current = ScalingState.rawAttackMultiplier(tl);
+		if (tl > 20) {
+			double progress = end > start ? (current - start) / (end - start) : (tl - 9.0D) / 11.0D;
+			return Math.max(0.0D, start + (anchor - start) * progress);
+		}
 		if (end <= start) {
 			// 自定义表无有效区间时，仍保证 TL20 达到单体锚点。
 			return ThreatGrowth.interpolate(start, anchor, tl, 9, 20);
@@ -829,7 +882,7 @@ public final class MonsterScaler {
 
 	private static double cataclysmAttackProgressFor(int tl) {
 		var table = Config.ATTACK_MULTIPLIER_PER_TL;
-		return CataclysmLeaderRules.progress(table[ScalingState.clampTl(tl)].get(), table[20].get(), ScalingState.rAtk());
+		return CataclysmLeaderRules.progress(ScalingState.rawAttackMultiplier(tl), table[20].get(), ScalingState.rAtk());
 	}
 
 	/** 与永久攻击属性同批锁定；老存档未接管的技能保持原值。 */
@@ -867,7 +920,8 @@ public final class MonsterScaler {
 
 	/** Boss 的 TL 曲线：TL0 = 1.0、TL20 = 锚点倍率；形状与普通怪 M/A 表同形（不含档位压缩）。 */
 	private static double bossTlCurve(int tl, double anchor, ForgeConfigSpec.DoubleValue[] table) {
-		double v = table[ScalingState.clampTl(tl)].get();
+		double v = ScalingState.value(table, tl, table == Config.HEALTH_MULTIPLIER_PER_TL
+				? ThreatLevelTables.Tail.HEALTH : ThreatLevelTables.Tail.ATTACK);
 		double v20 = table[20].get();
 		if (v20 <= 1.0D) {
 			return 1.0D;
@@ -924,7 +978,8 @@ public final class MonsterScaler {
 				|| changed(Config.LEADER_PCF_BASE_FACTOR) || changed(Config.LEADER_PCF_SCALE_DIVISOR))) {
 			// 兼容已有自定义值，将原 TL20 结果作为同一生态档的生命锚点。
 			double anchor = ScalingState.scale(oldMultiplier.get(), rHp) * legacyPcf;
-			return ThreatGrowth.interpolate(1.0D, anchor, progress, 0.0D, 1.0D);
+			return tl > 20 ? Math.max(0.0D, 1.0D + (anchor - 1.0D) * progress)
+					: ThreatGrowth.interpolate(1.0D, anchor, progress, 0.0D, 1.0D);
 		}
 		double base = baseHealth(entity);
 		// TL10 取得 35% 的增量，以后每级增加 6.5 个百分点；默认公式不再乘 PCF。
@@ -1041,8 +1096,9 @@ public final class MonsterScaler {
 		if (!valid || previous <= start) {
 			start = table[0].getDefault();
 			previous = table[20].getDefault();
-			selected = table[tl].getDefault();
+			selected = table[Math.min(20, tl)].getDefault();
 		}
+		if (tl > 20) selected = ThreatLevelTables.Tail.HEALTH.extend(previous, tl);
 		return (selected - start) / (previous - start);
 	}
 
@@ -1055,7 +1111,7 @@ public final class MonsterScaler {
 		if (!Double.isFinite(base) || base <= 0.0D) {
 			return 1.0D;
 		}
-		return 1.0D + (anchor / base - 1.0D) * Math.max(0.0D, Math.min(1.0D, progress)) * rHp;
+		return 1.0D + (anchor / base - 1.0D) * Math.max(0.0D, progress) * rHp;
 	}
 
 	private static boolean changed(ForgeConfigSpec.DoubleValue value) {

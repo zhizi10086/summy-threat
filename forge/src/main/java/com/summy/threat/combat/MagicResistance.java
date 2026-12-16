@@ -75,7 +75,10 @@ public final class MagicResistance {
 		int tl = ScalingState.clampTl(
 				target.getPersistentData().getInt(MonsterScaler.TAG_TL));
 		MonsterScaler.Kind kind = MonsterScaler.kindOf(target);
-		double base = tableFor(kind, tl)[tl].get();
+		double base = ScalingState.value(tableFor(kind, tl), tl,
+				kind == MonsterScaler.Kind.LEADER || kind == MonsterScaler.Kind.BOSS
+						? com.summy.threat.scaling.ThreatLevelTables.Tail.ELITE_MAGIC
+						: com.summy.threat.scaling.ThreatLevelTables.Tail.MAGIC);
 		return Config.MAGIC_RESISTANCE_SCALE_WITH_ENVIRONMENT_HP.get()
 				? base * ScalingState.rHp()
 				: base;

@@ -8,8 +8,8 @@ public record AbilityDefinition(String id, int unlockTl, String displayName, int
 	public AbilityDefinition {
 		id = validateCustomId(id);
 		displayName = validateName(displayName);
-		if (unlockTl < 0 || unlockTl > 20) {
-			throw new IllegalArgumentException("ability.unlockTl 必须在 0~20");
+		if (unlockTl < 0 || unlockTl > com.summy.threat.scaling.ThreatLevelTables.LIMIT) {
+			throw new IllegalArgumentException("ability.unlockTl 必须在 0~9999");
 		}
 		if (color < 0 || color > 0xFFFFFF) {
 			throw new IllegalArgumentException("ability.color 必须在 0x000000~0xFFFFFF");

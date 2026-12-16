@@ -85,7 +85,7 @@ public final class ScriptedDifficultyRules {
 	}
 
 	int level(LivingEntity entity, String kind, String source, String region, double pcf, double cdf, int fallback) {
-		return (int)evaluate(Hook.LEVEL, fallback, 20.0D, true,
+		return (int)evaluate(Hook.LEVEL, fallback, com.summy.threat.scaling.ScalingState.maxTl(), true,
 				() -> ((Level)hooks.get(Hook.LEVEL).fn).apply(entity, kind, source, region, pcf, cdf, fallback));
 	}
 

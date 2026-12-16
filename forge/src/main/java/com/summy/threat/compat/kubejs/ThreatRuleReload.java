@@ -1,6 +1,9 @@
 package com.summy.threat.compat.kubejs;
 
 import com.summy.threat.SummyThreat;
+import com.summy.threat.Config;
+import com.summy.threat.scaling.ScalingState;
+import com.summy.threat.scaling.ThreatLevelTables;
 import com.summy.threat.api.AbilityDefinition;
 import com.summy.threat.api.ArchetypeDefinition;
 import com.summy.threat.api.SummyThreatApi;
@@ -16,8 +19,11 @@ import java.util.List;
 public final class ThreatRuleReload {
 	private static final ThreadLocal<Transaction> CURRENT = new ThreadLocal<>();
 
+	private static volatile Transaction pending;
+
 	private static final class Transaction {
-		final ScriptedThreatRules.Draft rules = new ScriptedThreatRules.Draft();
+		final ScriptedThreatRules.Draft rules = new ScriptedThreatRules.Draft(
+				Config.SPEC.isLoaded() ? ScalingState.maxTl() : ThreatLevelTables.LIMIT);
 		final List<AbilityDefinition> abilities = SummyThreatApi.customAbilities();
 		final List<ArchetypeDefinition> archetypes = SummyThreatApi.customArchetypes();
 		boolean failed;
@@ -51,6 +57,20 @@ public final class ThreatRuleReload {
 		var transaction = CURRENT.get();
 		CURRENT.remove();
 		if (transaction == null) return;
+		if (!Config.SPEC.isLoaded()) {
+			pending = transaction;
+			return;
+		}
+		publish(transaction);
+	}
+
+	public static void applyPending() {
+		var transaction = pending;
+		pending = null;
+		if (transaction != null) publish(transaction);
+	}
+
+	private static void publish(Transaction transaction) {
 		if (transaction.failed) {
 			transaction.restoreContent();
 			SummyThreat.LOGGER.warn("[Summy Threat] 服务端脚本存在错误，继续使用上一份难度规则");
@@ -58,7 +78,7 @@ public final class ThreatRuleReload {
 		}
 		final ScriptedThreatRules rules;
 		try {
-			rules = transaction.rules.finish();
+			rules = transaction.rules.finish(ScalingState.maxTl());
 		} catch (IllegalArgumentException error) {
 			transaction.restoreContent();
 			SummyThreat.LOGGER.warn("[Summy Threat] 难度规则无效，继续使用上一份：{}", error.getMessage());

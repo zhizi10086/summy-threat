@@ -384,6 +384,7 @@
   "summy_threat.configuration.skills.skill_targeting": "01 技能目标与仇恨",
   "summy_threat.configuration.skills.tl_abilities": "02 普通与卓越能力",
   "summy_threat.configuration.difficulty.mode": "生态档",
+  "summy_threat.configuration.difficulty.max_tl": "最高 TL",
   "summy_threat.configuration.difficulty.global_tl": "全局 TL",
   "summy_threat.configuration.generation.player_challenge_factor.general.equipment_weight": "装备权重",
   "summy_threat.configuration.generation.player_challenge_factor.general.boss_weight": "Boss 权重",

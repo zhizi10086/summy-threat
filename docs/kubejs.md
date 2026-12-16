@@ -14,7 +14,7 @@
 在 `kubejs/server_scripts/` 下新建 `threat_rules.js`，在文件顶层声明规则。仅此入口可声明；不在事件回调、客户端脚本或启动脚本中调用。
 
 ```js
-// 分类名：normal、eximus、leader、boss。各表只写要覆盖的 TL0～20 点位。
+// 分类名：normal、eximus、leader、boss。各表只写要覆盖的点位，默认 TL0～20。
 SummyThreatRules.category('normal', {
   health: { 3: 2.5, 20: 40 },
   attack: { 20: 14.5 },
@@ -37,9 +37,31 @@ SummyThreatRules.entity('minecraft:witch', { participation: 'native' })
 ```
 
 - `health`、`attack` 的表值是直接使用的倍率，`armor`、`toughness` 是属性点。逐实体的 `curves` 同样按 TL 填；`attributes` 则四项都用属性点。保留装备及原模组各自的附加修饰；没有攻击属性的实体不会凭空取得该属性。独立技能倍率、原模组固定伤害公式及限伤接口仍按各自规则处理。
-- 同一字段按 `attributes → 逐实体 curves → 分类表 → TOML／内置` 的顺序读取。一个 ID 可声明多条：条件越多越后应用，条件数相同则后声明覆盖相同字段。可选条件还有 `dimension: 'minecraft:overworld'`、`source: 'natural'`；生成来源用 Forge 的小写生成类型，未记录时可用 `unknown`。目标写完整实体 ID。
+- 同一字段按 `attributes → 逐实体单点 → 逐实体分段 → 分类单点 → 分类分段 → TOML／内置` 的顺序读取。一个 ID 可声明多条：条件越多越后应用，条件数相同则后声明覆盖相同字段。可选条件还有 `dimension: 'minecraft:overworld'`、`source: 'natural'`；生成来源用 Forge 的小写生成类型，未记录时可用 `unknown`。目标写完整实体 ID。
 - `participation: 'scaled'` 可主动接管默认不参与或仅允许普通档的单位；区域首领至少 TL10，刷怪笼仍走普通档。全局停用接管仍有效；静域继续阻止自动生成的威胁等级。旧 `SummyThreatConfig` 写盘接口和 `preScale` 的取消仍有效；明确写入的脚本身份与 TL 优先于事件中的身份与 TL 改值。
 - `/reload` 或 `/kubejs reload server_scripts` 重新收集完整规则；顶层脚本出错或规则值非法时，保留上一份规则。删除声明后成功重载，实体恢复进入覆盖前的默认分级和等级；已加载与回读实体重新应用时保留当前生命比例。同一份规则重载不会重抽技能或回满生命。规则不会写回 TOML。
+
+### 手动开放 TL20 以上
+
+服务端存档的 `summy_threat-server.toml` 中设置 `difficulty.max_tl`（默认 20，范围 20～9999）。它只开放等级域；内置自动选级、PCF 和 CDF 仍为 0～20。`difficulty.global_tl` 保留 -2 停用、-1 自动，也可固定到 0～最高 TL。调低上限前先撤销越界的固定值、点位和分段，再重载脚本。变更两项配置可用 `SummyThreatConfig.setMany` 一次提交。
+
+以下是独立示例，先把上限设为 50，再加载脚本。这里的普通生命是倍率：默认 TL20 为 41，TL24/25/26 分别为 57/70/65；僵尸 TL25 则取 65。
+
+~~~js
+SummyThreatRules.category('normal', {
+  health: { 25: 70 },
+  segments: { health: [
+    { from: 21, to: 30, type: 'linear', slope: 4 },
+    { from: 31, type: 'linear', slope: 2 }
+  ] }
+})
+SummyThreatRules.entity('minecraft:zombie', { tl: 25, curves: { health: { 25: 65 } } })
+~~~
+
+- 分类和实体的 `segments` 均可写 health、attack、armor、toughness。每个字段从 21 开始，整数区间首尾均含、连续无重叠。末段省略 to 会随上限扩展；明确写了终点时，后面沿末级增量线性续接。
+- 首段的 base 是 TL20 起算值，省略时按实体和类别读取原生 TL20 值。设 d = TL − from + 1，B 为上段末值。linear 为 B + slope × d；exponential 为 B × ratio^d（ratio > 0）；constant 保持 B。递减段须在首段写 base。单点只覆盖本级。
+- 不写高段时，普通生命每级 +3.50、攻击 +1.56，共享生命 +4.90、攻击 +1.93，均先接表再算生态系数。技能仍以 TL20 为基准。最高生命由 `growth.attribute_caps.max_health_max_value` 单独控制；极高等级下须自行检查属性截断、浮点精度及模组兼容。
+- 冷启动先收集声明，读到存档配置后再校验。非法重载保留此前有效规则；若某个实体的实际基准导致段值越界，该属性回退下层并记日志。只改上限会保留受限实体的原请求等级和剩余血盾比例，不会把低级怪直接升满。
 
 ### 技能池与固定授予
 
@@ -168,7 +190,7 @@ SummyThreatRules.tl((entity, kind, source, region, pcf, cdf, fallback) =>
 | CDF 死亡 | `remaining, player, fallback` | 新的死亡惩罚剩余时间，0～2000000 刻的整数；0 清除。 |
 | PCF 计分 | `player, equipment, boss, exploration, resources, fallback` | 平滑及创世纪重置保护前的目标分，0～20。 |
 | PCF 多人 | `kind, scores, min, max, fallback` | 选用的 PCF，0～20；`scores` 是分数数组的副本，通过 `scores.length` 和 `scores[index]` 访问。无人时为 0；自动生成时无阶玩家先按 0 计入，仅有无阶玩家时沿用 0。 |
-| 自动 TL | `entity, kind, source, region, pcf, cdf, fallback` | 0～20 整数。`source` 是小写生成原因，可能为 `unknown`；`region` 是区域 ID。 |
+| 自动 TL | `entity, kind, source, region, pcf, cdf, fallback` | 0～`difficulty.max_tl` 整数；`fallback` 仍为 0～20。`source` 是小写生成原因，可能为 `unknown`；`region` 是区域 ID。 |
 
 - 单独关掉一项时，默认自动 TL 只使用仍开启的另一项；都关闭时默认自动 TL 为 0。自定义自动 TL 的停用输入为 0，仍可返回自定义等级。脚本停用时暂停对应的内置记账和周期更新，查询返回 0，写入不生效。CDF 的有效时间暂停，重新启用会开启新停留，旧区块及玩家记录仍可恢复。PCF 恢复正常实时装备计分，但停用期间的击杀、拾取和探索事件不补记。
 - 生态 `NONE`、全局关闭接管、静域自动免阶、原生参与检查及区域首领 TL10 门槛继续执行。全局固定 TL 跳过自动计算；逐实体固定值沿用现有优先级。自动公式重载影响后续需要选级的实体，已存档的 TL 不会因重载批量重抽。

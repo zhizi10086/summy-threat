@@ -61,9 +61,7 @@ public final class SummyThreatApi {
 	}
 
 	public static int setGlobalTl(int tl) {
-		if (tl < -2 || tl > 20) {
-			throw new IllegalArgumentException("globalTl 必须在 -2~20");
-		}
+		com.summy.threat.scaling.ThreatLevelTables.validate(ScalingState.maxTl(), tl);
 		ThreatConfigApi.set("threat_level.global_tl", tl);
 		ScalingState.setGlobalTl(tl);
 		return tl;
@@ -97,7 +95,12 @@ public final class SummyThreatApi {
 		return entity.getPersistentData().getString(MonsterScaler.TAG_ARCHETYPE);
 	}
 
+	private static void validateEntityTl(int tl) {
+		if (tl < 0 || tl > ScalingState.maxTl()) throw new IllegalArgumentException("实体 TL 必须在 0～" + ScalingState.maxTl());
+	}
+
 	public static boolean scale(LivingEntity entity, int tl, String kind) {
+		validateEntityTl(tl);
 		String requested = kind == null ? "auto" : kind.trim();
 		boolean automatic = requested.isBlank() || "auto".equalsIgnoreCase(requested);
 		MonsterScaler.Kind current = MonsterScaler.kindOf(entity);
@@ -253,6 +256,7 @@ public final class SummyThreatApi {
 
 	public static LivingEntity spawn(ServerLevel level, String entityId, Vec3 pos, int tl,
 			String kind, double pcf, List<String> abilities, String archetype) {
+		validateEntityTl(tl);
 		EntityType<?> type = EntityType.byString(entityId).orElse(null);
 		if (type == null) {
 			throw new IllegalArgumentException("未知实体 ID：" + entityId);
