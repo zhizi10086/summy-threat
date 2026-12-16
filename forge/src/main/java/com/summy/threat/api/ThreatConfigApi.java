@@ -131,7 +131,9 @@ public final class ThreatConfigApi {
 		}
 		var max = parsed.get("difficulty.max_tl");
 		var global = parsed.get("difficulty.global_tl");
-		com.summy.threat.scaling.ThreatLevelTables.validate(max == null ? Config.SCALING_MAX_TL.get() : (Integer) max.value(),
+		var mode = parsed.get("difficulty.no_mercy");
+		var preset = mode == null ? Config.NO_MERCY.get() : (com.summy.threat.scaling.NoMercy) mode.value();
+		com.summy.threat.scaling.ThreatLevelTables.validate(preset.maximum(max == null ? Config.SCALING_MAX_TL.get() : (Integer) max.value()),
 				global == null ? Config.SCALING_GLOBAL_TL.get() : (Integer) global.value());
 		Map<String, Object> oldValues = new LinkedHashMap<>();
 		for (Parsed change : parsed.values()) {

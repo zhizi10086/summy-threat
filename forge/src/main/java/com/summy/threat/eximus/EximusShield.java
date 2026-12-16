@@ -146,7 +146,9 @@ public final class EximusShield {
 
 	private static void resize(LivingEntity entity, int tl) {
 		CompoundTag data = entity.getPersistentData();
-		double newMax = Math.max(0.0D, entity.getMaxHealth() * ratio(tl));
+		double newMax = ScalingState.noMercy(tl)
+				? ScalingState.preset().shield(tl, MonsterScaler.participants(entity))
+				: Math.max(0.0D, entity.getMaxHealth() * ratio(tl));
 		double current;
 		if (data.contains(TAG_SHIELD) && data.contains(TAG_SHIELD_MAX)) {
 			double oldCurrent = Math.max(0.0D, data.getDouble(TAG_SHIELD));

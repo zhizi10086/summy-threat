@@ -75,6 +75,7 @@ public final class MagicResistance {
 		int tl = ScalingState.clampTl(
 				target.getPersistentData().getInt(MonsterScaler.TAG_TL));
 		MonsterScaler.Kind kind = MonsterScaler.kindOf(target);
+		if (ScalingState.noMercy(tl)) return com.summy.threat.scaling.NoMercy.magic(kind, tl);
 		double base = ScalingState.value(tableFor(kind, tl), tl,
 				kind == MonsterScaler.Kind.LEADER || kind == MonsterScaler.Kind.BOSS
 						? com.summy.threat.scaling.ThreatLevelTables.Tail.ELITE_MAGIC

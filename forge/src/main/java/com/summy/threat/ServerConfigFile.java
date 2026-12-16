@@ -1,6 +1,8 @@
 package com.summy.threat;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.EnumGetMethod;
+import com.summy.threat.scaling.NoMercy;
 import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.core.file.FileWatcher;
@@ -120,10 +122,15 @@ final class ServerConfigFile extends ModConfig {
 			load(false);
 		}
 
+		private static int effectiveMaximum(UnmodifiableConfig values) {
+			var preset = values.getEnum("difficulty.no_mercy", NoMercy.class, EnumGetMethod.NAME_IGNORECASE);
+			return preset.maximum(values.get("difficulty.max_tl"));
+		}
+
 		private void validateLevels(CommentedConfig edited) {
-			int maximum = edited.get("difficulty.max_tl");
+			int maximum = effectiveMaximum(edited);
 			com.summy.threat.scaling.ThreatLevelTables.validate(maximum, edited.get("difficulty.global_tl"));
-			if (lastWritten != null && maximum != config.<Integer>get("difficulty.max_tl") && this == ThreatConfigSession.activeWorld()) {
+			if (lastWritten != null && maximum != effectiveMaximum(config) && this == ThreatConfigSession.activeWorld()) {
 				com.summy.threat.scaling.ScriptedThreatRules.active().validateMaximum(maximum);
 			}
 		}

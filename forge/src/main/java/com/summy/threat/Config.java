@@ -1,6 +1,7 @@
 package com.summy.threat;
 
 import com.summy.threat.ability.TlSkillConfig;
+import com.summy.threat.scaling.NoMercy;
 import com.summy.threat.eximus.EximusSkillConfig;
 import com.summy.threat.leader.LeaderSkillConfig;
 import com.summy.threat.legendary.LegendaryActionConfig;
@@ -163,6 +164,7 @@ public final class Config {
 	public static final ForgeConfigSpec.DoubleValue ATK_SCALE_FREE;
 
 	/** 手动与脚本等级域；全局值 −2 停用，−1 自动，0 至最高 TL 为固定值。 */
+	public static final ForgeConfigSpec.EnumValue<NoMercy> NO_MERCY;
 	public static final ForgeConfigSpec.IntValue SCALING_MAX_TL;
 	public static final ForgeConfigSpec.IntValue SCALING_GLOBAL_TL;
 
@@ -445,8 +447,11 @@ public final class Config {
 				.comment("AUTO 按已安装模组选择；NONE 停用怪物侧强化；其余固定选档。")
 				.defineEnum("mode", TierMode.AUTO);
 
+		NO_MERCY = builder
+				.comment("无赦：关闭 / 征伐 / 共厄 / 浩劫。开启时最高 TL 9999，自动起步 140 / 40 / 40；固定 TL 不加级。")
+				.defineEnum("no_mercy", NoMercy.OFF);
 		SCALING_MAX_TL = builder
-				.comment("手动与脚本可用的最高 TL。超过 20 时延续成长曲线，内置自动选级仍至 20。")
+				.comment("普通模式最高 TL。超过 20 时延续成长曲线，普通自动选级仍至 20。")
 				.defineInRange("max_tl", 20, 20, ThreatLevelTables.LIMIT);
 		SCALING_GLOBAL_TL = builder
 				.comment("-2 关闭接管；-1 自动；非负值固定 TL，不可超过最高 TL。")

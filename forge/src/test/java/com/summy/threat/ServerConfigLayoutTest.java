@@ -90,8 +90,8 @@ class ServerConfigLayoutTest {
 				"rewards", "equipment", "compatibility", "potions");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(958, ThreatConfigApi.snapshot().size());
-		assertEquals(List.of("difficulty.mode", "difficulty.max_tl", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
+		assertEquals(959, ThreatConfigApi.snapshot().size());
+		assertEquals(List.of("difficulty.mode", "difficulty.no_mercy", "difficulty.max_tl", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));
 		assertTrue(ThreatConfigApi.keys("skills.boss_abilities.general")
@@ -300,7 +300,8 @@ class ServerConfigLayoutTest {
 			String old = ServerConfigLayout.legacyPath(path);
 			assertTrue(aliases.add(old), old);
 			// 重排后新增的键自始使用现路径。
-			assertEquals(path.equals("difficulty.max_tl") || path.startsWith("potions.") || path.startsWith("skills.archetypes.")
+			assertEquals(path.equals("difficulty.max_tl") || path.equals("difficulty.no_mercy")
+					|| path.startsWith("potions.") || path.startsWith("skills.archetypes.")
 					|| path.startsWith("skills.leader_abilities.") || path.startsWith("skills.legendary_actions.")
 					|| path.equals("defense.eximus_shield.break_guard_ticks")
 					|| path.equals("defense.eximus_shield.eximus_shield_tl20_ratio_se"), old.equals(path), path);

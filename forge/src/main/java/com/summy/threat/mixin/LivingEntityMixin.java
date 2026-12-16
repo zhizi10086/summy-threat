@@ -105,12 +105,19 @@ public abstract class LivingEntityMixin {
 		return LegendaryDamageSettlement.beforeAbsorption(
 				self, source, adjusted);
 	}
+	@Inject(method = "addAdditionalSaveData", at = @At("RETURN"))
+	private void summyThreat$saveScaledMaximum(CompoundTag tag, CallbackInfo ci) {
+		LivingEntity self = (LivingEntity) (Object) this;
+		if (!self.level().isClientSide()) MonsterScaler.savePresetMaximum(self, tag);
+	}
+
 	@Inject(method = "readAdditionalSaveData", at = @At("RETURN"))
 	private void summyThreat$restoreLegacyScaledHealth(CompoundTag tag, CallbackInfo ci) {
 		LivingEntity self = (LivingEntity) (Object) this;
 		if (!self.level().isClientSide() && tag.contains("Health", 99)
 				&& com.summy.threat.Config.SPEC.isLoaded()) {
 			MonsterScaler.restoreLegacyAttributes(self, tag.getFloat("Health"));
+			MonsterScaler.restorePresetFraction(self, tag);
 		}
 	}
 

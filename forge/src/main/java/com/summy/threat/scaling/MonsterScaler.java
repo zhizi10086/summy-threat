@@ -102,6 +102,21 @@ public final class MonsterScaler {
 
 	/** 当前会话令牌（开服时换发）；0 = 尚未开服 */
 	private static long sessionToken;
+	private static final String PRESET = "summy_threat:no_mercy";
+	private static final String PARTY = "summy_threat:no_mercy_party";
+
+	public static int participants(LivingEntity entity) {
+		return Math.max(1, entity.getPersistentData().getInt(PARTY));
+	}
+
+	private static boolean syncPreset(CompoundTag data, int tl) {
+		String next = ScalingState.noMercy(tl) ? ScalingState.preset().name() : "";
+		if (next.equals(data.getString(PRESET))) return false;
+		if (next.isEmpty()) data.remove(PRESET);
+		else data.putString(PRESET, next);
+		data.remove(PARTY);
+		return true;
+	}
 
 	private static final UUID ID_ARMOR = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000001");
 	private static final UUID ID_TOUGHNESS = UUID.fromString("6f5c1a2e-0007-4a0b-9d1e-000000000002");
@@ -131,6 +146,8 @@ public final class MonsterScaler {
 
 	@SubscribeEvent
 	public static void onServerStopped(ServerStoppedEvent event) {
+		NoMercyCombat.clear();
+		com.summy.threat.attribute.AttributeCaps.restoreAttack();
 		ScriptedThreatRules.reset();
 	}
 
@@ -420,6 +437,7 @@ public final class MonsterScaler {
 		stripVanillaLeaderHealthBonus(entity);
 		boolean alreadyScaled = forcedData.getBoolean(TAG_SCALED);
 		float previousHealth = entity.getHealth();
+		syncPreset(forcedData, tl);
 		var scriptedValues = override == null || override.state() == null ? ScriptedThreatRules.Values.EMPTY
 				: resolveValues(entity, override.rule(), kind, tl);
 		ScalingValues values = applyBaseAttributes(entity, kind, tl, false, scriptedValues);
@@ -481,6 +499,24 @@ public final class MonsterScaler {
 		return true;
 	}
 
+	private static final String SAVED_MAXIMUM = "summy_threat:no_mercy_saved_max";
+
+	/** 离线降档后，原版读取 Health 时就可能按新上限截断，入场时已无法反推原比例。 */
+	public static void savePresetMaximum(LivingEntity entity, CompoundTag tag) {
+		if (entity instanceof Mob && entity.getPersistentData().contains(PRESET)) {
+			tag.putFloat(SAVED_MAXIMUM, entity.getMaxHealth());
+		}
+	}
+
+	public static void restorePresetFraction(LivingEntity entity, CompoundTag tag) {
+		if (!tag.contains(SAVED_MAXIMUM, 99) || !entity.getPersistentData().contains(PRESET)) return;
+		float savedMax = tag.getFloat(SAVED_MAXIMUM);
+		float savedHealth = tag.getFloat("Health");
+		if (savedMax > entity.getMaxHealth() && Float.isFinite(savedMax) && Float.isFinite(savedHealth)) {
+			restoreHealthFraction(entity, savedHealth / savedMax);
+		}
+	}
+
 	/** 旧存档需要先恢复属性上限，再按原始存档值还原血量。 */
 	public static void restoreLegacyAttributes(LivingEntity entity, float savedHealth) {
 		CompoundTag data = entity.getPersistentData();
@@ -524,6 +560,8 @@ public final class MonsterScaler {
 
 		data.remove(TAG_SCALED);
 		data.remove(TAG_TL);
+		data.remove(PRESET);
+		data.remove(PARTY);
 		data.remove(REQUESTED_TL);
 		data.remove(TAG_SESSION);
 		data.remove(TAG_PERSISTENT_ATTRIBUTES);
@@ -619,11 +657,20 @@ public final class MonsterScaler {
 
 	/** 上限变更只重算属性，原有技能、施法和血盾剩余比例均保留。 */
 	public static void reconcileLevel(LivingEntity entity) {
+		reconcileLevel(entity, 1);
+	}
+
+	static void reconcileLevel(LivingEntity entity, int players) {
 		var data = entity.getPersistentData();
 		if (!ScalingState.enabled() || !entity.isAlive() || !data.getBoolean(TAG_SCALED)) return;
 		int requested = requestedLevel(data);
 		int tl = ScalingState.clampTl(requested);
-		if (tl == data.getInt(TAG_TL)) return;
+		boolean changed = syncPreset(data, tl);
+		if (players > participants(entity) && ScalingState.noMercy(tl)) {
+			data.putInt(PARTY, players);
+			changed = true;
+		}
+		if (!changed && tl == data.getInt(TAG_TL)) return;
 		Kind kind = kindOf(entity);
 		float fraction = healthFraction(entity);
 		var overrides = ScriptedMobScaling.valuesForLevel(entity, kind, tl);
@@ -726,6 +773,14 @@ public final class MonsterScaler {
 
 	// 仅读取该实体在标定等级的原生曲线，不给它临时写入属性。
 	private static ScalingValues baseValues(LivingEntity entity, Kind kind, int tl, boolean legacyHealth) {
+		if (ScalingState.noMercy(tl) && !legacyHealth) {
+			boolean group = kind == Kind.NORMAL && TwilightBossOrigin.isKnightEncounterMember(entity);
+			double base = healthWithoutThreatMultiplier(entity) * (group ? TwilightBossOrigin.KNIGHT_GROUP_SIZE : 1);
+			double hp = ScalingState.preset().health(group ? Kind.BOSS : kind, base, tl, participants(entity));
+			double factor = NoMercy.armorFactor(kind, tl);
+			return new ScalingValues(NoMercy.armor(kind, factor), 15 * (factor - 1),
+					base > 0 ? hp / base : 1, attackMultiplierFor(entity, kind, tl));
+		}
 		double rHp = ScalingState.rHp();
 		double armorTarget;
 		double toughnessTarget;
@@ -837,6 +892,8 @@ public final class MonsterScaler {
 	}
 
 	private static double attackMultiplierFor(LivingEntity entity, Kind kind, int tl) {
+		if (ScalingState.noMercy(tl)) return NoMercy.attack(tl)
+				* (kind == Kind.EXIMUS ? Config.EXIMUS_DAMAGE_MULTIPLIER.get() : 1);
 		double rAtk = ScalingState.rAtk();
 		// 低 TL 仍沿本种攻击曲线，避免跨入首领档时反而掉伤害。
 		if (usesCataclysmAttackCurve(entity, kind)) {
@@ -1031,7 +1088,7 @@ public final class MonsterScaler {
 	public static double cataclysmHealthMultiplier(LivingEntity entity,
 			com.summy.threat.combat.CataclysmBossIntake.Profile profile) {
 		double nominal = appliedHealthMultiplier(entity);
-		if (profile == null || nominal == 1.0D) return nominal;
+		if (entity.getPersistentData().contains(PRESET) || profile == null || nominal == 1.0D) return nominal;
 		var health = entity.getAttribute(Attributes.MAX_HEALTH);
 		double base = health.getBaseValue();
 		if (base <= 0 || nominal <= 0) return nominal;
@@ -1046,7 +1103,7 @@ public final class MonsterScaler {
 		if (!(entity instanceof com.summy.threat.combat.CataclysmBossIntake)) return;
 		AttributeInstance health = entity.getAttribute(Attributes.MAX_HEALTH);
 		if (health == null) return;
-		if (ScriptedMobScaling.hasHealthOverride(entity)) {
+		if (entity.getPersistentData().contains(PRESET) || ScriptedMobScaling.hasHealthOverride(entity)) {
 			removeModifier(health, ID_CATACLYSM_HEALTH);
 			return;
 		}

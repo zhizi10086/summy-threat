@@ -32,6 +32,7 @@ public final class CataclysmLeaderDamage {
 		}
 		double progress = MonsterScaler.cataclysmAttackProgress(owner);
 		double anchor = CataclysmLeaderRules.hitAnchor(ownerId.toString(), directId.toString(), type);
+		if (anchor != 1 && noMercyLeader(owner)) return BossHardcodedDamageScaling.scaleFixed(owner, amount);
 		return (float) (amount * CataclysmLeaderRules.multiplier(anchor, progress));
 	}
 
@@ -58,8 +59,14 @@ public final class CataclysmLeaderDamage {
 		return type.equals("minecraft:explosion") || type.equals("minecraft:player_explosion");
 	}
 
+	private static boolean noMercyLeader(LivingEntity owner) {
+		return MonsterScaler.isCataclysmLeaderType(owner) && !MonsterScaler.isSpawnerSource(owner)
+				&& com.summy.threat.scaling.ScalingState.noMercy(owner.getPersistentData().getInt(MonsterScaler.TAG_TL));
+	}
+
 	/** 两个原生抓取入口与后续属性重击共用伤害类型，调用点单独处理。 */
 	public static float scaleGrab(LivingEntity owner, float amount) {
+		if (noMercyLeader(owner)) return BossHardcodedDamageScaling.scaleFixed(owner, amount);
 		return (float) (amount * CataclysmLeaderRules.multiplier(1.20D,
 				MonsterScaler.cataclysmAttackProgress(owner)));
 	}

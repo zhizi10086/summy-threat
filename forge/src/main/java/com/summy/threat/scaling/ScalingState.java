@@ -28,9 +28,19 @@ public final class ScalingState {
 	private static double rAtk = 1.0D;
 	private static int globalTl = -1;
 	private static int loadedMaximum = 20;
+	private static NoMercy preset = NoMercy.OFF;
+
+	public static NoMercy preset() {
+		ensureInit();
+		return preset;
+	}
+
+	public static boolean noMercy(int tl) {
+		return tl > 0 && preset() != NoMercy.OFF && enabled();
+	}
 
 	public static int maxTl() {
-		return Config.SPEC.isLoaded() ? Config.SCALING_MAX_TL.get() : 20;
+		return Config.SPEC.isLoaded() ? Config.NO_MERCY.get().maximum(Config.SCALING_MAX_TL.get()) : 20;
 	}
 
 	public static int loadedMaximum() { return loadedMaximum; }
@@ -48,11 +58,15 @@ public final class ScalingState {
 	public static void refresh() {
 		if (!Config.SPEC.isLoaded()) {
 			// 配置尚未加载：保持默认（none / 系数 1.0 / TL 关闭），避免受伤流程里抛异常
+			preset = NoMercy.OFF;
 			initialized = false;
 			return;
 		}
 		Config.TierMode mode = Config.ENVIRONMENT_TIER_MODE.get();
 		tier = (mode == Config.TierMode.AUTO) ? detect() : Tier.valueOf(mode.name());
+		preset = Config.NO_MERCY.get();
+		// 明确选 NONE 仍停用；无赦不依赖其他 Summy 模组或生态压缩。
+		if (preset != NoMercy.OFF && mode == Config.TierMode.AUTO) tier = Tier.FULL;
 		switch (tier) {
 			case SR -> {
 				rHp = Config.HP_SCALE_SR.get();
@@ -84,6 +98,7 @@ public final class ScalingState {
 				rAtk = 1.0D;
 			}
 		}
+		if (preset != NoMercy.OFF) rHp = rAtk = 1.0D;
 		loadedMaximum = maxTl();
 		globalTl = Config.SCALING_GLOBAL_TL.get();
 		initialized = true;
@@ -203,6 +218,7 @@ public final class ScalingState {
 
 	/** 定值技能相对 TL20 的攻击比例 A(TL) / A(20)；基准为 0 时按零伤害处理。 */
 	public static double relativeAttackMultiplier(int tl) {
+		if (noMercy(tl)) return NoMercy.attack(clampTl(tl)) / NoMercy.attack(20);
 		double baseline = rawAttackMultiplier(20);
 		return baseline > 0.0D ? rawAttackMultiplier(tl) / baseline : 0.0D;
 	}

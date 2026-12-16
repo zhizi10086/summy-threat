@@ -1,6 +1,7 @@
 package com.summy.threat.attribute;
 
 import com.summy.threat.Config;
+import com.summy.threat.scaling.NoMercy;
 import com.summy.threat.SummyThreat;
 import com.summy.threat.mixin.RangedAttributeAccessor;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -28,6 +29,16 @@ public final class AttributeCaps {
 
 	/** AttributeFix 已加载时只提示一次，避免每次配置重载都刷屏 */
 	private static boolean warnedAboutAttributeFix;
+	private static double previousAttackCap = Double.NaN;
+
+	/** 仅回收无赦实际抬高的值，不覆盖其他模组后来写入的上限。 */
+	public static void restoreAttack() {
+		if (!Double.isNaN(previousAttackCap) && Attributes.ATTACK_DAMAGE instanceof RangedAttribute attack
+				&& attack.getMaxValue() == NoMercy.ATTACK_CAP) {
+			setMaxValue(attack, "generic.attack_damage", previousAttackCap);
+		}
+		previousAttackCap = Double.NaN;
+	}
 
 	private AttributeCaps() {
 	}
@@ -56,6 +67,13 @@ public final class AttributeCaps {
 		double healthTarget = enabled
 				? Math.max(VANILLA_MAX_HEALTH_MAX, Config.MAX_HEALTH_MAX_VALUE.get())
 				: VANILLA_MAX_HEALTH_MAX;
+		if (enabled && Config.NO_MERCY.get() != NoMercy.OFF) {
+			healthTarget = Math.max(healthTarget, NoMercy.HEALTH_CAP);
+			if (Attributes.ATTACK_DAMAGE instanceof RangedAttribute attack && attack.getMaxValue() < NoMercy.ATTACK_CAP) {
+				previousAttackCap = attack.getMaxValue();
+				setMaxValue(attack, "generic.attack_damage", NoMercy.ATTACK_CAP);
+			}
+		} else restoreAttack();
 		setMaxValue(Attributes.ARMOR, "generic.armor", armorTarget);
 		setMaxValue(Attributes.ARMOR_TOUGHNESS, "generic.armor_toughness", toughnessTarget);
 		setMaxValue(Attributes.MAX_HEALTH, "generic.max_health", healthTarget);

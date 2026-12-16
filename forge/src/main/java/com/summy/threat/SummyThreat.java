@@ -105,6 +105,7 @@ public class SummyThreat {
 		// 游戏事件总线：数值化 / 计量 / 命令 / 玩家护甲重填 / 开服时判定档位
 		MinecraftForge.EVENT_BUS.register(SummyThreat.class);
 		MinecraftForge.EVENT_BUS.register(MonsterScaler.class);
+		MinecraftForge.EVENT_BUS.register(com.summy.threat.scaling.NoMercyCombat.class);
 		// 武器出伤先于 A37 目标法抗：词条按出伤前基数放大，再进入目标魔法/护甲结算。
 		MinecraftForge.EVENT_BUS.register(MeleeWeaponRuntime.class);
 		MinecraftForge.EVENT_BUS.register(RangedWeaponRuntime.class);
@@ -182,8 +183,11 @@ public class SummyThreat {
 		AttributeCaps.apply();
 		boolean previouslyEnabled = ScalingState.enabled();
 		int previousMax = ScalingState.loadedMaximum();
+		var previousRule = ScalingState.preset();
 		ScalingState.refresh();
-		if (server != null && ScalingState.enabled() && (!previouslyEnabled || previousMax != ScalingState.loadedMaximum())) {
+		boolean switched = previousRule != ScalingState.preset();
+		if (switched) com.summy.threat.scaling.NoMercyCombat.clear();
+		if (server != null && ScalingState.enabled() && (switched || !previouslyEnabled || previousMax != ScalingState.loadedMaximum())) {
 			for (var level : server.getAllLevels()) {
 				for (var entity : level.getAllEntities()) {
 					if (entity instanceof net.minecraft.world.entity.LivingEntity living) MonsterScaler.reconcileLevel(living);

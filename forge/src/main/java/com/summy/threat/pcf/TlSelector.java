@@ -51,7 +51,7 @@ public final class TlSelector {
 		boolean tracksDifficulty = rules.pcfEnabled() || rules.cdfEnabled();
 		double base = ScriptedDifficultyRules.automaticBase(rules.pcfEnabled(), rules.cdfEnabled(), pcf, cdf);
 		double value = tracksDifficulty ? base * region.multiplier() + (level.random.nextDouble() * 2.0D - 1.0D) : 0.0D;
-		int fallback = clamp((int)Math.round(value), 0, 20);
+		int fallback = ScalingState.preset().automatic(clamp((int)Math.round(value), 0, 20));
 		int tl = rules.hasLevel() && level.getServer().isSameThread() ? rules.level(entity, kind.name().toLowerCase(Locale.ROOT),
 				spawnType == null ? "unknown" : spawnType.name().toLowerCase(Locale.ROOT), region.id(), pcf, cdf, fallback) : fallback;
 		if (kind == MonsterScaler.Kind.LEADER || kind == MonsterScaler.Kind.BOSS) {
