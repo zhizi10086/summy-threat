@@ -28,6 +28,22 @@ abstract class SealConnectionMixin {
         }
     }
 
+    // 切槽和容器点击在客户端有预测，拒绝时回送权威状态，避免出现幽灵物品。
+    @Inject(method = "handleSetCarriedItem", at = @At(value = "INVOKE", target = MAIN, shift = At.Shift.AFTER), cancellable = true)
+    private void summyThreat$slot(CallbackInfo ci) {
+        if (!TargetedAction.bound(player)) return;
+        player.connection.send(new net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket(player.getInventory().selected));
+        ci.cancel();
+    }
+
+    @Inject(method = {"handleContainerClick", "handleContainerButtonClick", "handlePickItem", "handlePlaceRecipe", "handleSelectTrade"},
+            at = @At(value = "INVOKE", target = MAIN, shift = At.Shift.AFTER), cancellable = true)
+    private void summyThreat$container(CallbackInfo ci) {
+        if (!TargetedAction.bound(player)) return;
+        player.containerMenu.sendAllDataToRemote();
+        ci.cancel();
+    }
+
     @Inject(method = {"handleInteract", "handleUseItem", "handleUseItemOn", "handlePlayerAction", "handlePlayerCommand"},
             at = @At(value = "INVOKE", target = MAIN, shift = At.Shift.AFTER), cancellable = true)
     private void summyThreat$action(CallbackInfo ci) {

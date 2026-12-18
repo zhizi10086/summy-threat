@@ -192,6 +192,7 @@ public final class TargetedAction implements LegendaryActionInstance {
                 active = true;
                 until = started + windup + duration;
                 player.displayClientMessage(net.minecraft.network.chat.Component.empty(), true);
+                if (player.containerMenu != player.inventoryMenu) player.closeContainer();
                 player.stopUsingItem();
                 player.stopRiding();
                 player.stopFallFlying();
