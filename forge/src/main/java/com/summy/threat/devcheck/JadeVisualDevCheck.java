@@ -32,6 +32,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public final class JadeVisualDevCheck {
     private static final boolean CHECK = Boolean.getBoolean("summy_threat.jadevfxcheck");
     static final boolean FOLLOW_UP = Boolean.getBoolean("summy_threat.jadeFollowUp");
+    static final boolean CULL_CHECK = Boolean.getBoolean("summy_threat.jadeCullCheck");
+    private static final int PERF_START = 140, PERF_SPAN = 110, GROUPS = 7;
     private static org.joml.Vector3f modelView;
     private static final String MASK_PROPERTY = "summy_threat.jadevfxLayer";
     private static final Queue<Capture> PENDING = new ConcurrentLinkedQueue<>();
@@ -90,6 +92,10 @@ public final class JadeVisualDevCheck {
                 client.options.fov().set(52);
                 client.options.fovEffectScale().set(0D);
             });
+        }
+        if (CULL_CHECK) {
+            culling(player, tick);
+            return;
         }
         if (tick == 40) {
             for (var entity : level.getEntities(player, player.getBoundingBox().inflate(64),
@@ -257,6 +263,96 @@ public final class JadeVisualDevCheck {
         }
     }
 
+    // 同一世界、同一批模型。两组只切换渲染筛选，八束上限和动作时间轴不变。
+    private static void culling(ServerPlayer player, int tick) {
+        if (tick == 40) {
+            for (var entity : player.serverLevel().getEntities(player, player.getBoundingBox().inflate(64),
+                    value -> value instanceof net.minecraft.world.entity.monster.Enemy || value instanceof ThreatVisualEntity)) {
+                entity.discard();
+            }
+            view(player, 306.5, 106.1, -15.5, 0, 0);
+            for (int i = 0; i < 8; i++) actor(player, 301.25 + 1.5 * i);
+            for (int i = 0; i < 8; i++) actor(player, 301.25 + 1.5 * i).teleportTo(301.25 + 1.5 * i, 100, -25.5);
+        }
+        if (tick == 50) start(player, actors.get(3), tick);
+        // 预热复用第 80 刻无敌、第 90 刻实扣的断言。计时前恢复固定无敌靶。
+        if (tick == 88) actors.get(3).setInvulnerable(false);
+        if (tick == 94) {
+            actors.get(3).setInvulnerable(true);
+            actors.get(3).clearFire();
+        }
+        if (tick == 112) stopActions();
+        int local = tick - PERF_START;
+        if (local >= 0 && local < PERF_SPAN * GROUPS) {
+            int group = local / PERF_SPAN;
+            if (local % PERF_SPAN == 0) {
+                stopActions();
+                if (group > 0) {
+                    int from = group == 3 || group == 4 ? 0 : 8;
+                    for (int i = from; i < from + 8; i++) start(player, actors.get(i), tick);
+                    if (group >= 5) start(player, actors.get(3), tick);
+                }
+            }
+            if (local % PERF_SPAN == 42) capture(tick, "group_" + group, "combined");
+        }
+        if (tick == 920) {
+            stopActions();
+            clearActors();
+            target = actor(player, 306.5);
+            start(player, target, tick);
+        }
+        if (tick == 972 || tick == 1044) compare(tick, "whole_" + tick);
+        if (tick == 978) view(player, 306.5, 106.1, -15.5, -45, 0);
+        if (tick == 990) {
+            compare(tick, "wall");
+            capture(tick, "wall_dark", "off");
+            capture(tick, "wall_axis", "axis-light");
+        }
+        if (tick == 995) view(player, 306.5, 106.1, -15.5, 180, 0);
+        if (tick == 1006) capture(tick, "away", "combined");
+        if (tick == 1010) view(player, 306.5, 106.1, -15.5, -40, 0);
+        if (tick == 1021) compare(tick, "edge");
+        if (tick == 1025) view(player, 302.5, 106.17, -15.5, -14.04F, .59F);
+        if (tick == 1050) {
+            stopActions();
+            clearActors();
+            view(player, 306.5, 101.62, .5, 0, 0);
+            Zombie caster = actor(player, 300.5);
+            caster.getPersistentData().putInt(com.summy.threat.scaling.MonsterScaler.TAG_TL, 20);
+            caster.setTarget(player);
+            start(caster, player, tick);
+        }
+        if (tick == 1095) view(player, 306.5, 101.62, 10.5, 0, 0);
+        if (tick == 1102) {
+            compare(tick, "first");
+            capture(tick, "first_dark", "off");
+        }
+        if (tick == 1112) {
+            stopActions();
+            view(player, 302.5, 106.17, -15.5, -14.04F, .59F);
+            Minecraft.getInstance().execute(() -> shaders(true));
+        }
+        if (tick == 1185 || tick == 1350) {
+            target = actor(player, 306.5);
+            start(player, target, tick);
+        }
+        if (tick == 1240 || tick == 1410) compare(tick, "pack_" + tick);
+        if (tick == 1248) setOcclusionWall(player.serverLevel(), true);
+        if (tick == 1268) {
+            capture(tick, "blocked", "combined");
+            capture(tick, "blocked_dark", "off");
+        }
+        if (tick == 1280 || tick == 1420) {
+            stopActions();
+            clearActors();
+            if (tick == 1280) {
+                setOcclusionWall(player.serverLevel(), false);
+                Minecraft.getInstance().execute(() -> shaders(false));
+            }
+        }
+        advance(tick);
+    }
+
     private static void advance(int tick) {
         for (Running run : actions) {
             var victim = run.context.target();
@@ -336,6 +432,16 @@ public final class JadeVisualDevCheck {
     private static void sampleFrames() {
         int local = clock - 350;
         int group = local >= 0 && local < 500 && local % 125 >= 55 && local % 125 < 120 ? local / 125 : -1;
+        if (CULL_CHECK) {
+            local = clock - PERF_START;
+            int slot = local >= 0 && local < GROUPS * PERF_SPAN ? local / PERF_SPAN : -1;
+            group = slot >= 0 && local % PERF_SPAN >= 55 && local % PERF_SPAN < 106 ? slot : -1;
+            // 0 空场。1/2 背后，3/4 正面，5/6 混合。奇数全屏对照，偶数裁剪。
+            boolean baseline = slot > 0 && (slot & 1) != 0;
+            if (baseline != Boolean.getBoolean("summy_threat.jadeUnculled")) {
+                System.setProperty("summy_threat.jadeUnculled", Boolean.toString(baseline));
+            }
+        }
         if (group != perfGroup) {
             if (perfGroup >= 0) {
                 ThreatDevCheck.logDetailed("JADE_TIMES group=" + perfGroup + " ns=" + intervals + " " + JadeSurfaceLight.devcheckState());
@@ -364,6 +470,11 @@ public final class JadeVisualDevCheck {
         PENDING.add(new Capture(tick, label, layer));
     }
 
+    private static void compare(int tick, String label) {
+        capture(tick, label, "combined");
+        capture(tick, label + "_full", "combined");
+    }
+
     // 从目标模型即将绘制时的真实视图矩阵取原点，不重复调用待验证的锁定圈算法。
     @SubscribeEvent
     public static void model(net.minecraftforge.client.event.RenderLivingEvent.Pre<?, ?> event) {
@@ -381,6 +492,10 @@ public final class JadeVisualDevCheck {
             frames++;
             modelView = null;
             current = client.level != null && client.screen == null ? PENDING.poll() : null;
+            // 性能计时结束后单独取一帧全屏对照。相邻画面同机位，动画仍随实际时间推进。
+            if (CULL_CHECK && clock >= PERF_START + GROUPS * PERF_SPAN && current != null && current.label.endsWith("_full")) {
+                System.setProperty("summy_threat.jadeUnculled", "true");
+            }
             System.setProperty(MASK_PROPERTY, current == null ? "combined" : current.layer);
             return;
         }
@@ -397,6 +512,7 @@ public final class JadeVisualDevCheck {
             }
         }
         String evidence = "JADE_VFX_CAPTURE label=" + request.label + " mask=" + request.layer
+                + " unculled=" + Boolean.getBoolean("summy_threat.jadeUnculled")
                 + " requestTick=" + request.tick + " gameTime=" + client.level.getGameTime()
                 + " frame=" + frames + " pack=" + pack + " phase=" + phase + " resolution=" + framebuffer.width + "x" + framebuffer.height
                 + " camera=" + camera.getPosition() + " yaw=" + camera.getYRot() + " pitch=" + camera.getXRot()
@@ -404,7 +520,7 @@ public final class JadeVisualDevCheck {
                 + (client.player == null ? "" : " health=" + client.player.getHealth() + " hurt=" + client.player.hurtTime
                         + " burning=" + client.player.isOnFire())
                 + " first=" + !camera.isDetached() + " master=" + client.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER) + " " + JadeSurfaceLight.devcheckState();
-        Screenshot.grab(client.gameDirectory, (FOLLOW_UP ? "st_jade_vfx_r13_" : "st_jade_vfx_r12_") + request.label + ".png", framebuffer,
+        Screenshot.grab(client.gameDirectory, (CULL_CHECK ? "st_jade_vfx_r14_" : FOLLOW_UP ? "st_jade_vfx_r13_" : "st_jade_vfx_r12_") + request.label + ".png", framebuffer,
                 message -> ThreatDevCheck.logDetailed(evidence + " result=" + message.getString()));
     }
 

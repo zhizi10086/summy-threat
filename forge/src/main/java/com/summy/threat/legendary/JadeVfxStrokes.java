@@ -10,7 +10,6 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.summy.threat.SummyThreat;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RegisterShadersEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -40,7 +39,7 @@ final class JadeVfxStrokes {
     static void resetCount() { count = 0; devShardDetail = -1F; }
     static String devcheckState() { return "strokeShader=" + (shader != null) + " strokes=" + count + " shardDetail=" + devShardDetail; }
 
-    static void render(List<ThreatVisualEntity> entities, RenderLevelStageEvent event, Matrix4f worldToView,
+    static void render(List<JadeVfxView> entities, RenderLevelStageEvent event, Matrix4f worldToView,
                        int pixelHeight, String layer) {
         resetCount();
         if (shader == null) return;
@@ -53,31 +52,25 @@ final class JadeVfxStrokes {
         double minWidth = 3.7 / (pixelHeight * Math.abs(projection.m11()));
         BufferBuilder buffer = Tesselator.getInstance().getBuilder();
         buffer.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
-        for (ThreatVisualEntity entity : entities) {
-            if (!entity.shouldRender(camera.x, camera.y, camera.z)) continue;
-            JadeVfxFrame frame = JadeVfxFrame.of(entity, event.getPartialTick());
-            if (frame.opacity() <= 0F || frame.guard(camera) >= 1F) continue;
+        for (JadeVfxView item : entities) {
+            ThreatVisualEntity entity = item.entity();
+            JadeVfxFrame frame = item.frame();
+            if (frame.guard(camera) >= 1F) continue;
             Vec3 local = frame.foot().subtract(camera);
             var writer = new Writer(buffer, worldToView, local, frame.opacity(), minWidth);
-            if (beam) beam(writer, frame);
-            // 球顶装饰与战斗提示独立裁切。破碎期的边界包含最远外射和落下的碎片。
-            if (orb && frame.exit() < 7.8F) {
-                Vec3 top = frame.foot().add(0, ThreatVisualEntity.JADE_BEAM_HEIGHT, 0);
-                if (event.getFrustum() == null || event.getFrustum().isVisible(
-                        new AABB(top, top).inflate(frame.exit() > 0 ? 5.6 : 1.5))) {
-                    collar(writer, frame);
-                    if (frame.exit() > 0) {
-                        // 以约 0.12 格的代表性晶片投影宽度分档。按固定编号渐隐，避免切档闪烁。
-                        double depth = Math.max(NEAR, -writer.view(new Vec3(0, ThreatVisualEntity.JADE_BEAM_HEIGHT, 0)).z);
-                        float detail = JadeVfxFrame.smooth(5, 9, .12 * pixelHeight * Math.abs(projection.m11()) / (2 * depth));
-                        devShardDetail = detail;
-                        shatter(writer, frame.exit(), detail);
-                    }
+            if (beam && item.column()) beam(writer, frame);
+            if (orb && item.crown()) {
+                collar(writer, frame);
+                if (frame.exit() > 0) {
+                    // 以约 0.12 格的代表性晶片投影宽度分档。按固定编号渐隐，避免切档闪烁。
+                    double depth = Math.max(NEAR, -writer.view(new Vec3(0, ThreatVisualEntity.JADE_BEAM_HEIGHT, 0)).z);
+                    float detail = JadeVfxFrame.smooth(5, 9, .12 * pixelHeight * Math.abs(projection.m11()) / (2 * depth));
+                    devShardDetail = detail;
+                    shatter(writer, frame.exit(), detail);
                 }
             }
-            if (frame.warning()) continue;
-            if (full || "contact".equals(layer)) contact(writer, frame, entity);
-            if ((full || "strike".equals(layer)) && frame.contact() >= 0 && frame.contact() < 5) {
+            if ((full || "contact".equals(layer)) && item.sparks()) contact(writer, frame, entity);
+            if ((full || "strike".equals(layer)) && item.strike()) {
                 strike(writer, frame, entity.jadeStrike().subtract(frame.foot()));
             }
         }

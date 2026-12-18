@@ -30,7 +30,8 @@ final class JadeVfxRenderer {
 	private static final float BEAM_HEIGHT = ThreatVisualEntity.JADE_BEAM_HEIGHT;
 	private static ShaderInstance shader;
 	private static TextureTarget depthCopy;
-	private static int devLastDraws;
+	private static int devLastDraws, devCopies;
+	private static float devArea;
 	private static final boolean CHECK = Boolean.getBoolean("summy_threat.jadevfxcheck");
 	private static Vector3f devLockView;
 	private static String devSkip = "尚未渲染";
@@ -50,7 +51,12 @@ final class JadeVfxRenderer {
 
 	static void beginFrame() {
 		capturedLevel = null;
-		if (CHECK) devLockView = null;
+		if (CHECK) {
+			devLockView = null;
+			devCopies = 0;
+			devArea = 0;
+			fromParticles = false;
+		}
 	}
 
 	static void captureDepth(Minecraft client) {
@@ -61,6 +67,7 @@ final class JadeVfxRenderer {
 		try {
 			ensureDepthCopy(scene);
 			depthCopy.copyDepthFrom(scene);
+			if (CHECK) devCopies++;
 			capturedLevel = client.level;
 		} finally {
 			GlStateManager._bindTexture(texture);
@@ -70,7 +77,7 @@ final class JadeVfxRenderer {
 	}
 
 	/** 只把当前帧的深度副本用于解析光场及笔触，绝不回写世界深度。 */
-	static void render(List<ThreatVisualEntity> entities, RenderLevelStageEvent event, Matrix4f worldToView) {
+	static void render(List<JadeVfxView> entities, RenderLevelStageEvent event, Matrix4f worldToView) {
 		if (shader == null || entities.isEmpty() || "off".equals(layer()) || layer().endsWith("-light")) {
 			devLastDraws = 0;
 			devSkip = shader == null ? "shader-null" : "masked-or-no-visible-entities";
@@ -118,23 +125,24 @@ final class JadeVfxRenderer {
 			setFloat("ShowBeam", showBeam);
 			setFloat("ShowOrb", showOrb);
 
-			for (ThreatVisualEntity entity : entities) {
+			for (JadeVfxView item : entities) {
 				if (showBeam == 0F && showOrb == 0F && !ground) break;
-				JadeVfxFrame frame = JadeVfxFrame.of(entity, event.getPartialTick());
-				if (frame.opacity() <= 0F || !entity.shouldRender(cameraPosition.x, cameraPosition.y, cameraPosition.z)) continue;
+				var bounds = item.field();
+				if (!bounds.visible()) continue;
+				ThreatVisualEntity entity = item.entity();
+				JadeVfxFrame frame = item.frame();
 				Vec3 local = frame.foot().subtract(cameraPosition);
 				Vector3f footView = worldToView.transformPosition(new Vector3f((float) local.x, (float) local.y, (float) local.z));
 				setVector3("FootView", footView);
 				if (ground) {
-					Vec3 target = entity.jadeGround().lock(entity, event.getPartialTick());
+					Vec3 target = item.target();
 					Vec3 delta = target.subtract(frame.foot());
 					Vector3f targetDelta = delta.toVector3f();
 					setVector3("TargetDelta", targetDelta);
 					// 自检直接还原本帧着色器的青圈中心，与生物渲染前的模型矩阵独立比对。
 					if (CHECK) devLockView = worldToView.transformDirection(new Vector3f(targetDelta)).add(footView);
 					setVector2("GroundY", floorY(entity, target, frame.foot()), floorY(entity, frame.foot(), frame.foot()));
-					boolean first = !camera.isDetached() && camera.getEntity() != null
-							&& entity.jadeTargetId() == camera.getEntity().getId();
+					boolean first = item.first();
 					setFloat("Front", first ? 1F : 0F);
 					setFloat("Lateral", first ? -worldToView.transformDirection(targetDelta).x : 0F);
 					setFloat("Pulse", JadeVfxFrame.pulse(frame.contact()));
@@ -151,10 +159,12 @@ final class JadeVfxRenderer {
 				setFloat("FadeElapsed", frame.exit());
 				BufferBuilder quad = Tesselator.getInstance().getBuilder();
 				quad.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
-				quad.vertex(-1.0D, -1.0D, 0.0D).endVertex();
-				quad.vertex(1.0D, -1.0D, 0.0D).endVertex();
-				quad.vertex(1.0D, 1.0D, 0.0D).endVertex();
-				quad.vertex(-1.0D, 1.0D, 0.0D).endVertex();
+				// 只缩小覆盖区域。片元仍用整屏 gl_FragCoord，保留原有视线、深度和笔宽。
+				quad.vertex(bounds.left(), bounds.bottom(), 0).endVertex();
+				quad.vertex(bounds.right(), bounds.bottom(), 0).endVertex();
+				quad.vertex(bounds.right(), bounds.top(), 0).endVertex();
+				quad.vertex(bounds.left(), bounds.top(), 0).endVertex();
+				if (CHECK) devArea += bounds.fraction();
 				BufferUploader.drawWithShader(quad.end());
 				devLastDraws++;
 			}
@@ -202,7 +212,8 @@ final class JadeVfxRenderer {
 		return "shader=" + (shader != null) + " depthCopy="
 				+ (depthCopy == null ? "none" : depthCopy.width + "x" + depthCopy.height)
 				+ (devLockView == null ? "" : " lockView=" + devLockView.x + "," + devLockView.y + "," + devLockView.z)
-				+ " depthStage=" + (fromParticles ? "particles" : "level") + " draws=" + devLastDraws + " " + JadeVfxStrokes.devcheckState() + " skip=" + devSkip;
+				+ " copies=" + devCopies + " screens=" + devArea
+				+ " depthStage=" + (devCopies == 0 ? "none" : fromParticles ? "particles" : "level") + " draws=" + devLastDraws + " " + JadeVfxStrokes.devcheckState() + " skip=" + devSkip;
 	}
 	private static void ensureDepthCopy(RenderTarget scene) {
 		if (depthCopy == null || depthCopy.isStencilEnabled() != scene.isStencilEnabled()) {

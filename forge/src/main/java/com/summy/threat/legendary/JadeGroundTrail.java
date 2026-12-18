@@ -41,6 +41,15 @@ final class JadeGroundTrail {
         return ticks[slot] == tick ? feet[slot] : null;
     }
 
+    // 快速移动时，旧火花仍能留在视野中。只检查仍在寿命内的出生点，不按当前柱脚一并裁掉。
+    boolean visible(VfxViewport view, int now) {
+        for (int i = 0; i < feet.length; i++) {
+            if (feet[i] != null && ticks[i] <= now && now - ticks[i] < ticks.length
+                    && view.box(feet[i], 1.7, 1, 1.7).visible()) return true;
+        }
+        return false;
+    }
+
     // 只接收紧贴柱脚的上表面；飞行、跨坑和墙侧不凭空生成地印。
     static Vec3 surface(Level level, Vec3 anchor) {
         var hit = level.clip(new ClipContext(anchor.add(0, .125, 0), anchor.add(0, -.22, 0),

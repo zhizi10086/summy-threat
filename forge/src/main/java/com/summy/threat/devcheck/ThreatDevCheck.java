@@ -76,7 +76,7 @@ public final class ThreatDevCheck {
 	private static final int TOTAL_STOP_TICKS = 24000;
 	private static final int CLIENT_STOP_TICK = WEAPON_CHECK ? 400 : EQUIPMENT_CHECK ? 400
 			: COMPAT_CHECK ? 450
-			: JADE_VFX_CHECK ? (JadeVisualDevCheck.FOLLOW_UP ? 590 : 1240)
+			: JADE_VFX_CHECK ? (JadeVisualDevCheck.CULL_CHECK ? 1490 : JadeVisualDevCheck.FOLLOW_UP ? 590 : 1240)
 			: LEGENDARY_AUTO_ONLY ? 400
 			: LEGENDARY_CHECK ? 3600
 			: BETRAYAL_CHECK ? 180 : LEADER_CHECK ? 240 : MAGIC_CHECK ? 140 : 1520;

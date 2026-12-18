@@ -37,7 +37,7 @@ public final class JadeSurfaceLight {
 	private static final int FACE_SAMPLES = 3;
 	private static final int RESAMPLES_PER_FRAME = 2;
 	private static final double TOP = ThreatVisualEntity.JADE_BEAM_HEIGHT;
-	private static final double LIGHT_RADIUS = SEARCH_RADIUS + 0.5D;
+	static final double LIGHT_RADIUS = SEARCH_RADIUS + 0.5D;
 	private static final long RESAMPLE_TICKS = 4L;
 	private static final double MOVE_THRESHOLD_SQR = 0.25D;
 	static final float MAX_ALPHA = 0.92F;
@@ -72,83 +72,102 @@ public final class JadeSurfaceLight {
 				&& LegendaryActionId.JADE_LIGHT.id().equals(visual.visualId());
 	}
 
+	private static final boolean CHECK = Boolean.getBoolean("summy_threat.jadevfxcheck");
+	private static final List<JadeVfxView> visible = new ArrayList<>();
+	private static boolean prepared, needsDepth;
+	private static int devCandidates, devSampled, devSurfaces;
+
 	@SubscribeEvent
 	public static void newFrame(net.minecraftforge.event.TickEvent.RenderTickEvent event) {
-		if (event.phase == net.minecraftforge.event.TickEvent.Phase.START) JadeVfxRenderer.beginFrame();
+		if (event.phase == net.minecraftforge.event.TickEvent.Phase.START) {
+			prepared = false;
+			visible.clear();
+			JadeVfxRenderer.beginFrame();
+		}
 	}
 
 	private JadeSurfaceLight() { }
 
+	// 两个阶段共用本帧筛选结果。先判各结构的贡献，再分配八束预算，避免背后的近光挤掉眼前的预警。
+	private static void prepare(Minecraft client, RenderLevelStageEvent event) {
+		visible.clear();
+		needsDepth = false;
+		if (CHECK) devCandidates = devSampled = devSurfaces = 0;
+		boolean baseline = CHECK && Boolean.getBoolean("summy_threat.jadeUnculled");
+		Vec3 eye = event.getCamera().getPosition();
+		VfxViewport view = null;
+		for (var entity : client.level.entitiesForRendering()) {
+			if (!(entity instanceof ThreatVisualEntity visual) || !isBeam(visual)
+					|| !visual.shouldRender(eye.x, eye.y, eye.z) || visual.opacity(event.getPartialTick()) <= 0F) continue;
+			if (CHECK) devCandidates++;
+			if (view == null) {
+				var scene = client.getMainRenderTarget();
+				view = new VfxViewport(eye, viewRotation(), event.getProjectionMatrix(), scene.width, scene.height);
+			}
+			var item = JadeVfxView.collect(visual, event.getCamera(), event.getPartialTick(), view, baseline);
+			if (item != null) visible.add(item);
+		}
+		if (visible.size() > MAX_LIGHTS) {
+			visible.sort(Comparator.comparingInt(JadeVfxView::priority)
+					.thenComparingDouble(item -> item.entity().distanceToSqr(eye)));
+			visible.subList(MAX_LIGHTS, visible.size()).clear();
+		}
+		for (var item : visible) needsDepth |= item.needsDepth();
+		prepared = true;
+	}
+
+	// Forge 47.4.23 的 AFTER_LEVEL 传入投影栈。还原本帧观察旋转，所有路径仅减一次相机位置。
+	private static Matrix4f viewRotation() {
+		return new Matrix4f().set(new Matrix3f(RenderSystem.getInverseViewRotationMatrix()).invert());
+	}
+
 	@SubscribeEvent
 	public static void render(RenderLevelStageEvent event) {
-		if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
-			Minecraft client = Minecraft.getInstance();
-			if (client.level == null || SHADOW.getAsBoolean()) return;
-			Vec3 eye = event.getCamera().getPosition();
-			for (var entity : client.level.entitiesForRendering()) {
-				if (entity instanceof ThreatVisualEntity visual && isBeam(visual) && visual.shouldRender(eye.x, eye.y, eye.z)) {
-					JadeVfxRenderer.captureDepth(client);
-					break;
-				}
-			}
-			return;
-		}
-		if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL || SHADOW.getAsBoolean()) return;
-		boolean devcheck = Boolean.getBoolean("summy_threat.jadevfxcheck");
-		if (devcheck) devRenderStages++;
+		boolean particles = event.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES;
+		if ((!particles && event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) || SHADOW.getAsBoolean()) return;
 		Minecraft minecraft = Minecraft.getInstance();
 		var level = minecraft.level;
-		if (level == null || minecraft.player == null) {
-			if (devcheck) {
-				devSkipReason = level == null ? "无世界" : minecraft.player == null ? "无玩家" : "界面打开";
-				devVisibleLights = 0;
-				devCachedPatches = 0;
-			}
+		if (lastLevel != level || minecraft.player == null) {
 			CACHE.clear();
-			lastLevel = null;
-			return;
-		}
-		if (lastLevel != level) {
-			CACHE.clear();
+			prepared = false;
+			visible.clear();
 			lastLevel = level;
 		}
-
-		Vec3 camera = event.getCamera().getPosition();
-		long gameTime = level.getGameTime();
-		List<ThreatVisualEntity> visible = new ArrayList<>();
-		for (var entity : level.entitiesForRendering()) {
-			if (entity instanceof ThreatVisualEntity visual && isBeam(visual)
-					&& visual.opacity(event.getPartialTick()) > 0.0F
-					&& visual.shouldRender(camera.x, camera.y, camera.z)) {
-				visible.add(visual);
-			}
+		if (level == null || minecraft.player == null) return;
+		if (particles || !prepared) prepare(minecraft, event);
+		if (particles) {
+			if (needsDepth) JadeVfxRenderer.captureDepth(minecraft);
+			return;
 		}
-		if (devcheck) {
-			devSkipReason = "正常";
+		prepared = false;
+		if (CHECK) {
+			devRenderStages++;
 			devVisibleLights = visible.size();
+			devSkipReason = visible.isEmpty() ? "无可见贡献" : "正常";
 		}
-		visible.sort(Comparator.comparingDouble(entity -> entity.distanceToSqr(camera.x, camera.y, camera.z)));
-		if (visible.size() > MAX_LIGHTS) visible = visible.subList(0, MAX_LIGHTS);
-		Set<UUID> retained = new HashSet<>();
-		for (ThreatVisualEntity entity : visible) retained.add(entity.getUUID());
-		CACHE.keySet().retainAll(retained);
-		String layer = JadeVfxRenderer.layer();
 		if (visible.isEmpty()) {
-			if (devcheck) devCachedPatches = 0;
+			if (!CACHE.isEmpty()) CACHE.clear();
+			if (CHECK) devCachedPatches = 0;
 			JadeVfxRenderer.resetDevState();
 			return;
 		}
-		// Forge 47.4.23 的 AFTER_LEVEL 事件传入投影栈，而不是 LevelRenderer 的观察栈。
-		// 还原 GameRenderer 本帧发布的视图旋转（含滚转）。世界坐标只减一次相机位置，
-		// 三层都在观察空间操作；只有最终投影及深度反算使用 event.getProjectionMatrix()。
-		Matrix4f worldToView = new Matrix4f().set(new Matrix3f(RenderSystem.getInverseViewRotationMatrix()).invert());
+		Vec3 camera = event.getCamera().getPosition();
+		long gameTime = level.getGameTime();
+		String layer = JadeVfxRenderer.layer();
+		Matrix4f worldToView = viewRotation();
 		boolean axis = "combined".equals(layer) || "axis-light".equals(layer);
 		boolean orb = "combined".equals(layer) || "orb-light".equals(layer);
 		if (axis || orb) {
 			var frames = new ArrayList<LightFrame>();
-			for (ThreatVisualEntity entity : visible) {
-				frames.add(new LightFrame(entity.getUUID(), JadeVfxFrame.of(entity, event.getPartialTick())));
+			Set<UUID> retained = new HashSet<>();
+			for (JadeVfxView item : visible) {
+				if (!item.surface()) continue;
+				UUID id = item.entity().getUUID();
+				retained.add(id);
+				frames.add(new LightFrame(id, item.frame()));
 			}
+			CACHE.keySet().retainAll(retained);
+			if (CHECK) devSurfaces = frames.size();
 			// 每帧最多重采两个光场，优先更新最旧者；移动超限时停用过期的遮挡结果。
 			frames.sort(Comparator.comparingLong(item -> CACHE.containsKey(item.id)
 					? CACHE.get(item.id).sampledAt : Long.MIN_VALUE));
@@ -167,10 +186,12 @@ public final class JadeSurfaceLight {
 				for (Patch patch : light.patches) drawPatch(vertices, worldToView, camera, frame, patch, axis, orb);
 			}
 			BUFFERS.endBatch(renderType);
+			if (CHECK) devSampled = resamples;
 		}
 		// 面片受光、解析光场和独立几何共享同一相机视图。
-		JadeVfxRenderer.render(visible, event, worldToView);
-		if (devcheck) devCachedPatches = cachedPatchCountForDevcheck();
+		if (needsDepth) JadeVfxRenderer.render(visible, event, worldToView);
+		else JadeVfxRenderer.resetDevState();
+		if (CHECK) devCachedPatches = cachedPatchCountForDevcheck();
 	}
 
 	static float attenuation(double distance, double cosine) {
@@ -187,6 +208,7 @@ public final class JadeSurfaceLight {
 	/** 返回静默测试记录的渲染阶段与受光状态。 */
 	public static String devcheckState() {
 		return "stage=" + devRenderStages + " visible=" + devVisibleLights
+				+ " candidates=" + devCandidates + " surfaces=" + devSurfaces + " sampled=" + devSampled
 				+ " patches=" + devCachedPatches + " skip=" + devSkipReason + " renderer={" + JadeVfxRenderer.devcheckState() + "}";
 	}
 
