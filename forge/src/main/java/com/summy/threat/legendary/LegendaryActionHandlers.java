@@ -27,5 +27,7 @@ public final class LegendaryActionHandlers {
 				new DragonfallEdictAction());
 		registry.register(LegendaryActionId.DECAY_TIDE, new DecayTideAction());
 		registry.register(LegendaryActionId.ECHO_SENTENCE, new EchoSentenceAction());
+        registry.register(LegendaryActionId.MAGNETIC_FIELD, TargetedAction::start);
+        registry.register(LegendaryActionId.BINDING_SEAL, TargetedAction::start);
 	}
 }

@@ -81,6 +81,7 @@ public final class AbilityEffects {
 
 	/** 追加段递归深度：>0 时表示正在结算追加段 */
 	private static int extraDepth;
+    public static boolean secondaryHit() { return extraDepth > 0; }
 
 	/** 相位冷却：实体 UUID → 可再次触发的 tick */
 	private static final Map<UUID, Long> PHASE_COOLDOWN = new HashMap<>();
@@ -409,7 +410,8 @@ public final class AbilityEffects {
 		}
 
 		// —— 攻击方触发：吸血 / 熔火 / 腐蚀（追加段不连锁）——
-		if (extraDepth == 0 && nominal > 0.0F && sourceEntity instanceof LivingEntity attacker
+		if (!(event.getSource() instanceof com.summy.threat.legendary.MagneticFlight.Redirected)
+                && extraDepth == 0 && nominal > 0.0F && sourceEntity instanceof LivingEntity attacker
 				&& SkillHostility.eligible(attacker, victim) && isAttackConnected(event.getSource(), attacker)
 				&& (!SkillHostility.enabled() || SkillHostility.hates(attacker, victim))) {
 			if (has(attacker, AbilityId.LIFESTEAL)) {

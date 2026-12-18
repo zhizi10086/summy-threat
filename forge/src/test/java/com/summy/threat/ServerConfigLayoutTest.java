@@ -90,7 +90,9 @@ class ServerConfigLayoutTest {
 				"rewards", "equipment", "compatibility", "potions");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(959, ThreatConfigApi.snapshot().size());
+		assertEquals(971, ThreatConfigApi.snapshot().size());
+        assertEquals(6, ThreatConfigApi.keys("skills.legendary_actions.magnetic_field").size());
+        assertEquals(6, ThreatConfigApi.keys("skills.legendary_actions.binding_seal").size());
 		assertEquals(List.of("difficulty.mode", "difficulty.no_mercy", "difficulty.max_tl", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));

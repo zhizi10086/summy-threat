@@ -16,7 +16,10 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 public abstract class PlayerDamageMixin {
 	@ModifyVariable(method = "hurt", at = @At("HEAD"), argsOnly = true)
 	private float summyThreat$scaleFixedAttack(float amount, DamageSource source) {
-		return BossHardcodedDamageScaling.scaleNativeHit((Player) (Object) this, source, amount);
+		Player p = (Player) (Object) this;
+        if (source instanceof com.summy.threat.legendary.MagneticFlight.Redirected) return amount;
+        return com.summy.threat.legendary.TargetedAction.amplify(p, source,
+                BossHardcodedDamageScaling.scaleNativeHit(p, source, amount));
 	}
 
 	@WrapMethod(method = "actuallyHurt")

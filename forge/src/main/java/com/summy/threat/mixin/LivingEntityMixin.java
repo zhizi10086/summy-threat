@@ -126,4 +126,12 @@ public abstract class LivingEntityMixin {
 		LegendaryDamageSettlement.observe((LivingEntity) (Object) this, source,
 				() -> original.call(source, amount));
 	}
+    // 只隐藏 travel 内的飘浮分支，不移除状态，不影响持续时间。
+    @WrapOperation(method = "travel", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/LivingEntity;hasEffect(Lnet/minecraft/world/effect/MobEffect;)Z"))
+    private boolean summyThreat$gravity(LivingEntity entity, net.minecraft.world.effect.MobEffect effect, Operation<Boolean> original) {
+        if (effect == net.minecraft.world.effect.MobEffects.LEVITATION && entity instanceof Player p
+                && com.summy.threat.legendary.TargetedAction.immobile(p)) return false;
+        return original.call(entity, effect);
+    }
 }

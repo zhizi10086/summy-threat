@@ -75,7 +75,10 @@ public final class ScriptedSkillParameters {
 			case BOSS -> (BOSS_DAMAGE.contains(id) || BOSS_GUARDS.contains(id)) && (key.equals(WINDUP) || key.equals(COOLDOWN))
 					|| BOSS_DAMAGE.contains(id) && key.equals(DAMAGE)
 					|| BOSS_GUARDS.contains(id) && key.equals(DURATION);
-			case ACTION -> key.equals(COOLDOWN) || key.equals(DAMAGE)
+			case ACTION -> (id.equals("magnetic_field") || id.equals("binding_seal"))
+                    ? key.equals(COOLDOWN) || key.equals(RANGE) || key.equals(RADIUS) || key.equals(DURATION)
+                    || id.equals("magnetic_field") && key.equals(WINDUP)
+                    : key.equals(COOLDOWN) || key.equals(DAMAGE)
 					&& !id.equals("reverse_gravity") && !id.equals("frightful_presence")
 					|| id.equals("jade_light") && (key.equals(WINDUP) || key.equals(DURATION) || key.equals(RADIUS));
 			case RESISTANCE -> key.equals(DURATION) && (id.equals("dragonheart_ignition") || id.equals("deepdark_resonance"))
@@ -95,7 +98,7 @@ public final class ScriptedSkillParameters {
 			case WAVE_INTERVAL -> 200;
 			case DURATION -> family == ScriptedSkillRules.Family.ACTION ? 900 : 12000;
 			case COOLDOWN -> 12000;
-			case RADIUS -> family == ScriptedSkillRules.Family.ACTION ? 4 : 32;
+			case RADIUS -> family == ScriptedSkillRules.Family.ACTION ? (id.equals("magnetic_field") ? 16 : 4) : 32;
 			case RANGE -> 48;
 			case DAMAGE_RATIO -> 10;
 			case HEAL_PERCENT -> 100;

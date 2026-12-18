@@ -22,7 +22,7 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 	@Override
 	public LegendaryActionInstance start(LegendaryActionContext context) {
 		LivingEntity target = context.target();
-		if (target == null || !target.isAlive()) {
+		if (target == null || !target.isAlive() || TargetedAction.bound(target)) {
 			return null;
 		}
 		Vec3 center = target.position();

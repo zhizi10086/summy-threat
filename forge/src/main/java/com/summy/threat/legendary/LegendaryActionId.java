@@ -15,7 +15,14 @@ public enum LegendaryActionId {
 	DRAGON_LAIR_PULSE("dragon_lair_pulse", Pool.DRAGON_EXCLUSIVE, 1.5D, 0xE26B3D),
 	DRAGONFALL_EDICT("dragonfall_edict", Pool.BOSS_EXCLUSIVE, 1.5D, 0x6D4BB3),
 	DECAY_TIDE("decay_tide", Pool.BOSS_EXCLUSIVE, 1.5D, 0x557A3B),
-	ECHO_SENTENCE("echo_sentence", Pool.BOSS_EXCLUSIVE, 1.5D, 0x49D7DF);
+	ECHO_SENTENCE("echo_sentence", Pool.BOSS_EXCLUSIVE, 1.5D, 0x49D7DF),
+    MAGNETIC_FIELD("magnetic_field", Pool.GENERIC, 1.0D, 0x5ABEFF),
+    BINDING_SEAL("binding_seal", Pool.GENERIC, 1.0D, 0xFFC467);
+
+    /** 机制验收期间只能定向授予，不改变旧档的自然候选。 */
+    public boolean targetedOnly() {
+        return this == MAGNETIC_FIELD || this == BINDING_SEAL;
+    }
 
 	public enum Pool {
 		GENERIC,

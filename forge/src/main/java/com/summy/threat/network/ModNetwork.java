@@ -10,7 +10,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** 本模组最小网络层：同步 KJS 展示元数据与装备客户端配置快照。 */
 public final class ModNetwork {
-	private static final String PROTOCOL = "5";
+	private static final String PROTOCOL = "6";
 	public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
 			.named(new ResourceLocation(SummyThreat.MOD_ID, "main"))
 			.networkProtocolVersion(() -> PROTOCOL)
@@ -28,11 +28,23 @@ public final class ModNetwork {
 				.decoder(RegistrySyncPacket::decode)
 				.consumerMainThread(RegistrySyncPacket::handle)
 				.add();
-		CHANNEL.messageBuilder(FrightfulPresencePacket.class, id, NetworkDirection.PLAY_TO_CLIENT)
+		CHANNEL.messageBuilder(FrightfulPresencePacket.class, id++, NetworkDirection.PLAY_TO_CLIENT)
 				.encoder(FrightfulPresencePacket::encode)
 				.decoder(FrightfulPresencePacket::decode)
 				.consumerMainThread(FrightfulPresencePacket::handle)
-				.add();
+                .add();
+        CHANNEL.messageBuilder(SealState.class, id++, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(SealState::encode).decoder(SealState::decode).consumerMainThread(SealState::handle).add();
+        CHANNEL.messageBuilder(SealPress.class, id, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(SealPress::encode).decoder(SealPress::decode).consumerMainThread(SealPress::handle).add();
+    }
+
+    public static void binding(ServerPlayer player, long token, int remaining, int units, int side) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new SealState(token, remaining, units, side));
+    }
+
+    public static void press(long token, int sequence, int side) {
+        CHANNEL.sendToServer(new SealPress(token, sequence, side));
 	}
 
 	public static void sendFrightfulPresence(ServerPlayer player, int duration, int color) {

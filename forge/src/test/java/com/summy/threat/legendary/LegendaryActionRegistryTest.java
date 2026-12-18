@@ -10,8 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class LegendaryActionRegistryTest {
 	@Test
 	void catalogContainsConfirmedDistributionAndWeights() {
-		assertEquals(12, LegendaryActionId.values().length);
-		assertEquals(7, count(LegendaryActionId.Pool.GENERIC));
+		assertEquals(14, LegendaryActionId.values().length);
+		assertEquals(9, count(LegendaryActionId.Pool.GENERIC));
 		assertEquals(3, count(LegendaryActionId.Pool.BOSS_EXCLUSIVE));
 		assertEquals(2, count(LegendaryActionId.Pool.DRAGON_EXCLUSIVE));
 		assertEquals(1.0D, LegendaryActionId.JADE_LIGHT.weight());
@@ -21,7 +21,7 @@ class LegendaryActionRegistryTest {
 
 	@Test
 	void idsAreUniqueAndParseCaseInsensitively() {
-		assertEquals(12, Arrays.stream(LegendaryActionId.values())
+		assertEquals(14, Arrays.stream(LegendaryActionId.values())
 				.map(LegendaryActionId::id).distinct().count());
 		assertEquals(LegendaryActionId.ECHO_SENTENCE,
 				LegendaryActionId.byId(" ECHO_SENTENCE "));

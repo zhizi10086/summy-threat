@@ -77,7 +77,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 		int color = entity.color();
 		if (entity.category() == ThreatVisualEntity.LEGENDARY && entity.role() == ThreatVisualEntity.PRIMARY) {
-			if (LegendaryActionId.COLLAPSING_HORIZON.id().equals(entity.visualId())) {
+			if (entity.visualId().equals("magnetic_field") || entity.visualId().equals("binding_seal")) {
+                controlGuide(entity, pose, buffers, fade);
+            } else if (LegendaryActionId.COLLAPSING_HORIZON.id().equals(entity.visualId())) {
 				drawHorizon(entity, pose, buffers, color, fade);
 				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(entity.radius(),
 						entity.angle()), 0, 24, partialTick, color, fade, 2.0F, false);
@@ -2024,4 +2026,40 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	}
 
 	/** 隔墙只保留低透明的预警细芯。 */
+    /** 验收用线框。虚线为预警，实线为已生效；圆心、半径取自服务端。 */
+    private static void controlGuide(ThreatVisualEntity e, PoseStack pose, MultiBufferSource buffers, float alpha) {
+        boolean field = e.visualId().equals("magnetic_field"), on = e.phase() == ThreatVisualEntity.ACTIVE;
+        int color = field ? (on ? 0x49EDFF : 0x86ADFF) : (on ? 0xFFBB35 : e.flags() != 0 ? 0xFF6830 : 0xFFE492);
+        var out = buffers.getBuffer(RenderType.debugQuads());
+        var matrix = pose.last();
+        double r = e.radius();
+        if (field || !on && e.flags() != 0) {
+            for (int axis = 0; axis < (field ? 3 : 1); axis++) {
+                Vec3 last = null;
+                for (int i = 0; i <= 64; i++) {
+                    double a = i * Math.PI / 32, x = r * Math.cos(a), z = r * Math.sin(a);
+                    Vec3 point = switch (axis) {
+                        case 1 -> new Vec3(x, z, 0);
+                        case 2 -> new Vec3(0, x, z);
+                        default -> new Vec3(x, field ? 0 : 0.06, z);
+                    };
+                    if (last != null && (on || !field || i % 2 == 0))
+                        drawSolidBeam(out, matrix, last, point, field ? 0.023 : 0.017, color, alpha * 0.9f);
+                    last = point;
+                }
+            }
+        }
+        if (!field) {
+            for (int i = 0; i < 4; i++) {
+                double x = i < 2 ? 1 : -1, z = i == 0 || i == 3 ? 1 : -1;
+                Vec3 foot = new Vec3(x, 0, z).scale(on ? 1.05 : 0.47).add(0, 0.08, 0);
+                if (on) drawSolidBeam(out, matrix, foot, new Vec3(x * .18, 1.22, z * .18), .028, color, alpha);
+                else if (e.flags() == 0) drawSolidBeam(out, matrix, foot.add(0,.72,0), foot.add(0,1.48,0), .023, color, alpha);
+            }
+            if (!on && e.flags() == 2) {
+                var o = e.offset();
+                drawSolidBeam(out, matrix, new Vec3(o.x, o.y, o.z), new Vec3(0, 1, 0), .035, 0xFFF4AD, alpha);
+            }
+        }
+    }
 }

@@ -78,7 +78,9 @@ public final class BossCombat {
 	private static final String CHAIN_AIM = "aim";
 	private static final UUID PRESSURE_SPEED = UUID.fromString("6f5c1a2e-b055-4a0b-9d1e-000000000001");
 	private static final double SEEK_RANGE = 24.0D;
-	private static final Map<LivingEntity, Cast> CASTS = new HashMap<>();
+	public static boolean casting(LivingEntity owner) { return CASTS.containsKey(owner); }
+
+    private static final Map<LivingEntity, Cast> CASTS = new HashMap<>();
 	private static final Map<LivingEntity, Tether> TETHERS = new HashMap<>();
 	private static final Map<LivingEntity, Chain> CHAINS = new HashMap<>();
 	private static final Map<LivingEntity, Carapace> CARAPACES = new HashMap<>();
@@ -232,7 +234,8 @@ public final class BossCombat {
 		}
 		CompoundTag data = owner.getPersistentData();
 		CompoundTag state = data.getCompound(STATE);
-		for (BossAbilityId ability : selected) {
+        if (com.summy.threat.legendary.TargetedAction.windingUp(owner)) return;
+        for (BossAbilityId ability : selected) {
 			if (!ability.active() || !ability.ready(state, now)
 					|| ability == BossAbilityId.GRAVITY_TETHER && TETHERS.containsKey(owner)
 					|| ability == BossAbilityId.REACTIVE_CARAPACE && CARAPACES.containsKey(owner)

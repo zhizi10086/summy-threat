@@ -263,6 +263,7 @@ public final class LegendaryActionDevCheck {
 			case DRAGONFALL_EDICT -> 55;
 			case DECAY_TIDE -> 52;
 			case ECHO_SENTENCE -> 68;
+            case MAGNETIC_FIELD, BINDING_SEAL -> 50;
 		};
 	}
 

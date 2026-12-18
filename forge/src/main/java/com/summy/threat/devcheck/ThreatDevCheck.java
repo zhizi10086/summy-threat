@@ -64,7 +64,8 @@ public final class ThreatDevCheck {
 	private static final boolean WEAPON_CHECK = Boolean.getBoolean("summy_threat.weaponcheck");
 	private static final boolean MAGIC_CHECK = Boolean.getBoolean("summy_threat.magiccheck");
 	private static final boolean COMPAT_CHECK = Boolean.getBoolean("summy_threat.compatcheck");
-	private static final boolean JADE_VFX_CHECK =
+	private static final boolean CONTROL_CHECK = Boolean.getBoolean("summy_threat.controlcheck");
+    private static final boolean JADE_VFX_CHECK =
 			Boolean.getBoolean("summy_threat.jadevfxcheck");
 	private static final boolean LEGENDARY_CHECK =
 			Boolean.getBoolean("summy_threat.legendarycheck");
@@ -110,8 +111,9 @@ public final class ThreatDevCheck {
 		ServerPlayer player = event.getServer().getPlayerList().getPlayers().get(0);
 		serverTick++;
 		try {
-			if (JADE_VFX_CHECK) {
-				JadeVisualDevCheck.tick(player, serverTick);
+			if (CONTROL_CHECK) { ControlDevCheck.tick(player, serverTick); return; }
+            if (JADE_VFX_CHECK) {
+                JadeVisualDevCheck.tick(player, serverTick);
 				return;
 			}
 			if (COMPAT_CHECK) {
@@ -260,6 +262,11 @@ public final class ThreatDevCheck {
 		}
 		idleTicks = 0;
 		clientTick++;
+        if (CONTROL_CHECK) {
+            ControlDevCheck.client(client);
+            if (serverTick > 765 || clientTick > 1450) finish(client, "双动作专项结束");
+            return;
+        }
 		if (EQUIPMENT_CHECK && clientTick >= 300 && !equipmentClientRan) {
 			equipmentClientRan = true;
 			checkEquipmentClientTooltips(client);

@@ -17,7 +17,7 @@ public final class LegendaryActionPool {
 		}
 		List<LegendaryActionId> out = new ArrayList<>(10);
 		for (LegendaryActionId action : LegendaryActionId.values()) {
-			if (isAllowed(action, profile)) {
+			if (!action.targetedOnly() && isAllowed(action, profile)) {
 				out.add(action);
 			}
 		}

@@ -855,6 +855,7 @@ public final class LeaderActiveEffects {
 	}
 
 	private static void applyControl(LivingEntity target, double x, double z, double y) {
+		if (com.summy.threat.legendary.TargetedAction.bound(target)) return;
 		ControlBudget current = CONTROL.get(target.getUUID());
 		Vec3 base = current == null ? target.getDeltaMovement() : current.base();
 		double dx = x + (current == null ? 0.0D : current.x());

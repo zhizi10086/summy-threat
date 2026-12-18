@@ -108,7 +108,8 @@ public final class LegendaryActionRuntime {
 			return;
 		}
 		LegendaryActionId selected = LegendaryActionState.ensure(entity);
-		LivingEntity target = combatTarget(entity);
+		LivingEntity target = selected != null && selected.targetedOnly()
+                ? TargetedAction.choose(entity, selected) : combatTarget(entity, selected);
 		if (selected == null || target == null) {
 			COMBAT_TICKS.remove(entity.getUUID());
 			return;
@@ -120,7 +121,12 @@ public final class LegendaryActionRuntime {
 				|| selected == LegendaryActionId.LEGENDARY_RIPOSTE) {
 			return;
 		}
-		startBossAction(entity, target, selected, now);
+		if (selected.targetedOnly()) {
+            if (com.summy.threat.boss.BossCombat.casting(entity)) return;
+            target = TargetedAction.availableTarget(entity, selected);
+            if (target == null) return;
+        }
+        startBossAction(entity, target, selected, now);
 	}
 
 	public static boolean startReactive(LivingEntity owner, LivingEntity target,
@@ -160,18 +166,18 @@ public final class LegendaryActionRuntime {
 			return false;
 		}
 		BOSS_ACTIONS.put(owner.getUUID(), new BossSession(owner.getUUID(), context, instance));
-		LegendaryActionState.markStarted(owner, now, context.parameters().ticks(
+		if (action != LegendaryActionId.MAGNETIC_FIELD) LegendaryActionState.markStarted(owner, now, context.parameters().ticks(
 				ScriptedSkillParameters.COOLDOWN, LegendaryActionStateData.COOLDOWN_TICKS));
 		return true;
 	}
 
-	private static LivingEntity combatTarget(LivingEntity owner) {
+	private static LivingEntity combatTarget(LivingEntity owner, LegendaryActionId action) {
 		LivingEntity current = LeaderTargeting.currentTarget(owner);
-		if (validTarget(owner, current)) {
+		if (validTarget(owner, current) && (action != LegendaryActionId.REVERSE_GRAVITY || !TargetedAction.bound(current))) {
 			return current;
 		}
 		return LeaderTargeting.offensiveTargets(owner, 32.0D).stream()
-				.filter(target -> validTarget(owner, target))
+				.filter(target -> validTarget(owner, target) && (action != LegendaryActionId.REVERSE_GRAVITY || !TargetedAction.bound(target)))
 				.min(Comparator.comparingDouble(target -> target.distanceToSqr(owner)))
 				.orElse(null);
 	}
@@ -259,6 +265,8 @@ public final class LegendaryActionRuntime {
 		if (event.phase != TickEvent.Phase.END) {
 			return;
 		}
+		MagneticFlight.finishSteps();
+		TargetedAction.expire(event.getServer().overworld().getGameTime());
 		for (TestSession session : List.copyOf(TEST_SESSIONS)) {
 			if (session.reason != null) {
 				continue;
@@ -321,11 +329,16 @@ public final class LegendaryActionRuntime {
 			cancel(session, LegendaryActionInstance.StopReason.SERVER_STOPPED);
 		}
 		TEST_TRACKER.clearAll();
+		TargetedAction.reset();
 	}
 
 	private static void clearPlayer(UUID playerId) {
+        for (BossSession boss : List.copyOf(BOSS_ACTIONS.values())) {
+            if (boss.action().targetedOnly() && boss.context.target().getUUID().equals(playerId))
+                cancel(boss, LegendaryActionInstance.StopReason.TARGET_INVALID);
+        }
 		for (TestSession session : List.copyOf(TEST_SESSIONS)) {
-			if (session.playerId().equals(playerId)) {
+			if (session.playerId().equals(playerId) || session.action().targetedOnly() && session.context.target().getUUID().equals(playerId)) {
 				cancel(session, LegendaryActionInstance.StopReason.CANCELLED);
 			}
 		}

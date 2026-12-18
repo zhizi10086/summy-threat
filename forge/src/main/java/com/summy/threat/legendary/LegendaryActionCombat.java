@@ -160,7 +160,7 @@ public final class LegendaryActionCombat {
 
 	public static void push(LivingEntity target, Vec3 from, double horizontal,
 			double vertical, String eventId, long expiresAt) {
-		if (SkillHostility.excludedPlayer(target)) return;
+		if (SkillHostility.excludedPlayer(target) || TargetedAction.bound(target)) return;
 		Vec3 delta = target.position().subtract(from);
 		Vec3 flat = new Vec3(delta.x, 0.0D, delta.z);
 		if (flat.lengthSqr() < 1.0E-6D) {
@@ -181,7 +181,7 @@ public final class LegendaryActionCombat {
 
 	public static void pull(LivingEntity target, Vec3 center, double horizontal,
 			String eventId, long expiresAt, boolean respectKnockbackResistance) {
-		if (SkillHostility.excludedPlayer(target)) return;
+		if (SkillHostility.excludedPlayer(target) || TargetedAction.bound(target)) return;
 		Vec3 delta = center.subtract(target.position());
 		Vec3 flat = new Vec3(delta.x, 0.0D, delta.z);
 		if (flat.lengthSqr() < 1.0E-6D) {
@@ -195,7 +195,7 @@ public final class LegendaryActionCombat {
 	}
 
 	public static void applyVelocity(LivingEntity target, Vec3 velocity) {
-		if (SkillHostility.excludedPlayer(target)) return;
+		if (SkillHostility.excludedPlayer(target) || TargetedAction.bound(target)) return;
 		target.setDeltaMovement(velocity);
 		target.hasImpulse = true;
 		syncVelocity(target);
