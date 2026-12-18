@@ -1,0 +1,75 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:arrow",
+    "minecraft:spectral_arrow",
+    {
+      "id": "xtraarrows:diamond_arrow",
+      "required": false
+    },
+    {
+      "id": "xtraarrows:iron_arrow",
+      "required": false
+    },
+    {
+      "id": "xtraarrows:diamond_explosive_arrow",
+      "required": false
+    },
+    {
+      "id": "aether:golden_dart",
+      "required": false
+    },
+    {
+      "id": "aether:poison_dart",
+      "required": false
+    },
+    {
+      "id": "goety:death_arrow",
+      "required": false
+    },
+    {
+      "id": "cataclysm:phantom_arrow",
+      "required": false
+    },
+    {
+      "id": "cataclysm:void_scatter_arrow",
+      "required": false
+    },
+    {
+      "id": "iceandfire:dragon_arrow",
+      "required": false
+    },
+    {
+      "id": "iceandfire:hydra_arrow",
+      "required": false
+    },
+    {
+      "id": "too_many_bows:flame_arrow",
+      "required": false
+    },
+    {
+      "id": "too_many_bows:frostbite_arrow",
+      "required": false
+    },
+    {
+      "id": "twilightforest:ice_arrow",
+      "required": false
+    },
+    {
+      "id": "twilightforest:seeker_arrow",
+      "required": false
+    },
+    {
+      "id": "immersiveengineering:railgun_shot",
+      "required": false
+    },
+    {
+      "id": "immersiveengineering:revolver_shot",
+      "required": false
+    },
+    {
+      "id": "summy-reliquary-apocrypha:new_testament_arrow",
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.summy.threat.mixin.magnetic",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "com.summy.threat.mixin.magnetic.FlightMixinPlugin",
+  "mixins": [
+    "IronFlightMixin",
+    "TaczFlightMixin",
+    "TaczCollisionMixin",
+    "EngineeringFlightMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

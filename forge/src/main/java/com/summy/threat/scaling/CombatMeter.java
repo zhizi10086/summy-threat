@@ -99,6 +99,10 @@ public final class CombatMeter {
 		}
 		Entity attacker = event.getSource().getEntity();
 		double healthDamage = event.getAmount();
+		// 磁吸高速弹可能远超玩家剩余生命；承伤只记本笔实际可扣部分。
+		if (victim instanceof Player && event.getSource() instanceof com.summy.threat.legendary.MagneticFlight.Redirected) {
+			healthDamage = Math.min(healthDamage, victim.getHealth());
+		}
 		double absorbed = 0.0D;
 		if (victim.getPersistentData().getBoolean(MonsterScaler.TAG_SCALED) && attacker instanceof Player) {
 			// 事件在扣血前触发，生命伤害按当前生命封顶；护盾独立计入。

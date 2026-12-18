@@ -95,6 +95,7 @@ public final class TargetedAction implements LegendaryActionInstance {
     private TargetedAction(LegendaryActionContext c, ServerPlayer p) {
         ctx = c;
         player = p;
+        center = anchor();
         started = c.level().getGameTime();
         field = c.action() == LegendaryActionId.MAGNETIC_FIELD;
         radius = c.parameters().get("radius", field ? 4.5 : 0.9);
@@ -131,6 +132,11 @@ public final class TargetedAction implements LegendaryActionInstance {
                 || source.is(DamageTypeTags.IS_PROJECTILE) || source.is(DamageTypeTags.IS_EXPLOSION)
                 || com.summy.threat.equipment.ThreatHitContext.current(target, source) != null;
         return combat ? (float) (amount * (1 + a.ctx.parameters().get("vulnerability", .15))) : amount;
+    }
+    // 保护模组取消首碰时，弹体即使幸存也不能再折返重试。
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.MONITOR, receiveCanceled = true)
+    public static void cancelledImpact(net.minecraftforge.event.entity.ProjectileImpactEvent event) {
+        if (event.isCanceled()) MagneticFlight.consumed(event.getProjectile());
     }
     @SubscribeEvent public static void knockback(net.minecraftforge.event.entity.living.LivingKnockBackEvent e) {
         if (e.getEntity() instanceof Player p && immobile(p)) e.setCanceled(true);

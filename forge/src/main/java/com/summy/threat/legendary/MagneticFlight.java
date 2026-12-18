@@ -13,14 +13,6 @@ import java.util.function.Predicate;
 /** 改的是原弹碰撞前的方向，不模拟命中，也不更改射手。 */
 public final class MagneticFlight {
     private MagneticFlight() {}
-    private static final Set<String> ARROWS = Set.of(
-            "com.morearrows.specialarrowentities.base.DiamondArrowEntity",
-            "com.morearrows.specialarrowentities.base.IronArrowEntity",
-            "com.aetherteam.aether.entity.projectile.dart.GoldenDart",
-            "com.aetherteam.aether.entity.projectile.dart.PoisonDart",
-            "com.Polarice3.Goety.common.entities.projectiles.DeathArrow",
-            "com.Polarice3.Goety.common.entities.projectiles.BrewArrow");
-    private static final String BULLET = "com.github.L_Ender.cataclysm.entity.projectile.Ender_Guardian_Bullet_Entity";
     private static final Map<Projectile, Long> OWNED = new WeakHashMap<>();
     private record Remaining(Vec3 step, Vec3 full) {}
     private static final Map<Projectile, Remaining> STEPS = new IdentityHashMap<>();
@@ -32,6 +24,16 @@ public final class MagneticFlight {
         Vec3 full = p.getDeltaMovement(), step = full.scale(fraction);
         p.setDeltaMovement(step);
         STEPS.put(p, new Remaining(step, full));
+    }
+    // 原版火球、Iron 法术先移动再计算下一刻速度。只把完整速度交给阻力、重力和加速。
+    public static Vec3 fullSpeed(Projectile p, Vec3 step) {
+        if (p.level().isClientSide || STEPS.isEmpty()) return step;
+        Remaining r = STEPS.remove(p);
+        return r != null && step == r.step() ? r.full() : step;
+    }
+    public static void finishStep(Projectile p) {
+        Vec3 v = p.getDeltaMovement(), full = fullSpeed(p, v);
+        if (v != full) p.setDeltaMovement(full);
     }
     static void finishSteps() {
         if (STEPS.isEmpty()) return;
@@ -46,10 +48,23 @@ public final class MagneticFlight {
         Long token = OWNED.get(p);
         if (token == null) return null;
         for (var a : TargetedAction.claims()) {
-            if (a.id == token && a.ctx.level() == p.level() && a.live() && a.player.isAlive()
+            if (a.id == token && a.ctx.level() == p.level() && a.live() && !a.player.isRemoved() && a.player.isAlive()
+                    && a.player.level() == p.level() && a.ctx.owner().level() == p.level()
                     && !a.player.isSpectator() && !a.player.isCreative() && a.ctx.owner().isAlive()) return a;
         }
         return null;
+    }
+    public static boolean guided(Projectile p) {
+        return !p.level().isClientSide && tracking(p) != null;
+    }
+    public static void independent(Projectile p) {
+        if (p.level().isClientSide || TargetedAction.claims().isEmpty()) return;
+        switch (p.getClass().getName()) {
+            case "com.tacz.guns.entity.EntityKineticBullet",
+                 "io.redspace.ironsspellbooks.entity.spells.firebolt.FireboltProjectile",
+                 "io.redspace.ironsspellbooks.entity.spells.magic_arrow.MagicArrowProjectile" ->
+                    shortenStep(p, turn(p, e -> e != p.getOwner() && e.canBeHitByProjectile()));
+        }
     }
     public static boolean marked(Projectile p, Entity target) {
         if (p.level().isClientSide) return false;
@@ -79,8 +94,12 @@ public final class MagneticFlight {
         }
     };
     public static void bullet(Entity e, Predicate<Entity> test) {
-        if (e.level().isClientSide || TargetedAction.claims().isEmpty() || !(e instanceof AbstractHurtingProjectile p)
-                || !e.getClass().getName().equals(BULLET)) return;
+        if (e.level().isClientSide || TargetedAction.claims().isEmpty() || !(e instanceof AbstractHurtingProjectile p)) return;
+        if (MagneticProjectiles.accelerating(p)) {
+            shortenStep(p, turn(p, test));
+            return;
+        }
+        if (!e.getClass().getName().equals(MagneticProjectiles.GUARDIAN)) return;
         var fired = FIRED.get(e.getClass());
         try {
             if (fired.isPresent() && fired.get().getBoolean(e)) {
@@ -91,8 +110,7 @@ public final class MagneticFlight {
 
     public static double turn(Projectile p, Predicate<Entity> test) {
         if (!(p.level() instanceof ServerLevel level) || TargetedAction.claims().isEmpty() || p.isRemoved()) return 1;
-        if (p instanceof AbstractArrow arrow && (arrow.isNoPhysics() || arrow.getBaseDamage() <= 0
-                || p.getClass() != Arrow.class && p.getClass() != SpectralArrow.class && !ARROWS.contains(p.getClass().getName()))) return 1;
+        if (!MagneticProjectiles.allowed(p)) return 1;
         Vec3 origin = p.position(), v = p.getDeltaMovement();
         double speed = v.length();
         if (!Double.isFinite(speed) || speed < 1e-6) return 1;
@@ -118,6 +136,8 @@ public final class MagneticFlight {
             }
             if (selected == null) return 1;
             entry = first;
+            // 新约命中回调也会直接丢弃射向自己的箭，不能另补一笔伤害。
+            if (p.getOwner() == selected.player && MagneticProjectiles.rejectsOwner(p)) return 1;
             if (p.getOwner() == selected.player && p.tickCount <= 3) {
                 Vec3 rel = origin.subtract(selected.anchor());
                 if (rel.lengthSqr() < 6.25) {
@@ -129,6 +149,10 @@ public final class MagneticFlight {
             }
             Vec3 point = origin.add(v.scale(entry));
             if (blocked(p, point, test)) return 1;
+            if (entry > 0 && MagneticProjectiles.intercepted(p, point)) {
+                if (p.isRemoved()) p.setDeltaMovement(Vec3.ZERO);
+                return 1;
+            }
             OWNED.put(p, selected.id);
             p.setPos(point);
             level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, point.y, point.z, 7, .08, .08, .08, .02);

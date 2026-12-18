@@ -8,6 +8,12 @@ import net.minecraftforge.common.ForgeConfigSpec;
 public final class LegendaryActionConfig {
 	private static final SkillConfigValues VALUES = new SkillConfigValues();
 
+	private static ForgeConfigSpec.BooleanValue modProjectiles;
+
+	static boolean modProjectiles() {
+		return !com.summy.threat.Config.SPEC.isLoaded() || modProjectiles.get();
+	}
+
 	private LegendaryActionConfig() { }
 
 	public static void define(ForgeConfigSpec.Builder builder) {
@@ -110,6 +116,8 @@ public final class LegendaryActionConfig {
 		VALUES.define(builder, "decay_tide", "weight", "自然抽取权重。0 不参与新抽取。", LegendaryActionId.byId("decay_tide").weight(), 0.0D, 100.0D);
 		builder.pop();
 		builder.push("magnetic_field");
+		modProjectiles = builder.comment("允许磁吸力场接管已适配的模组投射物。关闭时仅接管原版箭、药箭与光灵箭。")
+				.define("mod_projectiles", true);
 		VALUES.define(builder, "magnetic_field", "range", "索敌距离（格）。", 32D, 1D, 48D);
 		VALUES.define(builder, "magnetic_field", "windup_ticks", "成场前预警时长（刻）。", 40, 20, 200);
 		VALUES.define(builder, "magnetic_field", "duration_ticks", "场持续时间（刻）。", 200, 1, 900);

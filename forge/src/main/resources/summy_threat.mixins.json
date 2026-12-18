@@ -25,6 +25,7 @@
     "MagneticProjectileMixin",
     "MagneticArrowMixin",
     "MagneticBulletMixin",
+    "MagneticAccelerationMixin",
     "PathNavigationAccessor",
     "RangedAttributeAccessor",
     "RavagerMixin",

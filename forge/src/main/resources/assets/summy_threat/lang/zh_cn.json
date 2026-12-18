@@ -100,6 +100,7 @@
   "summy_threat.seal.escape": "交替挣脱 · 下一键 %s   %s   剩余 %s 秒",
   "summy_threat.legendary_action.magnetic_field": "磁吸力场",
   "summy_threat.configuration.skills.legendary_actions.magnetic_field": "磁吸力场",
+  "summy_threat.configuration.skills.legendary_actions.magnetic_field.mod_projectiles": "接管模组投射物",
   "summy_threat.configuration.skills.legendary_actions.magnetic_field.range": "索敌距离",
   "summy_threat.configuration.skills.legendary_actions.magnetic_field.windup_ticks": "预警时间",
   "summy_threat.configuration.skills.legendary_actions.magnetic_field.duration_ticks": "持续时间",
