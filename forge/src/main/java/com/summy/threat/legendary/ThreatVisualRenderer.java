@@ -78,7 +78,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		int color = entity.color();
 		if (entity.category() == ThreatVisualEntity.LEGENDARY && entity.role() == ThreatVisualEntity.PRIMARY) {
 			if (entity.visualId().equals("magnetic_field") || entity.visualId().equals("binding_seal")) {
-                controlGuide(entity, pose, buffers, fade);
+                if (!ControlRenderer.ready() && entity.phase()!=ThreatVisualEntity.FADING)
+                    controlGuide(entity, pose, buffers, fade);
             } else if (LegendaryActionId.COLLAPSING_HORIZON.id().equals(entity.visualId())) {
 				drawHorizon(entity, pose, buffers, color, fade);
 				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(entity.radius(),
@@ -2025,15 +2026,14 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		return BEAM;
 	}
 
-	/** 隔墙只保留低透明的预警细芯。 */
-    /** 验收用线框。虚线为预警，实线为已生效；圆心、半径取自服务端。 */
+    /** 着色器不可用时仍保留战斗提示，锁定期间不提前画地阵。 */
     private static void controlGuide(ThreatVisualEntity e, PoseStack pose, MultiBufferSource buffers, float alpha) {
         boolean field = e.visualId().equals("magnetic_field"), on = e.phase() == ThreatVisualEntity.ACTIVE;
         int color = field ? (on ? 0x49EDFF : 0x86ADFF) : (on ? 0xFFBB35 : e.flags() != 0 ? 0xFF6830 : 0xFFE492);
         var out = buffers.getBuffer(RenderType.debugQuads());
         var matrix = pose.last();
         double r = e.radius();
-        if (field || !on && e.flags() != 0) {
+        if (field) {
             for (int axis = 0; axis < (field ? 3 : 1); axis++) {
                 Vec3 last = null;
                 for (int i = 0; i <= 64; i++) {

@@ -92,17 +92,22 @@ public final class JadeSurfaceLight {
 	private static void prepare(Minecraft client, RenderLevelStageEvent event) {
 		visible.clear();
 		needsDepth = false;
+		ControlRenderer.begin();
 		if (CHECK) devCandidates = devSampled = devSurfaces = 0;
 		boolean baseline = CHECK && Boolean.getBoolean("summy_threat.jadeUnculled");
 		Vec3 eye = event.getCamera().getPosition();
 		VfxViewport view = null;
 		for (var entity : client.level.entitiesForRendering()) {
-			if (!(entity instanceof ThreatVisualEntity visual) || !isBeam(visual)
-					|| !visual.shouldRender(eye.x, eye.y, eye.z) || visual.opacity(event.getPartialTick()) <= 0F) continue;
+			if (!(entity instanceof ThreatVisualEntity visual)
+					|| !visual.shouldRender(eye.x, eye.y, eye.z) || (!ControlRenderer.handles(visual) && (!isBeam(visual) || visual.opacity(event.getPartialTick()) <= 0F))) continue;
 			if (CHECK) devCandidates++;
 			if (view == null) {
 				var scene = client.getMainRenderTarget();
 				view = new VfxViewport(eye, viewRotation(), event.getProjectionMatrix(), scene.width, scene.height);
+			}
+			if (ControlRenderer.handles(visual)) {
+				needsDepth |= ControlRenderer.collect(visual, event, view);
+				continue;
 			}
 			var item = JadeVfxView.collect(visual, event.getCamera(), event.getPartialTick(), view, baseline);
 			if (item != null) visible.add(item);
@@ -145,6 +150,7 @@ public final class JadeSurfaceLight {
 			devVisibleLights = visible.size();
 			devSkipReason = visible.isEmpty() ? "无可见贡献" : "正常";
 		}
+		ControlRenderer.render(minecraft, event, viewRotation());
 		if (visible.isEmpty()) {
 			if (!CACHE.isEmpty()) CACHE.clear();
 			if (CHECK) devCachedPatches = 0;

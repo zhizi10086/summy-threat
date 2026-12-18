@@ -6,7 +6,6 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.*;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.*;
-import net.minecraft.core.particles.ParticleTypes;
 import java.util.*;
 import java.util.function.Predicate;
 
@@ -155,7 +154,7 @@ public final class MagneticFlight {
             }
             OWNED.put(p, selected.id);
             p.setPos(point);
-            level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, point.y, point.z, 7, .08, .08, .08, .02);
+            selected.shot(p.getId(), origin, point, false);
         }
         Vec3 to = selected.anchor().subtract(p.position());
         if (to.lengthSqr() > 1e-10) p.setDeltaMovement(to.normalize().scale(speed));

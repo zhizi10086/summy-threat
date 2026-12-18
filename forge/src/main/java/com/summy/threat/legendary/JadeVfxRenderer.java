@@ -43,6 +43,7 @@ final class JadeVfxRenderer {
 		event.registerShader(new ShaderInstance(event.getResourceProvider(), id,
 				DefaultVertexFormat.POSITION), value -> shader = value);
 		JadeVfxStrokes.registerShader(event);
+		ControlRenderer.register(event);
 	}
 
 	// 在粒子之后复制世界深度，Oculus 合成后主目标的深度可能已经不是世界深度。
@@ -74,6 +75,13 @@ final class JadeVfxRenderer {
 			GlStateManager._glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, read);
 			GlStateManager._glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, draw);
 		}
+	}
+
+	static TextureTarget frameDepth(Minecraft client) {
+		var scene = client.getMainRenderTarget();
+		if (capturedLevel != client.level || depthCopy == null || depthCopy.width != scene.width
+				|| depthCopy.height != scene.height) captureDepth(client);
+		return depthCopy;
 	}
 
 	/** 只把当前帧的深度副本用于解析光场及笔触，绝不回写世界深度。 */

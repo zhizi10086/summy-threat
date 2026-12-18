@@ -290,6 +290,14 @@ public final class ThreatVisualEntity extends Entity {
 		}
 	}
 
+	// 点名动作的冻结点、有效输入和短时弹迹与代理同寿命，旁观者中途加入也能取得当前快照。
+	CompoundTag controlData() { return entityData.get(DETAILS); }
+	void controlData(CompoundTag snapshot) { entityData.set(DETAILS, snapshot); }
+	void releaseControl() {
+		entityData.set(PHASE, FADING);
+		expiresAt = level().getGameTime() + 18;
+	}
+
 	private StormSprintTrail stormTrail;
 	private FrostShieldVisualState frostShield;
 

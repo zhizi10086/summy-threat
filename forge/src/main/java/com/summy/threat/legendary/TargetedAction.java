@@ -32,7 +32,8 @@ public final class TargetedAction implements LegendaryActionInstance {
     final boolean field;
     private final ActionMath.Escape escape = new ActionMath.Escape();
     private final long started;
-    private int distant;
+    private int distant, presses;
+    private ThreatVisualEntity visual;
     private boolean active, closed;
     private Vec3 frozen, chest;
     Vec3 center;
@@ -203,19 +204,78 @@ public final class TargetedAction implements LegendaryActionInstance {
             center = active || frozen == null ? player.position() : frozen;
             if (active) ModNetwork.binding(player, id, (int) (until - now), escape.at(now), escape.side());
         }
-        // 极简演示只读本次会话，冻结后不使用玩家插值位置代替判定点。
-        SkillVisuals.show(c.owner(), ThreatVisualEntity.LEGENDARY, c.action().id(), c.action().color(), "control",
-                ThreatVisualEntity.PRIMARY, active ? ThreatVisualEntity.ACTIVE : ThreatVisualEntity.WARNING,
-                center, (float) radius, Math.min(1f, age / (float) windup), 1, frozen == null ? 0 : age >= 32 ? 2 : 1,
-                c.owner().getEyePosition().subtract(center), 3, player.getId());
+        // 用独立场地代理，施法者死亡后仍能在最后位置播完断链。进度取源刻，不依赖实体跟踪开始时间。
+        if (visual == null || visual.isRemoved()) {
+            visual = ThreatVisualEntity.spawnGround(c.level(), c.action(), center, 3, (float) radius, 0, 1);
+            if (visual != null) {
+                visual.setSkillTarget(player.getId());
+                var data = visual.controlData().copy();
+                data.putInt("caster", c.owner().getId());
+                data.putInt("windup", windup);
+                visual.controlData(data);
+            }
+        }
+        if (visual != null) {
+            if (chest != null && !visual.controlData().contains("lockX")) {
+                var data = visual.controlData().copy();
+                point(data, "lock", chest);
+                visual.controlData(data);
+            }
+            visual.refreshSkill(active ? ThreatVisualEntity.ACTIVE : ThreatVisualEntity.WARNING,
+                    center, (float) radius, age, 1, frozen == null ? 0 : age >= 32 ? 2 : 1,
+                    c.owner().getEyePosition().subtract(center), 3);
+        }
         return true;
+    }
+
+    private static void point(net.minecraft.nbt.CompoundTag data, String name, Vec3 p) {
+        data.putDouble(name + "X", p.x);
+        data.putDouble(name + "Y", p.y);
+        data.putDouble(name + "Z", p.z);
+    }
+
+    // 只同步原弹的真实折点与实伤，不按瞄准方向猜测；限制同屏弹幕的表现开销。
+    void shot(int projectile, Vec3 from, Vec3 at, boolean hit) {
+        if (visual == null || visual.isRemoved()) return;
+        var data = visual.controlData().copy();
+        var events = data.getList("shots", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        int age = (int)(ctx.level().getGameTime() - started);
+        while (!events.isEmpty() && (events.size() >= 12 || age - events.getCompound(0).getInt("at") > 8)) events.remove(0);
+        var e = new net.minecraft.nbt.CompoundTag();
+        e.putInt("at", age);
+        e.putInt("id", projectile);
+        e.putBoolean("hit", hit);
+        point(e, "p", at);
+        point(e, "from", from);
+        events.add(e);
+        data.put("shots", events);
+        visual.controlData(data);
+    }
+
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.MONITOR)
+    public static void impact(net.minecraftforge.event.entity.living.LivingDamageEvent e) {
+        if (e.getAmount() > 0 && e.getEntity() instanceof ServerPlayer p
+                && e.getSource().getDirectEntity() instanceof net.minecraft.world.entity.projectile.Projectile shot
+                && !e.getSource().is(DamageTypeTags.IS_EXPLOSION) && MagneticFlight.marked(shot, p)) {
+            var a = CLAIMS.get(p.getUUID());
+            Vec3 start = shot.position();
+            Vec3 hit = p.getBoundingBox().clip(start, start.add(shot.getDeltaMovement())).orElse(a.anchor());
+            a.shot(shot.getId(), start, hit, true);
+        }
     }
 
     public static void input(ServerPlayer player, long token, int sequence, int side) {
         var a = seal(player);
         if (a == null || a.id != token) return;
         long now = player.level().getGameTime();
-        if (a.escape.press(sequence, side, now) && a.escape.at(now) == 80) a.close();
+        if (!a.escape.press(sequence, side, now)) return;
+        if (a.visual != null) {
+            var data = a.visual.controlData().copy();
+            data.putInt("press", (int)(now - a.started));
+            data.putInt("count", ++a.presses);
+            a.visual.controlData(data);
+        }
+        if (a.escape.at(now) == 80) a.close();
     }
 
     @Override public void stop(LegendaryActionContext c, StopReason reason) { close(); }
@@ -238,7 +298,10 @@ public final class TargetedAction implements LegendaryActionInstance {
                 if (!player.hasDisconnected()) ModNetwork.binding(player, id, 0, 0, 0);
             }
         }
-        SkillVisuals.clear(ctx.owner(), ctx.action().id(), "control");
+        if (visual != null && !visual.isRemoved()) {
+            if (visual.phase() == ThreatVisualEntity.ACTIVE) visual.releaseControl();
+            else visual.discard();
+        }
     }
     static void expire(long now) {
         if (now % 40 != 0) return;
