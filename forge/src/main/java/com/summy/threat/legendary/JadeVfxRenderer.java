@@ -31,6 +31,8 @@ final class JadeVfxRenderer {
 	private static ShaderInstance shader;
 	private static TextureTarget depthCopy;
 	private static int devLastDraws;
+	private static final boolean CHECK = Boolean.getBoolean("summy_threat.jadevfxcheck");
+	private static Vector3f devLockView;
 	private static String devSkip = "尚未渲染";
 
 	private JadeVfxRenderer() { }
@@ -46,7 +48,10 @@ final class JadeVfxRenderer {
 	private static net.minecraft.client.multiplayer.ClientLevel capturedLevel;
 	private static boolean fromParticles;
 
-	static void beginFrame() { capturedLevel = null; }
+	static void beginFrame() {
+		capturedLevel = null;
+		if (CHECK) devLockView = null;
+	}
 
 	static void captureDepth(Minecraft client) {
 		RenderTarget scene = client.getMainRenderTarget();
@@ -121,14 +126,17 @@ final class JadeVfxRenderer {
 				Vector3f footView = worldToView.transformPosition(new Vector3f((float) local.x, (float) local.y, (float) local.z));
 				setVector3("FootView", footView);
 				if (ground) {
-					Vec3 target = entity.getPosition(event.getPartialTick());
+					Vec3 target = entity.jadeGround().lock(entity, event.getPartialTick());
 					Vec3 delta = target.subtract(frame.foot());
-					setVector3("TargetDelta", delta.toVector3f());
+					Vector3f targetDelta = delta.toVector3f();
+					setVector3("TargetDelta", targetDelta);
+					// 自检直接还原本帧着色器的青圈中心，与生物渲染前的模型矩阵独立比对。
+					if (CHECK) devLockView = worldToView.transformDirection(new Vector3f(targetDelta)).add(footView);
 					setVector2("GroundY", floorY(entity, target, frame.foot()), floorY(entity, frame.foot(), frame.foot()));
 					boolean first = !camera.isDetached() && camera.getEntity() != null
 							&& entity.jadeTargetId() == camera.getEntity().getId();
 					setFloat("Front", first ? 1F : 0F);
-					setFloat("Lateral", first ? -worldToView.transformDirection(delta.toVector3f()).x : 0F);
+					setFloat("Lateral", first ? -worldToView.transformDirection(targetDelta).x : 0F);
 					setFloat("Pulse", JadeVfxFrame.pulse(frame.contact()));
 				}
 				setFloat("Time", frame.time());
@@ -193,6 +201,7 @@ final class JadeVfxRenderer {
 	static String devcheckState() {
 		return "shader=" + (shader != null) + " depthCopy="
 				+ (depthCopy == null ? "none" : depthCopy.width + "x" + depthCopy.height)
+				+ (devLockView == null ? "" : " lockView=" + devLockView.x + "," + devLockView.y + "," + devLockView.z)
 				+ " depthStage=" + (fromParticles ? "particles" : "level") + " draws=" + devLastDraws + " " + JadeVfxStrokes.devcheckState() + " skip=" + devSkip;
 	}
 	private static void ensureDepthCopy(RenderTarget scene) {

@@ -31,6 +31,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 @Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID, value = Dist.CLIENT)
 public final class JadeVisualDevCheck {
     private static final boolean CHECK = Boolean.getBoolean("summy_threat.jadevfxcheck");
+    static final boolean FOLLOW_UP = Boolean.getBoolean("summy_threat.jadeFollowUp");
+    private static org.joml.Vector3f modelView;
     private static final String MASK_PROPERTY = "summy_threat.jadevfxLayer";
     private static final Queue<Capture> PENDING = new ConcurrentLinkedQueue<>();
     private static Capture current;
@@ -114,6 +116,11 @@ public final class JadeVisualDevCheck {
         }
         if (tick >= 114 && tick <= 125) target.teleportTo(306.5 + .36 * (tick - 113), 100, .5);
         if (tick >= 112 && tick <= 140) capture(tick, "move_" + tick, tick == 127 ? "ground" : "combined");
+        if (FOLLOW_UP) {
+            followUp(player, tick);
+            advance(tick);
+            return;
+        }
         if (tick == 148) {
             target.teleportTo(306.5, 100, .5);
             view(player, 302.5, 106.17, -15.5, -14.04F, .59F);
@@ -188,11 +195,81 @@ public final class JadeVisualDevCheck {
             stopActions();
             clearActors();
         }
+        advance(tick);
+    }
+
+    // 定向复验：沿用上一轮直线移动的场地和时间，再追加折返、独立施法者与远处退场。
+    private static void followUp(ServerPlayer player, int tick) {
+        if (tick >= 141 && tick <= 152) target.teleportTo(310.82 - .36 * (tick - 140), 100, .5);
+        if (tick >= 153 && tick <= 158) target.teleportTo(306.5 + .36 * (tick - 152), 100, .5);
+        if (tick >= 141 && tick <= 169) capture(tick, "turn_" + tick, tick == 155 ? "ground" : "combined");
+        if (tick == 177) target.teleportTo(306.5, 100, .5);
+        if (tick == 202) view(player, 304.02, 111.26, -4.10, -28.33F, -4.81F);
+        if (tick >= 229 && tick <= 238) capture(tick, "near_" + tick, "combined");
+        if (tick == 252) {
+            stopActions();
+            clearActors();
+            // 玩家仅扩充生命储备，不提供护甲、吸收或抗性。保留原版受击晃动和火焰。
+            player.getInventory().clearContent();
+            player.removeAllEffects();
+            player.setAbsorptionAmount(0);
+            player.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200);
+            player.setHealth(player.getMaxHealth());
+            player.serverLevel().getGameRules().getRule(GameRules.RULE_NATURAL_REGENERATION).set(false, player.server);
+            view(player, 306.5, 101.62, .5, 0, 11);
+            Zombie caster = actor(player, 300.5);
+            caster.getPersistentData().putInt(com.summy.threat.scaling.MonsterScaler.TAG_TL, 20);
+            caster.setTarget(player);
+            start(caster, player, tick);
+        }
+        if (tick == 286) capture(tick, "protected", "combined");
+        if (tick == 288) {
+            player.setInvulnerable(false);
+            player.getAbilities().invulnerable = false;
+            player.getAbilities().flying = false;
+            player.getAbilities().mayfly = false;
+            player.onUpdateAbilities();
+        }
+        if (tick == 300) view(player, 306.5, 101.62, .5, 0, 68);
+        if (tick >= 290 && tick <= 309) {
+            capture(tick, "hurt_" + tick, "combined");
+            if (tick == 294 || tick == 304) capture(tick, "control_" + tick, "off");
+        }
+        if (tick == 310) {
+            stopActions();
+            clearActors();
+            player.clearFire();
+            player.setInvulnerable(true);
+            player.getAbilities().invulnerable = true;
+            player.getAbilities().mayfly = true;
+            player.getAbilities().flying = true;
+            player.onUpdateAbilities();
+            view(player, 306.5, 106.1, -29.5, 0, 0);
+        }
+        if (tick == 325) {
+            target = actor(player, 306.5);
+            start(player, target, tick);
+        }
+        if (tick >= 514 && tick <= 523) capture(tick, "far_" + tick, "combined");
+        if (tick == 535) {
+            stopActions();
+            clearActors();
+        }
+    }
+
+    private static void advance(int tick) {
         for (Running run : actions) {
             var victim = run.context.target();
             float before = victim.getHealth();
             boolean active = run.action.tick(run.context, tick - run.start);
             if (!active && tick == run.start + 190) run.action.stop(run.context, LegendaryActionInstance.StopReason.COMPLETED);
+            if (FOLLOW_UP && victim instanceof ServerPlayer player && (tick == 282 || tick == 292 || tick == 302)) {
+                boolean immune = player.isInvulnerable() || player.getAbilities().invulnerable;
+                boolean landed = player.getHealth() < before;
+                ThreatDevCheck.checkDetailed("第一人称结算 " + tick, tick == 282 ? immune && !landed : !immune && landed,
+                        "hp=" + before + "->" + player.getHealth() + " immune=" + immune + " fire=" + player.isOnFire()
+                                + " caster=" + run.context.owner().getId() + " player=" + player.getId());
+            }
             if (tick <= 112 && (tick % 10 == 0 || victim.getHealth() != before)) {
                 ThreatDevCheck.logDetailed("JADE_SETTLE tick=" + tick + " hp=" + before + "->" + victim.getHealth()
                         + " protected=" + victim.isInvulnerable() + " at=" + victim.position());
@@ -222,9 +299,9 @@ public final class JadeVisualDevCheck {
     }
 
     // 走正式动作处理器，测试上下文允许指定无 AI 靶；显式推进年龄以便同服并发多个实例。
-    private static void start(ServerPlayer player, net.minecraft.world.entity.LivingEntity victim, int tick) {
+    private static void start(net.minecraft.world.entity.LivingEntity owner, net.minecraft.world.entity.LivingEntity victim, int tick) {
         var id = LegendaryActionId.JADE_LIGHT;
-        var context = new LegendaryActionContext(player.serverLevel(), player, victim, id, player.position(), true);
+        var context = new LegendaryActionContext((ServerLevel) owner.level(), owner, victim, id, owner.position(), true);
         var action = LegendaryActionRuntime.handlers().handler(id).orElseThrow().start(context);
         ThreatDevCheck.checkDetailed("翠玉之光启动", action != null, "tick=" + tick + " target=" + victim.getId());
         if (action != null) actions.add(new Running(context, action, tick));
@@ -287,6 +364,14 @@ public final class JadeVisualDevCheck {
         PENDING.add(new Capture(tick, label, layer));
     }
 
+    // 从目标模型即将绘制时的真实视图矩阵取原点，不重复调用待验证的锁定圈算法。
+    @SubscribeEvent
+    public static void model(net.minecraftforge.client.event.RenderLivingEvent.Pre<?, ?> event) {
+        if (FOLLOW_UP && current != null && event.getEntity() instanceof Zombie) {
+            modelView = event.getPoseStack().last().pose().getTranslation(new org.joml.Vector3f());
+        }
+    }
+
     @SubscribeEvent
     public static void onRenderTick(TickEvent.RenderTickEvent event) {
         if (!CHECK) return;
@@ -294,6 +379,7 @@ public final class JadeVisualDevCheck {
         if (event.phase == TickEvent.Phase.START) {
             sampleFrames();
             frames++;
+            modelView = null;
             current = client.level != null && client.screen == null ? PENDING.poll() : null;
             System.setProperty(MASK_PROPERTY, current == null ? "combined" : current.layer);
             return;
@@ -314,8 +400,11 @@ public final class JadeVisualDevCheck {
                 + " requestTick=" + request.tick + " gameTime=" + client.level.getGameTime()
                 + " frame=" + frames + " pack=" + pack + " phase=" + phase + " resolution=" + framebuffer.width + "x" + framebuffer.height
                 + " camera=" + camera.getPosition() + " yaw=" + camera.getYRot() + " pitch=" + camera.getXRot()
+                + (modelView == null ? "" : " modelView=" + modelView.x + "," + modelView.y + "," + modelView.z)
+                + (client.player == null ? "" : " health=" + client.player.getHealth() + " hurt=" + client.player.hurtTime
+                        + " burning=" + client.player.isOnFire())
                 + " first=" + !camera.isDetached() + " master=" + client.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER) + " " + JadeSurfaceLight.devcheckState();
-        Screenshot.grab(client.gameDirectory, "st_jade_vfx_r12_" + request.label + ".png", framebuffer,
+        Screenshot.grab(client.gameDirectory, (FOLLOW_UP ? "st_jade_vfx_r13_" : "st_jade_vfx_r12_") + request.label + ".png", framebuffer,
                 message -> ThreatDevCheck.logDetailed(evidence + " result=" + message.getString()));
     }
 

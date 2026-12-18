@@ -10,6 +10,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.summy.threat.SummyThreat;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RegisterShadersEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
@@ -26,6 +27,7 @@ final class JadeVfxStrokes {
     private static final double NEAR = .16;
     private static ShaderInstance shader;
     private static int count;
+    private static float devShardDetail;
 
     private JadeVfxStrokes() { }
 
@@ -35,8 +37,8 @@ final class JadeVfxStrokes {
                 DefaultVertexFormat.POSITION_TEX_COLOR), value -> shader = value);
     }
 
-    static void resetCount() { count = 0; }
-    static String devcheckState() { return "strokeShader=" + (shader != null) + " strokes=" + count; }
+    static void resetCount() { count = 0; devShardDetail = -1F; }
+    static String devcheckState() { return "strokeShader=" + (shader != null) + " strokes=" + count + " shardDetail=" + devShardDetail; }
 
     static void render(List<ThreatVisualEntity> entities, RenderLevelStageEvent event, Matrix4f worldToView,
                        int pixelHeight, String layer) {
@@ -58,9 +60,20 @@ final class JadeVfxStrokes {
             Vec3 local = frame.foot().subtract(camera);
             var writer = new Writer(buffer, worldToView, local, frame.opacity(), minWidth);
             if (beam) beam(writer, frame);
-            if (orb) {
-                collar(writer, frame);
-                if (frame.exit() > 0) shatter(writer, frame.exit());
+            // 球顶装饰与战斗提示独立裁切。破碎期的边界包含最远外射和落下的碎片。
+            if (orb && frame.exit() < 7.8F) {
+                Vec3 top = frame.foot().add(0, ThreatVisualEntity.JADE_BEAM_HEIGHT, 0);
+                if (event.getFrustum() == null || event.getFrustum().isVisible(
+                        new AABB(top, top).inflate(frame.exit() > 0 ? 5.6 : 1.5))) {
+                    collar(writer, frame);
+                    if (frame.exit() > 0) {
+                        // 以约 0.12 格的代表性晶片投影宽度分档。按固定编号渐隐，避免切档闪烁。
+                        double depth = Math.max(NEAR, -writer.view(new Vec3(0, ThreatVisualEntity.JADE_BEAM_HEIGHT, 0)).z);
+                        float detail = JadeVfxFrame.smooth(5, 9, .12 * pixelHeight * Math.abs(projection.m11()) / (2 * depth));
+                        devShardDetail = detail;
+                        shatter(writer, frame.exit(), detail);
+                    }
+                }
             }
             if (frame.warning()) continue;
             if (full || "contact".equals(layer)) contact(writer, frame, entity);
@@ -141,11 +154,13 @@ final class JadeVfxStrokes {
     }
 
     // 原稿 381–397：晶片在球面法向上离核，翻面只改变局部轴和可见厚度。
-    private static void shatter(Writer writer, double exit) {
+    private static void shatter(Writer writer, double exit, float detail) {
         for (int i = 0; i < 26; i++) {
+            if (detail == 0 && (i & 2) != 0) continue;
             double age = exit - .16 - .51 * rand(i + 5240);
             if (age <= 0) continue;
             double k = JadeVfxFrame.smooth(0, .38, age) * cut(1.12 + rand(i + 7921) * 1.5, 4.1 + rand(i + 2344) * 3.7, age);
+            if ((i & 2) != 0) k *= detail;
             if (k < .002) continue;
             double a = i * 2.4 + rand(i + 1732), v = rand(i + 1502) * 1.84 - .92;
             double d = .158 + (.25 + .49 * rand(i + 3147)) * age / (1 + .21 * age);
@@ -158,12 +173,15 @@ final class JadeVfxStrokes {
             writer.stroke(center.subtract(axis), center.add(axis), w, hue, k * (.9 + .25 * Math.cos(spin)), 5);
         }
         for (int i = 0; i < 39; i++) {
+            if (detail == 0 && (i & 2) != 0) continue;
             double age = exit - .25 - .46 * rand(i + 2349);
             if (age <= 0) continue;
             double a = i * 2.4 + .3 * rand(i + 4243), v = rand(4351 + i) * 1.76 - .88;
             double speed = .52 + rand(7117 + i) * .78;
             double tail = Math.max(0, age - .67 * cut(.71, 3.4, age));
             double gain = JadeVfxFrame.smooth(0, .39, age) * cut(.6, 2.8 + rand(i + 2236) * 2.1, age);
+            if ((i & 2) != 0) gain *= detail;
+            if (gain <= .001) continue;
             Vec3 head = spark(a, v, speed, age);
             writer.stroke(spark(a, v, speed, tail), head, .023, i % 2 == 1 ? MINT : LEAF, gain * .69, 1);
             writer.fleck(head, .012 + rand(2733 + i) * .014, IVORY, gain * .84);
