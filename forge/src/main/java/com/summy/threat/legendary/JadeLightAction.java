@@ -53,6 +53,7 @@ final class JadeLightAction implements LegendaryActionHandler {
 				Vec3 feet = feet(target);
 				visual.initialize(ThreatVisualEntity.LEGENDARY, LegendaryActionId.JADE_LIGHT.id(),
 						ThreatVisualEntity.BEAM, LegendaryActionId.JADE_LIGHT.color(), expiresAt);
+				visual.setJadeVisualTiming(warning, active, target.getId());
 				visual.setPos(feet.x, feet.y, feet.z);
 				visual.update(ThreatVisualEntity.WARNING, 0.0F, (float) radius, 0.0F,
 						0.0F, ThreatVisualEntity.LOCKED, Vec3.ZERO);
@@ -173,12 +174,15 @@ final class JadeLightAction implements LegendaryActionHandler {
 				if (damageTick) {
 					LivingEntity victim = chooseVictim(context, beam, hitThisCycle);
 					if (victim != null && hitThisCycle.add(victim.getUUID())) {
+						// 受击对象可能是途经者，先冻结实际接触位置，只有结算成功才发送。
+						Vec3 struck = victim.position().add(0, Math.min(1.59D, victim.getBbHeight() * .9D), 0);
 						int previous = hitCounts.getOrDefault(victim.getUUID(), 0);
 						int multiplier = LegendaryActionMath.jadeMultiplier(previous, LeaderTargeting.isPlayerSide(victim));
 						if (LegendaryActionCombat.hit(context, victim,
 								LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, 12.0D, multiplier)) {
 							hitCounts.put(victim.getUUID(), previous + 1);
 							if (burn > 0) victim.setSecondsOnFire(burn);
+							if (beam.hasVisual()) beam.visual.setJadeImpact(age - warning, struck);
 							beam.impactTicks = 5;
 							beam.intensity = Math.min(1.0F, multiplier / 12.0F);
 						}

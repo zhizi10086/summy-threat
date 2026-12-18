@@ -1,0 +1,323 @@
+package com.summy.threat.devcheck;
+
+import com.summy.threat.SummyThreat;
+import com.summy.threat.legendary.LegendaryActionContext;
+import com.summy.threat.legendary.LegendaryActionInstance;
+import com.summy.threat.legendary.LegendaryActionId;
+import com.summy.threat.legendary.LegendaryActionRuntime;
+import com.summy.threat.legendary.JadeSurfaceLight;
+import com.summy.threat.legendary.ThreatVisualEntity;
+import net.minecraft.client.CameraType;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+/** 服务器只发出拍摄请求；渲染线程在同一帧内选择图层并截图。 */
+@Mod.EventBusSubscriber(modid = SummyThreat.MOD_ID, value = Dist.CLIENT)
+public final class JadeVisualDevCheck {
+    private static final boolean CHECK = Boolean.getBoolean("summy_threat.jadevfxcheck");
+    private static final String MASK_PROPERTY = "summy_threat.jadevfxLayer";
+    private static final Queue<Capture> PENDING = new ConcurrentLinkedQueue<>();
+    private static Capture current;
+    private static Zombie target;
+    private static final java.util.List<Running> actions = new java.util.ArrayList<>();
+    private static final java.util.List<Zombie> actors = new java.util.ArrayList<>();
+    private static volatile int clock;
+    private static int perfGroup = -1;
+    private static final java.util.ArrayList<Long> intervals = new java.util.ArrayList<>();
+    private static long previous;
+    private static boolean pack;
+    private static int frames;
+    private record Running(LegendaryActionContext context, LegendaryActionInstance action, int start) { }
+
+
+    private JadeVisualDevCheck() { }
+
+    static void tick(ServerPlayer player, int tick) {
+        clock = tick;
+        ServerLevel level = player.serverLevel();
+        if (tick == 20) {
+            ThreatDevCheck.prepareWorld(player);
+            // 清理旧自检场景，整面石墙分别验证柱脚、中段和顶部受光。
+            for (int x = 292; x <= 318; x++) {
+                for (int z = -8; z <= 8; z++) {
+                    for (int y = 100; y <= 120; y++) {
+                        BlockPos position = new BlockPos(x, y, z);
+                        if (!level.isEmptyBlock(position)) level.setBlockAndUpdate(position, Blocks.AIR.defaultBlockState());
+                    }
+                }
+            }
+            for (int x = 299; x <= 314; x++) {
+                for (int y = 100; y <= 116; y++) {
+                    level.setBlockAndUpdate(new BlockPos(x, y, 3), Blocks.STONE.defaultBlockState());
+                }
+            }
+            player.setGameMode(GameType.SURVIVAL);
+            player.setInvulnerable(true);
+            var abilities = player.getAbilities();
+            abilities.invulnerable = true;
+            abilities.mayfly = true;
+            abilities.flying = true;
+            player.onUpdateAbilities();
+            player.teleportTo(level, 302.5, 104.55, -15.5, -14.04F, .59F);
+            for (var rule : java.util.List.of(GameRules.RULE_WEATHER_CYCLE, GameRules.RULE_DOMOBSPAWNING, GameRules.RULE_DAYLIGHT)) {
+                level.getGameRules().getRule(rule).set(false, player.server);
+            }
+            level.setDayTime(18000);
+            level.setWeatherParameters(6000, 0, false, false);
+            ThreatDevCheck.logDetailed("JADE_VFX_SETUP worldTime=18000 weather=clear wall=z3 target=306.5,100,0.5");
+            Minecraft.getInstance().execute(() -> {
+                Minecraft client = Minecraft.getInstance();
+                client.options.hideGui = true;
+                client.options.setCameraType(CameraType.FIRST_PERSON);
+                client.options.fov().set(52);
+                client.options.fovEffectScale().set(0D);
+            });
+        }
+        if (tick == 40) {
+            for (var entity : level.getEntities(player, player.getBoundingBox().inflate(64),
+                    value -> value instanceof net.minecraft.world.entity.monster.Enemy || value instanceof ThreatVisualEntity)) {
+                entity.discard();
+            }
+            view(player, 306.5, 106.45, -2.9, 0, 62);
+            target = actor(player, 306.5);
+            start(player, target, tick);
+        }
+        if (tick == 54 || tick == 67) capture(tick, "warning_" + tick, "combined");
+        if (tick == 76) capture(tick, "floor", "ground");
+        if (tick == 78) view(player, 304, 102.51, -4.1, -28.52F, 11);
+        if (tick == 84) capture(tick, "touch", "combined");
+        if (tick == 85) capture(tick, "touch_only", "contact");
+        if (tick == 86) capture(tick, "miss", "strike");
+        if (tick == 88) target.setInvulnerable(false);
+        if (tick >= 90 && tick <= 96) capture(tick, "hit_" + tick, "combined");
+        if (tick == 102 || tick == 103) capture(tick, "strike_" + tick, "strike");
+        if (tick == 106) {
+            target.setInvulnerable(true);
+            target.clearFire();
+            view(player, 308.5, 106.45, -3.5, 0, 57);
+        }
+        if (tick >= 114 && tick <= 125) target.teleportTo(306.5 + .36 * (tick - 113), 100, .5);
+        if (tick >= 112 && tick <= 140) capture(tick, "move_" + tick, tick == 127 ? "ground" : "combined");
+        if (tick == 148) {
+            target.teleportTo(306.5, 100, .5);
+            view(player, 302.5, 106.17, -15.5, -14.04F, .59F);
+        }
+        if (tick == 180) capture(tick, "combined", "combined");
+        if (tick == 183) setOcclusionWall(level, true);
+        if (tick == 195) capture(tick, "blocked", "combined");
+        if (tick == 196) capture(tick, "control", "off");
+        if (tick == 201) {
+            setOcclusionWall(level, false);
+            view(player, 304.02, 111.26, -4.10, -28.33F, -4.81F);
+        }
+        if (tick == 225) capture(tick, "orb", "combined");
+        if (tick >= 229 && tick <= 241) capture(tick, "exit_" + tick, "combined");
+        if (tick == 252) {
+            clearActors();
+            view(player, 306.5, 101.62, .5, 0, 11);
+            start(player, player, tick);
+        }
+        if (tick == 274 || tick == 299) capture(tick, "first_" + tick, "combined");
+        if (tick == 300) capture(tick, "first_control", "off");
+        if (tick == 312) view(player, 307.8, 101.62, .5, 0, 11);
+        if (tick == 314) capture(tick, "first_side", "combined");
+        if (tick == 323) view(player, 307.8, 101.62, .5, 0, 68);
+        if (tick == 332) capture(tick, "first_down", "combined");
+        if (tick == 342) {
+            stopActions();
+            view(player, 302.5, 106.17, -15.5, -14.04F, .59F);
+            // 各档使用相同的八个实体，避免把新增模型开销算作光束成本。
+            for (int i = 0; i < 8; i++) actor(player, 301.25 + 1.5 * i);
+        }
+        for (int i = 0; i < 4; i++) {
+            int begin = 350 + i * 125, count = new int[]{0, 1, 4, 8}[i];
+            if (tick == begin) {
+                stopActions();
+                for (int k = 0; k < count; k++) start(player, actors.get(k), tick);
+            }
+            if (tick == begin + 40) capture(tick, "perf_" + count, "combined");
+        }
+        if (tick == 850) {
+            stopActions();
+            clearActors();
+            Minecraft.getInstance().execute(() -> shaders(true));
+        }
+        if (tick == 917 || tick == 1110) {
+            stopActions();
+            clearActors();
+            target = actor(player, 306.5);
+            start(player, target, tick);
+        }
+        if (tick == 977 || tick == 1159) {
+            capture(tick, "pack_" + tick, "combined");
+            capture(tick, "pack_off_" + tick, "off");
+        }
+        if (tick == 989) setOcclusionWall(level, true);
+        if (tick == 1015) {
+            capture(tick, "pack_blocked", "combined");
+            capture(tick, "pack_blocked_control", "off");
+        }
+        if (tick == 1024) {
+            setOcclusionWall(level, false);
+            view(player, 306.5, 106.45, -2.9, 0, 62);
+        }
+        if (tick == 1045) capture(tick, "pack_floor", "combined");
+        if (tick == 1055) {
+            stopActions();
+            clearActors();
+            view(player, 302.5, 106.17, -15.5, -14.04F, .59F);
+            Minecraft.getInstance().execute(() -> shaders(false));
+        }
+        if (tick == 1180) {
+            stopActions();
+            clearActors();
+        }
+        for (Running run : actions) {
+            var victim = run.context.target();
+            float before = victim.getHealth();
+            boolean active = run.action.tick(run.context, tick - run.start);
+            if (!active && tick == run.start + 190) run.action.stop(run.context, LegendaryActionInstance.StopReason.COMPLETED);
+            if (tick <= 112 && (tick % 10 == 0 || victim.getHealth() != before)) {
+                ThreatDevCheck.logDetailed("JADE_SETTLE tick=" + tick + " hp=" + before + "->" + victim.getHealth()
+                        + " protected=" + victim.isInvulnerable() + " at=" + victim.position());
+                if (tick == 80 || tick == 90) ThreatDevCheck.checkDetailed("触地与命中分离 " + tick,
+                        tick == 80 ? before == victim.getHealth() : victim.getHealth() < before, "hp=" + victim.getHealth());
+            }
+        }
+    }
+
+    private static void view(ServerPlayer player, double x, double eyeY, double z, float yaw, float pitch) {
+        player.teleportTo(player.serverLevel(), x, eyeY - 1.62, z, yaw, pitch);
+    }
+
+    private static Zombie actor(ServerPlayer player, double x) {
+        Zombie zombie = java.util.Objects.requireNonNull(EntityType.ZOMBIE.create(player.serverLevel()));
+        zombie.moveTo(x, 100, .5, 0F, 0F);
+        zombie.setBaby(false);
+        zombie.setNoAi(true);
+        zombie.setInvulnerable(true);
+        zombie.setPersistenceRequired();
+        zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(10000);
+        zombie.getAttribute(Attributes.KNOCKBACK_RESISTANCE).setBaseValue(1);
+        player.serverLevel().addFreshEntity(zombie);
+        zombie.setHealth(zombie.getMaxHealth());
+        actors.add(zombie);
+        return zombie;
+    }
+
+    // 走正式动作处理器，测试上下文允许指定无 AI 靶；显式推进年龄以便同服并发多个实例。
+    private static void start(ServerPlayer player, net.minecraft.world.entity.LivingEntity victim, int tick) {
+        var id = LegendaryActionId.JADE_LIGHT;
+        var context = new LegendaryActionContext(player.serverLevel(), player, victim, id, player.position(), true);
+        var action = LegendaryActionRuntime.handlers().handler(id).orElseThrow().start(context);
+        ThreatDevCheck.checkDetailed("翠玉之光启动", action != null, "tick=" + tick + " target=" + victim.getId());
+        if (action != null) actions.add(new Running(context, action, tick));
+    }
+
+    private static void stopActions() {
+        for (Running run : actions) run.action.stop(run.context, LegendaryActionInstance.StopReason.CANCELLED);
+        actions.clear();
+    }
+
+    private static void clearActors() {
+        actors.forEach(Zombie::discard);
+        actors.clear();
+    }
+
+    private static void shaders(boolean enabled) {
+        if (!net.minecraftforge.fml.ModList.get().isLoaded("oculus")) return;
+        try {
+            Class<?> api = Class.forName("net.irisshaders.iris.api.v0.IrisApi");
+            Object iris = api.getMethod("getInstance").invoke(null);
+            Object config = api.getMethod("getConfig").invoke(iris);
+            Class.forName("net.irisshaders.iris.api.v0.IrisApiConfig").getMethod("setShadersEnabledAndApply", boolean.class)
+                    .invoke(config, enabled);
+            pack = (boolean) api.getMethod("isShaderPackInUse").invoke(iris);
+            ThreatDevCheck.checkDetailed("光影切换", pack == enabled, "requested=" + enabled + " active=" + pack);
+        } catch (ReflectiveOperationException | LinkageError failed) {
+            ThreatDevCheck.checkDetailed("光影切换", false, failed.toString());
+        }
+    }
+
+    // 统计同一进程内帧首到下一帧首的间隔，包含交换等待，去掉起手、截图及切换时间。
+    private static void sampleFrames() {
+        int local = clock - 350;
+        int group = local >= 0 && local < 500 && local % 125 >= 55 && local % 125 < 120 ? local / 125 : -1;
+        if (group != perfGroup) {
+            if (perfGroup >= 0) {
+                ThreatDevCheck.logDetailed("JADE_TIMES group=" + perfGroup + " ns=" + intervals + " " + JadeSurfaceLight.devcheckState());
+            }
+            intervals.clear();
+            previous = 0;
+            perfGroup = group;
+        }
+        if (group >= 0) {
+            long now = System.nanoTime();
+            if (previous != 0) intervals.add(now - previous);
+            previous = now;
+        }
+    }
+
+    private static void setOcclusionWall(ServerLevel level, boolean enabled) {
+        for (int x = 304; x <= 308; x++) {
+            for (int y = 100; y <= 114; y++) {
+                level.setBlockAndUpdate(new BlockPos(x, y, -4),
+                        (enabled ? Blocks.STONE : Blocks.AIR).defaultBlockState());
+            }
+        }
+    }
+
+    private static void capture(int tick, String label, String layer) {
+        PENDING.add(new Capture(tick, label, layer));
+    }
+
+    @SubscribeEvent
+    public static void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (!CHECK) return;
+        Minecraft client = Minecraft.getInstance();
+        if (event.phase == TickEvent.Phase.START) {
+            sampleFrames();
+            frames++;
+            current = client.level != null && client.screen == null ? PENDING.poll() : null;
+            System.setProperty(MASK_PROPERTY, current == null ? "combined" : current.layer);
+            return;
+        }
+        if (current == null || client.level == null || client.screen != null) return;
+        Capture request = current;
+        current = null;
+        var framebuffer = client.getMainRenderTarget();
+        var camera = client.gameRenderer.getMainCamera();
+        String phase = "absent";
+        for (var entity : client.level.entitiesForRendering()) {
+            if (entity instanceof ThreatVisualEntity visual && LegendaryActionId.JADE_LIGHT.id().equals(visual.visualId())) {
+                phase = visual.phase() + ":" + visual.progress() + " entity=" + visual.position() + " offset=" + visual.offset();
+                break;
+            }
+        }
+        String evidence = "JADE_VFX_CAPTURE label=" + request.label + " mask=" + request.layer
+                + " requestTick=" + request.tick + " gameTime=" + client.level.getGameTime()
+                + " frame=" + frames + " pack=" + pack + " phase=" + phase + " resolution=" + framebuffer.width + "x" + framebuffer.height
+                + " camera=" + camera.getPosition() + " yaw=" + camera.getYRot() + " pitch=" + camera.getXRot()
+                + " first=" + !camera.isDetached() + " master=" + client.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER) + " " + JadeSurfaceLight.devcheckState();
+        Screenshot.grab(client.gameDirectory, "st_jade_vfx_r12_" + request.label + ".png", framebuffer,
+                message -> ThreatDevCheck.logDetailed(evidence + " result=" + message.getString()));
+    }
+
+    private record Capture(int tick, String label, String layer) { }
+}

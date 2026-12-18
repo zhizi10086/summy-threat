@@ -26,8 +26,6 @@ import org.joml.Quaternionf;
 /** 客户端按视觉 ID 和角色绘制图元。 */
 public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntity> {
 	private static final ResourceLocation BEAM = texture("beam");
-	private static final ResourceLocation JADE_BEAM = texture("jade_beam");
-	private static final ResourceLocation JADE_ORB = texture("jade_orb");
 	private static final ResourceLocation DRAGON_WAVE = texture("dragon_lair_wave");
 	private static final ResourceLocation DECAY_WAVE = texture("decay_tide_wave");
 	private static final ResourceLocation SHARD = texture("shard");
@@ -149,33 +147,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				|| !LegendaryActionId.JADE_LIGHT.id().equals(entity.visualId())) {
 			return;
 		}
-		float impact = Mth.clamp(entity.intensity(), 0.0F, 1.0F);
-		float time = entity.tickCount + partialTick;
-		if ((entity.flags() & ThreatVisualEntity.LOCKED) != 0) {
-			drawGround(pose, buffers, RUNE, 0.7F, 0.025F, color, fade * 0.9F);
-		}
-		var offset = entity.interpolatedOffset(partialTick);
-		pose.pushPose();
-		pose.translate(offset.x(), offset.y(), offset.z());
-		// 落点环跟随光柱，锁定符文继续留在目标脚下。
-		drawRing(pose, buffers, entity.radius() * 1.5F, color, fade * 0.52F);
-		boolean warning = entity.phase() == ThreatVisualEntity.WARNING;
-		float width = warning ? 0.115F + 0.115F * entity.progress() : 0.414F + 0.138F * impact;
-		float scale = entity.radius() / (float) JadeLightAction.CONTACT_RADIUS;
-		width *= scale;
-		float alpha = (warning ? 0.26F + 0.32F * entity.progress() : 0.88F + 0.12F * impact) * fade;
-		float scroll = (time * (warning ? 0.028F : 0.065F + 0.055F * impact)) % 1.0F;
-		pose.pushPose();
-		pose.mulPose(Axis.YP.rotationDegrees(entity.angle() - entityRenderDispatcher.camera.getYRot()));
-		drawBeam(pose, buffers.getBuffer(RenderType.entityTranslucentEmissive(JADE_BEAM)),
-				width, scroll, alpha);
-		if (warning) {
-			drawBeam(pose, buffers.getBuffer(CoreLayer.TYPE), width * 0.36F, scroll, alpha * 0.28F);
-		}
-		pose.popPose();
-		float orbSize = warning ? 0.25F + 0.12F * entity.progress() : 0.67F + 0.12F * impact;
-		drawJadeOrb(pose, buffers, orbSize * scale, alpha);
-		pose.popPose();
+		// 翠玉光束移到云层与粒子之后绘制，深度缓冲仍负责遮挡不透明方块。
+		return;
 	}
 
 	private void drawBossAbility(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
@@ -706,44 +679,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 		}
 		return mesh;
-	}
-
-	private static void drawBeam(PoseStack pose, VertexConsumer buffer, float width, float scroll,
-			float alpha) {
-		pose.pushPose();
-		float height = ThreatVisualEntity.JADE_BEAM_HEIGHT;
-		float seam = height * (1.0F - scroll);
-		// V 从柱顶到地面递增。拆分接缝后亮纹随时间向下，无需采样器环绕。
-		for (int i = 0; i < 2; i++) {
-			var matrix = pose.last();
-			beamSegment(buffer, matrix, width, 0.0F, seam, 1.0F - scroll, 0.0F, alpha);
-			if (scroll > 0.0F) {
-				beamSegment(buffer, matrix, width, seam, height, 1.0F, 1.0F - scroll, alpha);
-			}
-			pose.mulPose(Axis.YP.rotationDegrees(90.0F));
-		}
-		pose.popPose();
-	}
-
-	private static void beamSegment(VertexConsumer buffer, PoseStack.Pose pose, float width,
-			float bottom, float top, float bottomV, float topV, float alpha) {
-		vertex(buffer, pose, -width, bottom, 0.0F, 0.0F, bottomV, WHITE, alpha);
-		vertex(buffer, pose, width, bottom, 0.0F, 1.0F, bottomV, WHITE, alpha);
-		vertex(buffer, pose, width, top, 0.0F, 1.0F, topV, WHITE, alpha);
-		vertex(buffer, pose, -width, top, 0.0F, 0.0F, topV, WHITE, alpha);
-	}
-
-	private void drawJadeOrb(PoseStack pose, MultiBufferSource buffers, float size, float alpha) {
-		pose.pushPose();
-		pose.translate(0.0D, ThreatVisualEntity.JADE_BEAM_HEIGHT, 0.0D);
-		pose.mulPose(entityRenderDispatcher.cameraOrientation());
-		var matrix = pose.last();
-		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(JADE_ORB));
-		vertex(buffer, matrix, -size, -size, 0.0F, 0.0F, 1.0F, WHITE, alpha);
-		vertex(buffer, matrix, size, -size, 0.0F, 1.0F, 1.0F, WHITE, alpha);
-		vertex(buffer, matrix, size, size, 0.0F, 1.0F, 0.0F, WHITE, alpha);
-		vertex(buffer, matrix, -size, size, 0.0F, 0.0F, 0.0F, WHITE, alpha);
-		pose.popPose();
 	}
 
 	private static void drawHorizon(ThreatVisualEntity entity, PoseStack pose,
@@ -2089,21 +2024,4 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	}
 
 	/** 隔墙只保留低透明的预警细芯。 */
-	private abstract static class CoreLayer extends RenderType {
-		private static final RenderType TYPE = create("summy_threat_warning_core", DefaultVertexFormat.NEW_ENTITY,
-				VertexFormat.Mode.QUADS, 256, false, true, CompositeState.builder()
-						.setShaderState(RENDERTYPE_ENTITY_TRANSLUCENT_EMISSIVE_SHADER)
-						.setTextureState(new TextureStateShard(JADE_BEAM, false, false))
-						.setTransparencyState(TRANSLUCENT_TRANSPARENCY)
-						.setDepthTestState(NO_DEPTH_TEST)
-						.setCullState(NO_CULL)
-						.setOverlayState(OVERLAY)
-						.setWriteMaskState(COLOR_WRITE)
-						.createCompositeState(false));
-
-		private CoreLayer() {
-			super("summy_threat_warning_core", DefaultVertexFormat.NEW_ENTITY, VertexFormat.Mode.QUADS,
-					256, false, true, () -> {}, () -> {});
-		}
-	}
 }

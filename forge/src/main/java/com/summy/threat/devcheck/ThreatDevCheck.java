@@ -64,6 +64,8 @@ public final class ThreatDevCheck {
 	private static final boolean WEAPON_CHECK = Boolean.getBoolean("summy_threat.weaponcheck");
 	private static final boolean MAGIC_CHECK = Boolean.getBoolean("summy_threat.magiccheck");
 	private static final boolean COMPAT_CHECK = Boolean.getBoolean("summy_threat.compatcheck");
+	private static final boolean JADE_VFX_CHECK =
+			Boolean.getBoolean("summy_threat.jadevfxcheck");
 	private static final boolean LEGENDARY_CHECK =
 			Boolean.getBoolean("summy_threat.legendarycheck");
 	private static final boolean LEGENDARY_AUTO_ONLY =
@@ -74,6 +76,7 @@ public final class ThreatDevCheck {
 	private static final int TOTAL_STOP_TICKS = 24000;
 	private static final int CLIENT_STOP_TICK = WEAPON_CHECK ? 400 : EQUIPMENT_CHECK ? 400
 			: COMPAT_CHECK ? 450
+			: JADE_VFX_CHECK ? 1240
 			: LEGENDARY_AUTO_ONLY ? 400
 			: LEGENDARY_CHECK ? 3600
 			: BETRAYAL_CHECK ? 180 : LEADER_CHECK ? 240 : MAGIC_CHECK ? 140 : 1520;
@@ -107,6 +110,10 @@ public final class ThreatDevCheck {
 		ServerPlayer player = event.getServer().getPlayerList().getPlayers().get(0);
 		serverTick++;
 		try {
+			if (JADE_VFX_CHECK) {
+				JadeVisualDevCheck.tick(player, serverTick);
+				return;
+			}
 			if (COMPAT_CHECK) {
 				return;
 			}
@@ -265,6 +272,12 @@ public final class ThreatDevCheck {
 			equipmentClientRan = true;
 			checkCompatibilityClientTooltips(client);
 		}
+		if (JADE_VFX_CHECK) {
+			if (clientTick >= CLIENT_STOP_TICK) {
+				finish(client, "翠玉之光专项结束");
+			}
+			return;
+		}
 		if (LEGENDARY_CHECK) {
 			if (clientTick >= CLIENT_STOP_TICK) {
 				finish(client, "传奇动作专项结束");
@@ -413,7 +426,7 @@ public final class ThreatDevCheck {
 				.reduce("", (left, right) -> left + "\n" + right);
 	}
 
-	private static void prepareWorld(ServerPlayer player) {
+	static void prepareWorld(ServerPlayer player) {
 		ServerLevel level = player.serverLevel();
 		// 自然刷怪需要 24 格外的黑暗平台；51x51 足够让玩家站在 y=130 时
 		// 下方平台（y=99）持续刷出怪物。

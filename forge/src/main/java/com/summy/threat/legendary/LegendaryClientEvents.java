@@ -35,6 +35,7 @@ public final class LegendaryClientEvents {
 	@SubscribeEvent
 	public static void registerDefenseShaders(RegisterShadersEvent event) throws IOException {
 		DragonScaleSurface.registerShaders(event);
+		JadeVfxRenderer.registerShader(event);
 	}
 
 	@SubscribeEvent

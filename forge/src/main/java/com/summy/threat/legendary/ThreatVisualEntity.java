@@ -224,6 +224,46 @@ public final class ThreatVisualEntity extends Entity {
 	public int flags() { return entityData.get(FLAGS); }
 	public Vector3f offset() { return entityData.get(OFFSET); }
 
+	// 阶段时长和锁定对象仅在生成时写入。命中快照复用同一个同步字段。
+	private JadeGroundTrail jadeGround;
+
+	void setJadeVisualTiming(int warning, int active, int targetId) {
+		CompoundTag data = new CompoundTag();
+		data.putInt("jade_warning", warning);
+		data.putInt("jade_active", active);
+		data.putInt("jade_target", targetId);
+		entityData.set(DETAILS, data);
+	}
+
+	void setJadeImpact(int activeTick, Vec3 at) {
+		CompoundTag data = entityData.get(DETAILS).copy();
+		data.putInt("jade_hit", activeTick);
+		data.putDouble("hit_x", at.x);
+		data.putDouble("hit_y", at.y);
+		data.putDouble("hit_z", at.z);
+		entityData.set(DETAILS, data);
+	}
+
+	int jadeTargetId() { return entityData.get(DETAILS).getInt("jade_target"); }
+
+	float jadeContactAge(float age) {
+		CompoundTag data = entityData.get(DETAILS);
+		return phase() == IMPACT && data.contains("jade_hit") ? age - data.getInt("jade_hit") : 5F;
+	}
+
+	Vec3 jadeStrike() {
+		CompoundTag data = entityData.get(DETAILS);
+		return new Vec3(data.getDouble("hit_x"), data.getDouble("hit_y"), data.getDouble("hit_z"));
+	}
+
+	JadeGroundTrail jadeGround() {
+		if (jadeGround == null) jadeGround = new JadeGroundTrail();
+		return jadeGround;
+	}
+
+	int jadeWarningTicks() { return Math.max(1, entityData.get(DETAILS).getInt("jade_warning")); }
+	int jadeActiveTicks() { return Math.max(1, entityData.get(DETAILS).getInt("jade_active")); }
+
 	void updateDetails(int[] targets, ListTag echoes) {
 		CompoundTag data = new CompoundTag();
 		if (targets.length > 0) {
@@ -314,6 +354,11 @@ public final class ThreatVisualEntity extends Entity {
 		super.tick();
 		if (level().isClientSide()) {
 			previousOffset = offset();
+			if (role() == BEAM && LegendaryActionId.JADE_LIGHT.id().equals(visualId())
+					&& (phase() == ACTIVE || phase() == IMPACT)) {
+				Vec3 foot = position().add(previousOffset.x, previousOffset.y, previousOffset.z);
+				jadeGround().sample(Math.round(progress() * jadeActiveTicks()), JadeGroundTrail.surface(level(), foot));
+			}
 			if (category() == EXIMUS && role() == PRIMARY && "storm".equals(visualId())) {
 				tickStormTrail();
 			} else if (isFrostShield() && phase() != FADING) {

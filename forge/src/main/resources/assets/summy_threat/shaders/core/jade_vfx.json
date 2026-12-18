@@ -1,0 +1,40 @@
+{
+  "vertex": "summy_threat:jade_vfx",
+  "fragment": "summy_threat:jade_vfx",
+  "attributes": ["Position"],
+  "samplers": [{ "name": "DepthSampler" }],
+  "uniforms": [
+    { "name": "InvProjMat", "type": "matrix4x4", "count": 16, "values": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] },
+    { "name": "FootView", "type": "float", "count": 3, "values": [0,0,0] },
+    { "name": "UpView", "type": "float", "count": 3, "values": [0,1,0] },
+    { "name": "ScreenSize", "type": "float", "count": 2, "values": [1,1] },
+    { "name": "PixelWorldScale", "type": "float", "count": 1, "values": [0.01] },
+    { "name": "BeamHeight", "type": "float", "count": 1, "values": [12] },
+    { "name": "Time", "type": "float", "count": 1, "values": [0] },
+    { "name": "Opacity", "type": "float", "count": 1, "values": [1] },
+    { "name": "Impact", "type": "float", "count": 1, "values": [0] },
+    { "name": "Progress", "type": "float", "count": 1, "values": [0] },
+    { "name": "Guard", "type": "float", "count": 1, "values": [0.15] },
+    { "name": "Pre", "type": "float", "count": 1, "values": [0] },
+    { "name": "Fire", "type": "float", "count": 1, "values": [0] },
+    { "name": "Warning", "type": "float", "count": 1, "values": [0] },
+    { "name": "Fading", "type": "float", "count": 1, "values": [0] },
+    { "name": "FadeElapsed", "type": "float", "count": 1, "values": [0] },
+    { "name": "EastView", "type": "float", "count": 3, "values": [0,0,0] },
+    { "name": "TargetDelta", "type": "float", "count": 3, "values": [0,0,0] },
+    { "name": "GroundY", "type": "float", "count": 2, "values": [0,0] },
+    { "name": "Lateral", "type": "float", "count": 1, "values": [0] },
+    { "name": "Front", "type": "float", "count": 1, "values": [0] },
+    { "name": "Pulse", "type": "float", "count": 1, "values": [0] },
+    { "name": "ShowGround", "type": "float", "count": 1, "values": [0] },
+    { "name": "ShowBeam", "type": "float", "count": 1, "values": [1] },
+    { "name": "ShowOrb", "type": "float", "count": 1, "values": [1] }
+  ],
+  "blend": {
+    "func": "add",
+    "srcrgb": "one",
+    "dstrgb": "one",
+    "srcalpha": "zero",
+    "dstalpha": "one"
+  }
+}

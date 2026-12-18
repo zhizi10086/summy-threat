@@ -76,7 +76,9 @@ minecraft {
 
     runs {
         client {
-            workingDirectory project.hasProperty('allcompatdev')
+            workingDirectory project.hasProperty('jadevfxcheck')
+                    ? project.file('run/vfx-jade')
+                    : project.hasProperty('allcompatdev')
                     ? project.file('run/compat/all-final')
                     : project.hasProperty('allcoredev')
                     ? project.file('run/compat/all-core-final')
@@ -97,7 +99,7 @@ minecraft {
             if (project.hasProperty('devcheck') || project.hasProperty('betrayalcheck')
                     || project.hasProperty('leadercheck') || project.hasProperty('equipmentcheck')
                     || project.hasProperty('magiccheck') || project.hasProperty('weaponcheck')
-                    || project.hasProperty('compatcheck')
+                    || project.hasProperty('compatcheck') || project.hasProperty('jadevfxcheck')
                     || project.hasProperty('legendarycheck')
                     || project.hasProperty('legendaryautocheck')) {
                 property 'summy_threat.devcheck', 'true'
@@ -131,6 +133,14 @@ minecraft {
             if (project.hasProperty('compatcheck')) {
                 property 'summy_threat.compatcheck', 'true'
                 args '--quickPlaySingleplayer', 'st_check'
+            }
+            if (project.hasProperty('jadevfxcheck')) {
+                property 'summy_threat.jadevfxcheck', 'true'
+                environment 'ALSOFT_DRIVERS', 'null'
+                if (project.hasProperty('jadeHiddenAgent')) {
+                    jvmArgs '--add-exports=java.base/jdk.internal.org.objectweb.asm=ALL-UNNAMED',
+                            "-javaagent:${project.property('jadeHiddenAgent')}"
+                }
             }
             if (project.hasProperty('legendarycheck')) {
                 property 'summy_threat.legendarycheck', 'true'
