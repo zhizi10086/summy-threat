@@ -44,7 +44,7 @@ final class SealStrokes extends ControlBrush {
     private Vec3 spiral(double f,int side){return lift(rad(f*1.98+t*.11+side*1.54,.66+.12*sin(f*5)),.28+1.66*f);}
     private void palms() {
         double converge=sm(23,32.4,t),g=a.power,charge=g*sm(11,27,t),pulse=charge*(.32+.68*a.peak);
-        Vec3 center=lift(a.hand.lerp(a.other,.5),.44*(1-a.raised)).lerp(a.hand,converge);
+        Vec3 center=lift(a.focus,.44*(1-a.raised)*(1-converge));
         int hue=mix(LILAC,0xffab3d,converge);
         for(int s=-1;s<=1;s+=2) {
             Vec3 hand=s<0?a.hand:a.other;
@@ -91,7 +91,7 @@ final class SealStrokes extends ControlBrush {
         double curl=.088*sin(2.15*p+.4-flow*.4)+.048*sin(p*5.6+.37*flow)+.02*sin(p*14.5-flow*.7);
         double loop=exp(-pow((f-.69)*6,2)),shift=w*(.065*cos(p*2.74+flow*.35)+.08*k*cos(angle));
         double h=w*(.14+.19*sin(p*1.39-flow*.15)+.135*cos(angle*1.3)*k+curl*(.55+bend));
-        return lift(a.hand.lerp(a.goal,f).add(a.side.scale(shift*(.19+.81*bend)))
+        return lift(a.focus.lerp(a.goal,f).add(a.side.scale(shift*(.19+.81*bend)))
                 .add(a.forward.scale(-.16*loop*sin(9*p+.2*flow)*bend)),h*(.18+.82*bend)+.15*loop*cos(9*p+.2*flow)*bend);
     }
     private double guard(double f) {
@@ -100,12 +100,12 @@ final class SealStrokes extends ControlBrush {
     private void bridge() {
         double front=clamp((t-32.4)/1.6),decay=sm(1.2,10,u),power=sm(32.4,32.9,t)*cut(3.7,9.7,u);
         double flash=power*cut(.45,4.1,u);
-        glow(a.hand,1.35,0xffa14b,flash*.55);glow(a.hand,.54,0xffa14b,flash*.86);halo(a.hand,.23,.22,MILK,flash*1.3,4);
+        glow(a.focus,1.35,0xffa14b,flash*.55);glow(a.focus,.54,0xffa14b,flash*.86);halo(a.focus,.23,.22,MILK,flash*1.3,4);
         if(a.active&&u<6.4) {
-            burst(a.hand,u,16,.89,6.4,6581,GOLD);
+            burst(a.focus,u,16,.89,6.4,6581,GOLD);
             for(int k=0;k<3;k++)for(int i=0;i<18;i++) {
                 double f=i/18.,angle=k*TAU/3+1.76*f+.15*u,r=(.126+.52*ease(u/5))*(1+.057*sin(angle*6-.45*u));
-                ray(a.hand.add(screen(angle,r)),a.hand.add(screen(angle+.105,r)),.037,LILAC,
+                ray(a.focus.add(screen(angle,r)),a.focus.add(screen(angle+.105,r)),.037,LILAC,
                         .58*sin(f*PI)*sm(0,.92,u)*cut(1.6,5.3,u),false);
             }
         }
@@ -291,7 +291,10 @@ final class SealStrokes extends ControlBrush {
         return lift(rad(f*TAU*1.14+.46,1.085-.26*sm(.06,.36,f)+.06*sin(f*12)),.092+1.38*sm(.02,.91,f)+.14*sin(f*7.4));
     }
     private Vec3 tether(int j,double f) {
-        return lift(corner(j).lerp(new Vec3(j==0||j==3?-.54:.54,0,j<2?-.18:.18),f),.04+f*f*.7+.42*f+.035*pin*sin(f*5));
+        // 链条从方阵角点斜向连接躯干中心，并在中段低于端点弦线自然下垂。
+        Vec3 torsoAnchor = a.goal.add(0, .38, 0);
+        Vec3 path = corner(j).lerp(torsoAnchor, f);
+        return lift(path, -.24 * sin(PI * f) + .035 * pin * sin(f * 5));
     }
     private void chains() {
         for(int j=0;j<32;j++)groundChain(j);

@@ -10,7 +10,7 @@ import static java.lang.Math.*;
 final class ControlFrame {
     final ThreatVisualEntity entity;
     final boolean field, guard, active, cheap, body, caster, bridge;
-    final Vec3 center, eye, hand, other, goal, forward, side, right, up, look;
+    final Vec3 center, eye, focus, hand, other, goal, forward, side, right, up, look;
     final double t, age, rel, radius, height, power, warning, peak, strength, film, pin, boom, raised;
     final VfxViewport.Rect area;
     final CompoundTag data;
@@ -38,22 +38,28 @@ final class ControlFrame {
         center = player == null || (!field && !active && e.flags()!=0) ? e.position()
                 : position(player, partial).add(0, field ? height : 0, 0);
         eye = camera.getPosition().subtract(center);
-        guard = field ? eye.length() < e.radius() : player == camera.getEntity() && !camera.isDetached();
+        guard = field ? eye.length() < e.radius() : player == camera.getEntity() && (!camera.isDetached() || eye.lengthSqr() < 5);
         cheap = eye.lengthSqr() > 36*36 || net.minecraft.client.Minecraft.getInstance().options.particles().get()
                 == net.minecraft.client.ParticleStatus.MINIMAL;
         right = new Vec3(camera.getLeftVector()).scale(-1);
         up = new Vec3(camera.getUpVector());
         look = new Vec3(camera.getLookVector());
         goal = data.contains("lockX") ? point(data,"lock") : new Vec3(0, height, 0);
-        Vec3 head = owner == null ? new Vec3(e.offset()) : position(owner,partial).add(0,owner.getEyeHeight(),0).subtract(center);
+        // 多部件龙用头部实体，其他模型以眼位为准；未跟踪施法者时使用服务端眼位快照。
+        Entity part = owner instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon ? dragon.head : owner;
+        Vec3 head = part == null ? new Vec3(e.offset()) : position(part,partial)
+                .add(0,part == owner ? part.getEyeHeight() : part.getBbHeight() * .5,0).subtract(center);
         Vec3 aim = goal.subtract(head).multiply(1,0,1);
         forward = aim.lengthSqr() < 1e-5 ? new Vec3(0,0,1) : aim.normalize();
         side = new Vec3(forward.z,0,-forward.x);
         raised = field ? sm(0,30,t)*cut(40,51,t) : sm(1,26,t)*cut(33,46,t);
-        double scale = owner == null ? 1 : min(2.5,max(.52,owner.getBbHeight()/2.9));
-        Vec3 palms = head.add(forward.scale((.89+.135*raised)*scale)).add(0,(-.72+.79*raised)*scale,0);
-        hand = palms.subtract(side.scale(.704*scale));
-        other = palms.add(side.scale(.704*scale));
+        double scale = part == null ? 1 : min(2.5,max(.52,part.getBbHeight()/2.9));
+        // 双侧只作蓄光；达到峰值时统一收束在头部前上方，光源和引线不再偏到假想手掌。
+        double reach = part == null ? .65 : min(2.4,part.getBbWidth()*.5 + .28*scale);
+        focus = head.add(forward.scale(reach)).add(0,.22*scale,0);
+        double spread = (field ? cut(24,39,t) : cut(23,32,t))*.65*scale;
+        hand = focus.subtract(side.scale(spread));
+        other = focus.add(side.scale(spread));
         peak = sm(27,32,t)*cut(32,34,t);
         power = field ? sm(0,19,t)*(.46+.53*sm(15,39,t))*cut(40,47,t)
                 : sm(0,8,t)*(.34+.33*sm(13,30,t)+.33*peak)*cut(32,34,t);
@@ -66,9 +72,9 @@ final class ControlFrame {
         double margin = field ? max(radius+1.6, 5.4) : 4;
         var base = view.box(center,margin,margin,margin);
         body = base.visible();
-        var source = power > 0 ? view.box(center.add(palms),5*scale,5*scale,5*scale) : VfxViewport.Rect.EMPTY;
+        var source = power > 0 ? view.box(center.add(focus),5*scale,5*scale,5*scale) : VfxViewport.Rect.EMPTY;
         caster = source.visible();
-        Vec3 span = hand.subtract(goal).scale(.5);
+        Vec3 span = focus.subtract(goal).scale(.5);
         bridge = !field && t>32.4 && t<45 && rel<0 && view.box(center.add(goal).add(span),
                 abs(span.x)+2,abs(span.y)+2,abs(span.z)+2).visible();
         area = base.union(source);

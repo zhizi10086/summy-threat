@@ -70,7 +70,7 @@ final class ControlRenderer {
                 if (!rect.visible()) continue;
                 if (a.field) MagneticStrokes.flashes(a);
                 vector(surface,"center",a.eye.scale(-1));
-                vector(surface,"owner",a.hand.subtract(a.eye));
+                vector(surface,"owner",a.focus.subtract(a.eye));
                 vector(surface,"touch",a.touch.subtract(a.eye));
                 vector(surface,"impact",a.impact.subtract(a.eye));
                 surface.safeGetUniform("TimeData").set((float)a.t,(float)a.radius,a.guard?1f:0f,(float)a.height);

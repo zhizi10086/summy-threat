@@ -109,6 +109,7 @@ public final class ThreatDevCheck {
 			return;
 		}
 		ServerPlayer player = event.getServer().getPlayerList().getPlayers().get(0);
+		if (CONTROL_CHECK && ControlDevCheck.waitingForScene(serverTick)) return;
 		serverTick++;
 		try {
 			if (CONTROL_CHECK) { ControlDevCheck.tick(player, serverTick); return; }
@@ -239,6 +240,13 @@ public final class ThreatDevCheck {
 		}
 	}
 
+    @SubscribeEvent
+    public static void onControlRender(TickEvent.RenderTickEvent event) {
+        if (ENABLED && CONTROL_CHECK && event.phase == TickEvent.Phase.END) {
+            ControlDevCheck.captureHud(Minecraft.getInstance());
+        }
+    }
+
 	@SubscribeEvent
 	public static void onClientTick(TickEvent.ClientTickEvent event) {
 		if (!ENABLED || event.phase != TickEvent.Phase.END) {
@@ -264,7 +272,10 @@ public final class ThreatDevCheck {
 		clientTick++;
         if (CONTROL_CHECK) {
             ControlDevCheck.client(client);
-            if (serverTick > 765 || clientTick > 1450) finish(client, "双动作专项结束");
+            if (serverTick > 765 || clientTick > 1450) {
+                ControlDevCheck.finish();
+                finish(client, "双动作专项结束");
+            }
             return;
         }
 		if (EQUIPMENT_CHECK && clientTick >= 300 && !equipmentClientRan) {

@@ -162,7 +162,8 @@ public final class TargetedAction implements LegendaryActionInstance {
         return live();
     }
 
-    Vec3 anchor() { return player.position().add(0, player.getBbHeight() * 0.58, 0); }
+    // 锁链视觉目标锚定人物几何中心，避免指向手臂或肩侧。
+    Vec3 anchor() { return player.position().add(0, player.getBbHeight() * 0.5, 0); }
 
     @Override public boolean tick(LegendaryActionContext c, int ignored) {
         long now = c.level().getGameTime();
@@ -275,11 +276,12 @@ public final class TargetedAction implements LegendaryActionInstance {
             data.putInt("count", ++a.presses);
             a.visual.controlData(data);
         }
-        if (a.escape.at(now) == 80) a.close();
+        if (a.escape.at(now) == 80) a.close(true);
     }
 
     @Override public void stop(LegendaryActionContext c, StopReason reason) { close(); }
-    private void close() {
+    private void close() { close(false); }
+    private void close(boolean escaped) {
         if (closed) return;
         closed = true;
         UUID key = player.getUUID();
@@ -295,7 +297,8 @@ public final class TargetedAction implements LegendaryActionInstance {
             RECOVERY.put(key, now + 40);
             if (!field) {
                 IMMUNITY.put(key, now + ctx.parameters().ticks("immunity_ticks", 240));
-                if (!player.hasDisconnected()) ModNetwork.binding(player, id, 0, 0, 0);
+                // 终包沿用进度字段：仅主动挣脱带满条，到期和中断均不得触发成功反馈。
+                if (!player.hasDisconnected()) ModNetwork.binding(player, id, 0, escaped ? 80 : 0, 0);
             }
         }
         if (visual != null && !visual.isRemoved()) {
