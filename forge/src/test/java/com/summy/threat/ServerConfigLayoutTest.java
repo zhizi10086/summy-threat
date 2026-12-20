@@ -90,12 +90,16 @@ class ServerConfigLayoutTest {
 				"rewards", "equipment", "compatibility", "potions");
 		assertEquals(groups, List.copyOf(spec.valueMap().keySet()));
 		assertEquals(groups, ThreatConfigApi.groups());
-		assertEquals(972, ThreatConfigApi.snapshot().size());
-		assertEquals(7, ThreatConfigApi.keys("skills.legendary_actions.magnetic_field").size());
+		assertEquals(974, ThreatConfigApi.snapshot().size());
+		assertEquals(8, ThreatConfigApi.keys("skills.legendary_actions.magnetic_field").size());
 		assertTrue(ThreatConfigApi.keys("skills.legendary_actions.magnetic_field")
 				.contains("skills.legendary_actions.magnetic_field.mod_projectiles"));
-        assertEquals(6, ThreatConfigApi.keys("skills.legendary_actions.binding_seal").size());
+        assertEquals(7, ThreatConfigApi.keys("skills.legendary_actions.binding_seal").size());
+		assertEquals(1.0D, ThreatConfigApi.defaultValue("skills.legendary_actions.magnetic_field.weight"));
+		assertEquals(1.0D, ThreatConfigApi.defaultValue("skills.legendary_actions.binding_seal.weight"));
 		assertEquals(List.of("difficulty.mode", "difficulty.no_mercy", "difficulty.max_tl", "difficulty.global_tl"), ThreatConfigApi.keys("difficulty"));
+		assertEquals(1.0D, ThreatConfigApi.defaultValue("skills.legendary_actions.magnetic_field.weight"));
+		assertEquals(1.0D, ThreatConfigApi.defaultValue("skills.legendary_actions.binding_seal.weight"));
 		assertTrue(ThreatConfigApi.keys("generation.player_challenge_factor")
 				.contains("generation.player_challenge_factor.boss.mod_boss_ids"));
 		assertTrue(ThreatConfigApi.keys("skills.boss_abilities.general")

@@ -1,7 +1,9 @@
 package com.summy.threat.legendary;
 
+import com.summy.threat.Config;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.RandomSource;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -10,6 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LegendaryActionStateDataTest {
+	@BeforeAll
+	static void initializeConfigSpec() {
+		Config.SPEC.getSpec();
+	}
+
 	@Test
 	void selectionIsPersistentAndDoesNotReroll() {
 		CompoundTag data = new CompoundTag();
@@ -20,6 +27,25 @@ class LegendaryActionStateDataTest {
 
 		assertEquals(first, second);
 		assertEquals(first, LegendaryActionStateData.selection(data));
+	}
+
+	@Test
+	void naturalAssignmentCanSelectBothNewActionsAndKeepsEachSelection() {
+		boolean magneticDrawn = false;
+		boolean bindingDrawn = false;
+		RandomSource random = RandomSource.create(42L);
+		for (int draw = 0; draw < 1000; draw++) {
+			CompoundTag data = new CompoundTag();
+			LegendaryActionId selected = LegendaryActionStateData.ensureSelection(
+					data, LegendaryBossProfile.genericBoss(), random);
+			assertTrue(LegendaryActionPool.eligible(LegendaryBossProfile.genericBoss()).contains(selected));
+			assertEquals(selected, LegendaryActionStateData.ensureSelection(
+					data, LegendaryBossProfile.genericBoss(), random));
+			magneticDrawn |= selected == LegendaryActionId.MAGNETIC_FIELD;
+			bindingDrawn |= selected == LegendaryActionId.BINDING_SEAL;
+		}
+		assertTrue(magneticDrawn);
+		assertTrue(bindingDrawn);
 	}
 
 	@Test

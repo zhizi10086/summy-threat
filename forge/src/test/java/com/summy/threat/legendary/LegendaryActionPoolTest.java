@@ -13,11 +13,25 @@ class LegendaryActionPoolTest {
 	@Test
 	void bossProfilesExposeExpectedPools() {
 		assertTrue(LegendaryActionPool.eligible(LegendaryBossProfile.none()).isEmpty());
-		assertEquals(7, LegendaryActionPool.eligible(LegendaryBossProfile.genericBoss()).size());
-		assertEquals(10, LegendaryActionPool.eligible(LegendaryBossProfile.enderDragon()).size());
-		assertEquals(8, LegendaryActionPool.eligible(LegendaryBossProfile.wither()).size());
-		assertEquals(8, LegendaryActionPool.eligible(LegendaryBossProfile.warden()).size());
-		assertEquals(9, LegendaryActionPool.eligible(LegendaryBossProfile.dragonBoss()).size());
+		assertEquals(9, LegendaryActionPool.eligible(LegendaryBossProfile.genericBoss()).size());
+		assertEquals(12, LegendaryActionPool.eligible(LegendaryBossProfile.enderDragon()).size());
+		assertEquals(10, LegendaryActionPool.eligible(LegendaryBossProfile.wither()).size());
+		assertEquals(10, LegendaryActionPool.eligible(LegendaryBossProfile.warden()).size());
+		assertEquals(11, LegendaryActionPool.eligible(LegendaryBossProfile.dragonBoss()).size());
+	}
+
+	@Test
+	void targetedLegendaryActionsAreNaturallyEligibleForBosses() {
+		for (LegendaryBossProfile profile : List.of(
+				LegendaryBossProfile.genericBoss(), LegendaryBossProfile.enderDragon(),
+				LegendaryBossProfile.wither(), LegendaryBossProfile.warden(),
+				LegendaryBossProfile.dragonBoss())) {
+			List<LegendaryActionId> eligible = LegendaryActionPool.eligible(profile);
+			assertTrue(eligible.contains(LegendaryActionId.MAGNETIC_FIELD));
+			assertTrue(eligible.contains(LegendaryActionId.BINDING_SEAL));
+		}
+		assertFalse(LegendaryActionPool.eligible(LegendaryBossProfile.none())
+				.contains(LegendaryActionId.MAGNETIC_FIELD));
 	}
 
 	@Test
@@ -45,8 +59,15 @@ class LegendaryActionPoolTest {
 		LegendaryBossProfile profile = LegendaryBossProfile.enderDragon();
 		List<LegendaryActionId> eligible = LegendaryActionPool.eligible(profile);
 		RandomSource random = RandomSource.create(42L);
-		for (int i = 0; i < 100; i++) {
-			assertTrue(eligible.contains(LegendaryActionPool.roll(profile, random)));
+		boolean magneticDrawn = false;
+		boolean bindingDrawn = false;
+		for (int i = 0; i < 1000; i++) {
+			LegendaryActionId rolled = LegendaryActionPool.roll(profile, random);
+			assertTrue(eligible.contains(rolled));
+			magneticDrawn |= rolled == LegendaryActionId.MAGNETIC_FIELD;
+			bindingDrawn |= rolled == LegendaryActionId.BINDING_SEAL;
 		}
+		assertTrue(magneticDrawn, "Magnetic Field should be reachable through the natural weighted roll");
+		assertTrue(bindingDrawn, "Fourfold Seal should be reachable through the natural weighted roll");
 	}
 }

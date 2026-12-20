@@ -30,7 +30,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Map;
 
-/** 逐项启动 12 个传奇动作并核对关键可观察结果。 */
+/** 逐项启动 14 个传奇动作并核对关键可观察结果。 */
 public final class LegendaryActionDevCheck {
 	private static final boolean AUTO_ONLY =
 			Boolean.getBoolean("summy_threat.legendaryautoonly");
@@ -46,9 +46,11 @@ public final class LegendaryActionDevCheck {
 			LegendaryActionId.DRAGON_LAIR_PULSE,
 			LegendaryActionId.DRAGONFALL_EDICT,
 			LegendaryActionId.DECAY_TIDE,
-			LegendaryActionId.ECHO_SENTENCE);
+			LegendaryActionId.ECHO_SENTENCE,
+			LegendaryActionId.MAGNETIC_FIELD,
+			LegendaryActionId.BINDING_SEAL);
 	private static final int START_DELAY = 20;
-	private static final int ACTION_INTERVAL = 220;
+	private static final int ACTION_INTERVAL = 300;
 	private static final int AUTO_START = START_DELAY + ACTION_INTERVAL * ACTIONS.size();
 	private static final double TEST_HEALTH = 10_000.0D;
 
@@ -124,7 +126,7 @@ public final class LegendaryActionDevCheck {
 			client.options.hideGui = true;
 			client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
 		});
-		ThreatDevCheck.logDetailed("传奇动作专项：12 项顺序测试开始");
+		ThreatDevCheck.logDetailed("传奇动作专项：14 项顺序测试开始");
 	}
 
 	private static void startAction(ServerPlayer player, int actionIndex) {
@@ -436,6 +438,6 @@ public final class LegendaryActionDevCheck {
 			client.options.setCameraType(previousCameraType == null
 					? CameraType.FIRST_PERSON : previousCameraType);
 		});
-		ThreatDevCheck.logDetailed("传奇动作专项：12 项顺序测试结束");
+		ThreatDevCheck.logDetailed("传奇动作专项：14 项顺序测试结束");
 	}
 }

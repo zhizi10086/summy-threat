@@ -124,6 +124,7 @@ public final class LegendaryActionConfig {
 		VALUES.define(builder, "magnetic_field", "radius", "球形捕获半径（格）。", 4.5D, 0.25D, 16D);
 		VALUES.define(builder, "magnetic_field", "cooldown_ticks", "力场结束后开始计时（刻）。", 600, 0, 12000);
 		VALUES.define(builder, "magnetic_field", "retry_ticks", "预警失败后重试间隔（刻）。", 100, 0, 12000);
+		VALUES.define(builder, "magnetic_field", "weight", "自然抽取权重。0 不参与新抽取。", LegendaryActionId.MAGNETIC_FIELD.weight(), 0.0D, 100.0D);
 		builder.pop();
 		builder.push("binding_seal");
 		VALUES.define(builder, "binding_seal", "range", "索敌距离（格）。", 24D, 1D, 48D);
@@ -132,6 +133,7 @@ public final class LegendaryActionConfig {
 		VALUES.define(builder, "binding_seal", "immunity_ticks", "解除后免疫再次缚印的时间（刻）。", 240, 0, 12000);
 		VALUES.define(builder, "binding_seal", "vulnerability", "禁锢时常规战斗伤害增幅。0.15 = 15%。", 0.15D, 0D, 3D);
 		VALUES.define(builder, "binding_seal", "cooldown_ticks", "从起手开始计时（刻）。", 600, 0, 12000);
+		VALUES.define(builder, "binding_seal", "weight", "自然抽取权重。0 不参与新抽取。", LegendaryActionId.BINDING_SEAL.weight(), 0.0D, 100.0D);
 		builder.pop();
 		builder.push("echo_sentence");
 		VALUES.define(builder, "echo_sentence", "cooldown_ticks", "两次起手的最短间隔（刻）。", 600, 0, 12000);

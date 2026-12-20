@@ -5,10 +5,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TargetedActionTest {
-    @Test void manualSkillsDoNotEnterNaturalPool() {
+    @Test void targetedSkillsEnterNaturalPoolAndKeepTargetedSelection() {
         var pool = LegendaryActionPool.eligible(LegendaryBossProfile.genericBoss());
-        assertEquals(7, pool.size());
-        assertFalse(pool.stream().anyMatch(LegendaryActionId::targetedOnly));
+        assertEquals(9, pool.size());
+        assertTrue(pool.contains(LegendaryActionId.MAGNETIC_FIELD));
+        assertTrue(pool.contains(LegendaryActionId.BINDING_SEAL));
+        assertTrue(LegendaryActionId.MAGNETIC_FIELD.targetedOnly());
+        assertTrue(LegendaryActionId.BINDING_SEAL.targetedOnly());
     }
     @Test void sweptSphere() {
         assertEquals(.2, ActionMath.entry(new Vec3(-24.5,0,0), new Vec3(100,0,0),4.5),1e-8);
