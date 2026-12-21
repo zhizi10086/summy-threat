@@ -1,5 +1,6 @@
 package com.summy.threat.leader;
 
+import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.combat.ArmorPenetration;
 import com.summy.threat.combat.ArmorShred;
 import com.summy.threat.combat.SkillHostility;
@@ -349,7 +350,7 @@ public final class LeaderActiveEffects {
 				TECTONIC.put(owner.getUUID(), cast);
 			}
 			if (elapsed >= 0L && now < cast.triggerTick()) {
-				LeaderVisuals.tectonicWarning(owner, cast.point(), elapsed, cast.windup(), cast.radius());
+				tectonicVisual(owner, cast, ThreatVisualEntity.WARNING);
 			}
 			if (now >= cast.triggerTick()) {
 				resolveTectonic(owner, cast);
@@ -368,7 +369,7 @@ public final class LeaderActiveEffects {
 		TECTONIC.put(owner.getUUID(), new TectonicCast(now + windup, target, point, params.get(DAMAGE, 120),
 				windup, radius, params.get("movement_slow_ratio", 0.30D), params.ticks("slow_duration_ticks", 40)));
 		READY.put(cooldownKey(owner, LeaderAbilityId.TECTONIC_RUPTURE), now + params.ticks(COOLDOWN, 160));
-		LeaderVisuals.tectonicWarning(owner, point, 0L, windup, radius);
+		tectonicVisual(owner, TECTONIC.get(owner.getUUID()), ThreatVisualEntity.WARNING);
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, point, SoundEvents.POINTED_DRIPSTONE_LAND, 0.85F, 0.65F);
 		}
@@ -578,7 +579,7 @@ public final class LeaderActiveEffects {
 							params.get(RADIUS, 5), windup, duration, params.ticks("hit_interval_ticks", 20),
 							params.get("movement_slow_ratio", 0.20D)));
 			READY.put(cooldownKey(owner, LeaderAbilityId.COLLAPSE_FIELD), now + params.ticks(COOLDOWN, 240));
-			LeaderVisuals.collapseWarning(owner, point, 0L, windup, params.get(RADIUS, 5));
+			collapseVisual(owner, COLLAPSE.get(owner.getUUID()), ThreatVisualEntity.WARNING);
 			if (owner.level() instanceof ServerLevel level) {
 				LeaderVisuals.play(level, point, SoundEvents.DEEPSLATE_BREAK, 0.8F, 0.6F);
 			}
@@ -590,8 +591,7 @@ public final class LeaderActiveEffects {
 			return;
 		}
 		if (now < state.warningEnd()) {
-			long elapsed = now - (state.warningEnd() - state.windup());
-			LeaderVisuals.collapseWarning(owner, state.point(), elapsed, state.windup(), state.radius());
+			collapseVisual(owner, state, ThreatVisualEntity.WARNING);
 			return;
 		}
 		List<LivingEntity> targets = targetsAt(owner, state.point(), state.radius());
@@ -615,15 +615,28 @@ public final class LeaderActiveEffects {
 			state = state.next();
 			COLLAPSE.put(owner.getUUID(), state);
 			if (owner.level() instanceof ServerLevel level) {
-				LeaderVisuals.collapsePulse(level, state.point());
 				if ((now - state.warningEnd()) % 40L == 0L) {
 					LeaderVisuals.play(level, state.point(), SoundEvents.GRAVEL_HIT,
 							0.55F, 0.55F);
 				}
 			}
 		}
-		LeaderVisuals.collapseField(owner, state.point(), now - state.warningEnd(),
-				now - (state.nextDamage() - state.interval()), state.duration(), state.radius());
+		collapseVisual(owner, state, ThreatVisualEntity.ACTIVE);
+	}
+
+	// 短亮表示场地检查。减速和实际命中仍由服务器逐目标判断。
+	private static void collapseVisual(LivingEntity owner, CollapseState state, byte phase) {
+		var id = LeaderAbilityId.COLLAPSE_FIELD;
+		SkillVisuals.ground(owner, ThreatVisualEntity.LEADER, id.id(), id.color(), "main", phase,
+				state.point(), state.radius(), state.warningEnd() - state.windup(), state.windup(),
+				state.duration(), state.interval(), Vec3.ZERO, 1, 0);
+	}
+
+	private static void tectonicVisual(LivingEntity owner, TectonicCast cast, byte phase) {
+		var id = LeaderAbilityId.TECTONIC_RUPTURE;
+		SkillVisuals.ground(owner, ThreatVisualEntity.LEADER, id.id(), id.color(), "main", phase,
+				cast.point(), cast.radius(), cast.triggerTick() - cast.windup(), cast.windup(),
+				1, 1, Vec3.ZERO, 1, TECTONIC_TRACK_TICKS);
 	}
 
 	private static void showRay(LivingEntity owner, RayCast cast) {
@@ -817,7 +830,7 @@ public final class LeaderActiveEffects {
 						TECTONIC_SLOW, SLOW_NAME, -cast.slow());
 			}
 		}
-		LeaderVisuals.tectonicImpact(owner, cast.point(), cast.radius());
+		tectonicVisual(owner, cast, ThreatVisualEntity.IMPACT);
 		LeaderVisuals.play(level, cast.point(), SoundEvents.GENERIC_EXPLODE, 0.95F, 0.6F);
 		LeaderVisuals.play(level, cast.point(), SoundEvents.GRAVEL_BREAK, 0.8F, 0.55F);
 	}

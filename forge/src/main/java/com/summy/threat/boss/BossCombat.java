@@ -391,6 +391,12 @@ public final class BossCombat {
 	}
 
 	private static void showCast(LivingEntity owner, Cast cast, long now, byte phase, Vec3 offset) {
+		if (cast.ability == BossAbilityId.COLLAPSE_MARK) {
+			// 起手投影即最终圆心；内扣只影响纹样，不改变判定或目标位置。
+			SkillVisuals.ground(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "cast", phase,
+					cast.origin, cast.reach, cast.start, (int) (cast.impact - cast.start), 1, 1, Vec3.ZERO, 1, 0);
+			return;
+		}
 		float progress = (float) (now - cast.start) / Math.max(1L, cast.impact - cast.start);
 		if (cast.ability.exclusiveGuard()) {
 			showExclusiveGuard(owner, cast.ability, phase, Math.min(1.0F, progress));

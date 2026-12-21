@@ -33,8 +33,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation CLOUD = texture("cloud");
 	private static final ResourceLocation DIRECTION = texture("direction_strip");
 	private static final ResourceLocation CRACK = texture("crack");
-	private static final ResourceLocation COLLAPSE_MARK_CRACK = texture("ground_crack_a");
-	private static final ResourceLocation TECTONIC_RUPTURE_CRACK = texture("ground_crack_b_v2");
 	private static final ResourceLocation BRANCHED_GROUND_CRACK = texture("ground_crack_c");
 	private static final ResourceLocation ARMOR_BREAKER_CHIP = texture("armor_breaker_chip");
 	private static final ResourceLocation SECTOR = texture("sector");
@@ -67,6 +65,14 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	@Override
 	public void render(ThreatVisualEntity entity, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int packedLight) {
+		if (GroundRenderer.handles(entity)) {
+			if (!GroundRenderer.ready() && entity.controlData().contains("start")) {
+				var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
+				var frame = new GroundFrame(entity, camera, partialTick, null, .001);
+				new GroundStrokes(frame, buffers.getBuffer(RenderType.lightning()), pose.last().pose()).draw();
+			}
+			return;
+		}
 		if (FieldRenderer.handles(entity)) {
 			if (!FieldRenderer.ready() && entity.controlData().contains("start")) {
 				var camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
@@ -177,13 +183,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.90F);
 				float wave = warning ? Mth.lerp(entity.progress(), 0.38F, 0.94F) : 0.98F;
 				drawRing(pose, buffers, radius * wave, warning ? color : 0xFFF0C7, fade * 0.82F);
-			}
-			case "collapse_mark" -> {
-				float radius = entity.radius();
-				drawAuraRim(pose, buffers, radius, 0.035F, time, 0, color, fade * 0.90F);
-				float markRadius = radius * (warning ? Mth.lerp(entity.progress(), 0.80F, 0.34F) : 0.68F);
-				drawGround(pose, buffers, warning ? RUNE : COLLAPSE_MARK_CRACK, markRadius, 0.050F,
-						warning ? color : 0xFFDBA2, fade * (warning ? 0.56F : 0.94F));
 			}
 			case "gravity_tether" -> {
 				if (entity.role() == ThreatVisualEntity.BEAM) {
@@ -1161,16 +1160,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		var offset = entity.interpolatedOffset(partialTick);
 		float time = entity.moteTime(partialTick);
 		switch (entity.visualId()) {
-			case "tectonic_rupture" -> {
-				drawGround(pose, buffers, RUNE, radius * 0.53F, 0.026F, color, fade * 0.70F);
-				drawAuraRim(pose, buffers, radius, 0.036F, time, 0, color, fade * 0.84F);
-				if (warning) {
-					drawRing(pose, buffers, radius * Mth.lerp(progress, 0.93F, 0.60F), color, fade * 0.56F);
-				} else {
-					drawGround(pose, buffers, TECTONIC_RUPTURE_CRACK, radius, 0.051F, color, fade);
-					drawColumn(pose, buffers, 1.20F, 4.3F, color, fade * 0.89F);
-				}
-			}
 			case "armor_breaker" -> drawArmorBreaker(entity, pose, buffers, partialTick, progress, fade, warning);
 			case "prowler_laser_lock" -> drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time);
 			case "gravity_pulse" -> {
@@ -1202,23 +1191,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 								entity.intensity() + 0.30F, 0.0F, 0.21F, 0.0F,
 								i < entity.flags() ? 0x8B6431 : 0xFFF0AE, fade);
 					}
-				}
-			}
-			case "collapse_field" -> {
-				float flash = warning ? progress * 0.25F : Mth.clamp(entity.intensity(), 0.0F, 1.0F);
-				drawAuraRim(pose, buffers, radius, 0.042F, time, 8, color, fade * (0.66F + flash * 0.30F));
-				drawGround(pose, buffers, BRANCHED_GROUND_CRACK, radius * 0.85F, 0.033F, color,
-						fade * (0.23F + flash * 0.49F));
-				if (!warning) {
-					for (int i = 0; i < 4; i++) {
-						float angle = Mth.TWO_PI * i / 4.0F;
-						pose.pushPose();
-						pose.translate(Mth.cos(angle) * radius * 0.94F, 0.03D, Mth.sin(angle) * radius * 0.94F);
-						drawColumn(pose, buffers, 0.29F, 1.35F + flash * 0.35F, color, fade * 0.43F);
-						pose.popPose();
-					}
-					drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.30D, radius), 0, 14,
-							partialTick, color, fade * 0.78F, 2.0F, false);
 				}
 			}
 			default -> { }
@@ -1369,26 +1341,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					}
 				}
 			}
-			case "shock" -> {
-				if (entity.role() == ThreatVisualEntity.PRIMARY) {
-					int count = entity.flags();
-					for (int index = 1; index <= count; index++) {
-						float distance = index / (float) count;
-						float signal = Mth.clamp((progress - distance * 0.69F) * 3.3F, 0.0F, 1.0F);
-						pose.pushPose();
-						pose.translate(offset.x() * distance, offset.y() * distance, offset.z() * distance);
-						drawShockWarning(pose, buffers, radius, signal * 0.60F, time, color, fade, 0.023F);
-						pose.popPose();
-					}
-				} else if (warning) {
-					drawShockWarning(pose, buffers, radius, progress, time, color, fade, 0.033F);
-				} else {
-					// 柱体伤害窗口可调，首次爆闪仍按实际经过的刻数衰减。
-					float age = progress * entity.flags() + (entity.phase() == ThreatVisualEntity.FADING
-							? entity.fadeElapsed(partialTick) : partialTick);
-					drawShockBurst(pose, buffers, radius, offset.y(), age, time, color, fade);
-				}
-			}
 			case "guardian" -> drawAuraRim(pose, buffers, radius, 0.036F, time, 8, color, fade * 0.67F);
 			default -> { }
 		}
@@ -1397,54 +1349,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static float flameLatitudeFade(float height) {
 		float distance = Math.abs(height);
 		return 1.0F - distance * distance * (3.0F - 2.0F * distance);
-	}
-
-	private static void drawShockWarning(PoseStack pose, MultiBufferSource buffers, float radius, float progress,
-			float time, int color, float fade, float y) {
-		// 路径中的裂纹保持分段，当前即将爆发的落点才出现亮边和浅色裂芯。
-		int bright = progress > 0.58F ? 0xFFE5AA : color;
-		drawGround(pose, buffers, CRACK, radius * 0.95F, y, bright, fade * (0.37F + 0.58F * progress));
-		if (progress > 0.45F) {
-			drawAuraRim(pose, buffers, radius, y + 0.013F, time, 0, bright, fade * (progress - 0.45F) * 1.65F);
-		}
-	}
-
-	private static void drawShockBurst(PoseStack pose, MultiBufferSource buffers, float radius, float height,
-			float age, float time, int color, float fade) {
-		float flash = Mth.clamp(1.0F - age / 6.0F, 0.0F, 1.0F);
-		drawAuraRim(pose, buffers, radius, 0.055F, time, 0, color, fade * (0.66F + flash * 0.29F));
-		drawGround(pose, buffers, CRACK, radius * 0.97F, 0.043F, flash > 0.20F ? 0xFFF1C5 : color,
-				fade * (0.32F + flash * 0.66F));
-		if (flash <= 0.0F) {
-			return;
-		}
-		float expansion = 1.0F - flash;
-		drawAuraRim(pose, buffers, radius * Mth.lerp(expansion, 0.42F, 1.0F), 0.095F,
-				time, 0, 0xFFF3CB, fade * flash);
-		// 不同高度的扇面从裂口向外掀起；尖端透明，地面爆闪为主。
-		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHELL));
-		var matrix = pose.last();
-		for (int ray = 0; ray < 9; ray++) {
-			float angle = ray * Mth.TWO_PI / 9.0F + 0.15F * (ray % 3);
-			float x = Mth.cos(angle);
-			float z = Mth.sin(angle);
-			float base = radius * (0.20F + 0.18F * expansion);
-			float edge = radius * (0.40F + 0.51F * expansion);
-			float top = height * (0.42F + 0.25F * (ray % 4) / 3.0F + 0.25F * expansion);
-			float width = radius * (0.16F + 0.045F * (ray % 3));
-			float alpha = fade * flash;
-			shockVertex(buffer, matrix, x * base + z * width, 0.07F, z * base - x * width, 0xFFE3AB, 0.80F * alpha);
-			shockVertex(buffer, matrix, x * base - z * width, 0.07F, z * base + x * width, color, 0.66F * alpha);
-			shockVertex(buffer, matrix, x * edge - z * width * 0.24F, top * 0.54F,
-					z * edge + x * width * 0.24F, 0xFFC27C, 0.50F * alpha);
-			shockVertex(buffer, matrix, x * edge + z * width * 0.10F, top,
-					z * edge - x * width * 0.10F, 0xFFE0B2, 0.008F * alpha);
-		}
-	}
-
-	private static void shockVertex(VertexConsumer buffer, PoseStack.Pose matrix, float x, float y, float z,
-			int color, float alpha) {
-		vertex(buffer, matrix, x, y, z, 115.5F / 128, 81.5F / 128, color, alpha);
 	}
 
 	private static void drawStormTracking(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,

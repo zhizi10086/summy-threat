@@ -1106,7 +1106,7 @@ public final class EximusArchetypeEffects {
 						number(id, "push_strength"), number(id, "lift_strength"));
 				SHOCK.put(owner.getUUID(), state);
 				SHOCK_READY.put(owner.getUUID(), now + params.ticks(COOLDOWN, ticks(id, COOLDOWN)));
-				showShockPath(owner, state, 0.0F);
+				showShockPath(owner, state, 0);
 				if (owner.level() instanceof ServerLevel level) {
 					level.playSound(null, owner.getX(), owner.getY(), owner.getZ(),
 							SoundEvents.RAVAGER_ROAR, SoundSource.HOSTILE, 0.6F, 1.3F);
@@ -1116,13 +1116,8 @@ public final class EximusArchetypeEffects {
 		}
 		root(owner, true);
 		long elapsed = now - state.start;
-		if (elapsed < state.windup) {
-			showShockPath(owner, state, elapsed / (float) state.windup);
-			return;
-		}
-		if (elapsed == state.windup) {
-			SkillVisuals.finish(owner, EximusArchetype.SHOCK.id(), "path");
-		}
+		showShockPath(owner, state, elapsed);
+		if (elapsed < state.windup) return;
 		for (int i = 0; i < state.columns; i++) {
 			long columnStart = state.windup + (long) i * state.columnInterval;
 			long blastAt = columnStart + state.columnWindup;
@@ -1130,16 +1125,10 @@ public final class EximusArchetypeEffects {
 				continue;
 			}
 			Vec3 point = state.origin.add(state.direction.scale(state.range / state.columns * (i + 1)));
-			if (elapsed < blastAt) {
-				showShockColumn(owner, i, point, state, ThreatVisualEntity.WARNING,
-						Math.max(0L, elapsed - columnStart) / (float) state.columnWindup);
-				continue;
-			}
+			if (elapsed < blastAt) continue;
 			if (owner.level() instanceof ServerLevel level && state.burst.add(i)) {
 				shockBurst(level, point);
 			}
-			byte phase = elapsed < blastAt + 2L ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE;
-			showShockColumn(owner, i, point, state, phase, (elapsed - blastAt) / (float) state.columnActive);
 			for (LivingEntity target : targetsAt(owner, point, state.radius)) {
 				if (!state.hit.add(target.getUUID() + "#" + i)) {
 					continue;
@@ -1164,26 +1153,15 @@ public final class EximusArchetypeEffects {
 		}
 	}
 
-	private static void showShockPath(LivingEntity owner, ShockState state, float progress) {
-		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.SHOCK.id(), EximusArchetype.SHOCK.color(),
-				"path", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING, state.origin, (float) state.radius,
-				progress, 1.0F, state.columns, state.direction.scale(state.range), 2);
+	// 整路只保留一个代理；单点的最后一次合法判伤包含 columnActive 当刻。
+	private static void showShockPath(LivingEntity owner, ShockState state, long elapsed) {
+		SkillVisuals.ground(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.SHOCK.id(), EximusArchetype.SHOCK.color(),
+				"path", elapsed < state.windup ? ThreatVisualEntity.WARNING : ThreatVisualEntity.ACTIVE,
+				state.origin, state.radius, state.start, state.windup, state.columnActive + 1, state.columnInterval,
+				state.direction.scale(state.range), state.columns, state.columnWindup);
 	}
 
-	private static void showShockColumn(LivingEntity owner, int index, Vec3 point, ShockState state, byte phase, float progress) {
-		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.SHOCK.id(), EximusArchetype.SHOCK.color(),
-				"column_" + index, ThreatVisualEntity.MARKER, phase, point, (float) state.radius,
-				progress, 1.0F, state.columnActive, new Vec3(0.0D, 2.6D, 0.0D), 2);
-	}
-
-	/** 柱体由代理绘制，现有音效和首次爆发碎屑继续播放。 */
 	private static void shockBurst(ServerLevel level, Vec3 point) {
-		level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.STONE.defaultBlockState()),
-				point.x, point.y + 0.1D, point.z, 6, 0.6D, 0.1D, 0.6D, 0.01D);
-		level.sendParticles(ParticleTypes.CRIT, point.x, point.y + 0.35D, point.z,
-				12, 0.8D, 0.2D, 0.8D, 0.02D);
-		level.sendParticles(ParticleTypes.CLOUD, point.x, point.y + 0.15D, point.z,
-				6, 0.7D, 0.1D, 0.7D, 0.02D);
 		level.playSound(null, point.x, point.y, point.z,
 				SoundEvents.GENERIC_EXPLODE, SoundSource.HOSTILE, 0.35F, 1.5F);
 	}

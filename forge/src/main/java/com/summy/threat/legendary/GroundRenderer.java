@@ -1,0 +1,101 @@
+package com.summy.threat.legendary;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.*;
+import com.summy.threat.SummyThreat;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraftforge.client.event.RegisterShadersEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import org.joml.Matrix4f;
+
+/** 地表按场次裁剪。震荡整路一次提交，另三种技能共用原稿的分色遮罩、岩面及尘层。 */
+final class GroundRenderer {
+    private static final ArrayList<GroundFrame> frames=new ArrayList<>();
+    private static final ResourceLocation[] masks={texture("field_noise"),texture("fracture_0"),texture("fracture_1"),texture("fracture_2")};
+    private static ShaderInstance light, rock;
+    private GroundRenderer() {}
+    private static ResourceLocation texture(String name) {
+        return ResourceLocation.fromNamespaceAndPath(SummyThreat.MOD_ID,"textures/effect/"+name+".png");
+    }
+    static void register(RegisterShadersEvent event) {
+        light=rock=null;
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),ResourceLocation.fromNamespaceAndPath(
+                    SummyThreat.MOD_ID,"ground_light"),DefaultVertexFormat.POSITION),s->light=s);
+            event.registerShader(new ShaderInstance(event.getResourceProvider(),ResourceLocation.fromNamespaceAndPath(
+                    SummyThreat.MOD_ID,"ground_rock"),DefaultVertexFormat.POSITION_TEX_COLOR),s->rock=s);
+        } catch(IOException e) {SummyThreat.LOGGER.warn("地裂材质不可用，保留基础提示",e);}
+    }
+    static boolean handles(ThreatVisualEntity v) {
+        return v.role()==ThreatVisualEntity.PRIMARY && switch(v.visualId()) {
+            case "shock" -> v.category()==ThreatVisualEntity.EXIMUS;
+            case "tectonic_rupture","collapse_field" -> v.category()==ThreatVisualEntity.LEADER;
+            case "collapse_mark" -> v.category()==ThreatVisualEntity.BOSS;
+            default -> false;
+        };
+    }
+    static void begin() {frames.clear();}
+    static boolean pending() {return !frames.isEmpty();}
+    static boolean ready() {return light!=null && RayRenderer.inkReady();}
+    static boolean collect(ThreatVisualEntity v, RenderLevelStageEvent event,VfxViewport view) {
+        if(!ready() || !v.controlData().contains("start"))return false;
+        double pixel=1.85/Math.abs(event.getProjectionMatrix().m11())/Minecraft.getInstance().getMainRenderTarget().height;
+        var a=new GroundFrame(v,event.getCamera(),event.getPartialTick(),view,pixel);
+        if(a.fade<=0 || !a.area.visible())return false;
+        frames.add(a);return true;
+    }
+    private static void param(String key,double x,double y,double z,double w) {
+        light.safeGetUniform(key).set((float)x,(float)y,(float)z,(float)w);
+    }
+    static void surfaces(Minecraft mc,BufferBuilder b,int depth,Matrix4f clip,float lens) {
+        if(!pending())return;
+        var scene=mc.getMainRenderTarget();
+        RenderSystem.setShader(()->light);
+        light.setSampler("DepthSampler",depth);
+        light.safeGetUniform("InvClip").set(new Matrix4f(clip).invert());
+        light.safeGetUniform("size").set((float)scene.width,(float)scene.height);
+        frames.sort(Comparator.comparingDouble(a->a.distance));
+        boolean low=mc.options.particles().get()==net.minecraft.client.ParticleStatus.MINIMAL;
+        int n=0;
+        for(var a:frames) {
+            a.quality=low || n>=6 || a.distance>48?2:n>=3 || a.distance>30?1:0;
+            n++;
+            light.setSampler("grain",mc.getTextureManager().getTexture(masks[a.type+1]).getId());
+            var p=a.o.subtract(a.eye);
+            light.safeGetUniform("origin").set((float)p.x,(float)p.y,(float)p.z);
+            light.safeGetUniform("drift").set((float)a.axis.x,0F,(float)a.axis.z);
+            param("Shape",a.radius,a.count,a.step*1.3/a.radius,a.charge);
+            param("Scene",a.guard,lens,a.guard==1?1:0,0);
+            param("Mode",a.type,a.t>=a.charge?1:0,a.interval<6?1:0,a.type<0?a.quality:a.quality==2?1:0);
+            if(a.type<0) {
+                param("Time",a.t,a.wind,a.charge,a.prep*20+Math.max(0,a.age));
+                param("Heat",a.interval,a.duration,a.fade,0);
+            } else {
+                param("Time",a.t,a.age,a.rem,1-a.fade);
+                param("Heat",a.flash,a.danger?1:0,a.pulse?1:0,a.prep);
+            }
+            RayRenderer.quad(b,a.area);
+        }
+    }
+    static void strokes(BufferBuilder b) {
+        for(var a:frames)new GroundStrokes(a,b,null).draw();
+    }
+    static void rocks(BufferBuilder b,Matrix4f clip) {
+        if(!pending() || rock==null)return;
+        RenderSystem.setShader(()->rock);
+        rock.safeGetUniform("ClipMatrix").set(clip);
+        for(int pass=0;pass<2;pass++) {
+            RenderSystem.depthMask(pass==0);
+            b.begin(VertexFormat.Mode.TRIANGLES,DefaultVertexFormat.POSITION_TEX_COLOR);
+            for(var a:frames)if(a.type>=0 && a.quality<2)new GroundDebris(a,b).draw(pass==1);
+            var mesh=b.endOrDiscardIfEmpty();
+            if(mesh!=null)BufferUploader.drawWithShader(mesh);
+        }
+        frames.clear();
+    }
+}

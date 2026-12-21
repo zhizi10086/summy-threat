@@ -2,7 +2,6 @@ package com.summy.threat.leader;
 
 import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
-import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -10,15 +9,13 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
 
 /** 区域首领技能的表现同步、瞬时粒子和音效。 */
 public final class LeaderVisuals {
 	private static final float CORE_SCALE = 1.65F;
-	private static final DustParticleOptions BLOCK_DUST =
-			new DustParticleOptions(new Vector3f(0.48F, 0.38F, 0.27F), 1.2F);
+
 
 	private LeaderVisuals() {
 	}
@@ -38,20 +35,6 @@ public final class LeaderVisuals {
 			return 0.0D;
 		}
 		return id.aura() ? LeaderSkillConfig.number(id.id(), "radius") : 0.0D;
-	}
-
-	static void tectonicWarning(LivingEntity owner, Vec3 point, long elapsed, int windup, double radius) {
-		warning(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, (float) radius, elapsed, windup, Vec3.ZERO);
-	}
-
-	static void tectonicImpact(LivingEntity owner, Vec3 point, double radius) {
-		impact(owner, LeaderAbilityId.TECTONIC_RUPTURE, point, (float) radius, 0, Vec3.ZERO);
-		if (owner.level() instanceof ServerLevel level) {
-			level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.COARSE_DIRT.defaultBlockState()),
-					point.x, point.y + 0.15D, point.z, 12, 2.0D, 0.25D, 2.0D, 0.04D);
-			level.sendParticles(ParticleTypes.CRIT,
-					point.x, point.y + 0.25D, point.z, 8, 1.4D, 0.3D, 1.4D, 0.04D);
-		}
 	}
 
 	static void armorWarning(LivingEntity owner, LivingEntity target, long elapsed, int windup) {
@@ -142,24 +125,6 @@ public final class LeaderVisuals {
 					owner.getX(), owner.getY() + 0.35D, owner.getZ(),
 					14, 2.2D, 0.35D, 2.2D, 0.03D);
 		}
-	}
-
-	static void collapseWarning(LivingEntity owner, Vec3 point, long elapsed, int windup, double radius) {
-		warning(owner, LeaderAbilityId.COLLAPSE_FIELD, point, (float) radius, elapsed,
-				windup, Vec3.ZERO);
-	}
-
-	static void collapseField(LivingEntity owner, Vec3 point, long elapsed, long sincePulse, int duration, double radius) {
-		float pulse = 1.0F - progress(sincePulse, 6);
-		show(owner, LeaderAbilityId.COLLAPSE_FIELD, ThreatVisualEntity.ACTIVE,
-				point, (float) radius, progress(elapsed, duration), pulse, 0, Vec3.ZERO, 3);
-	}
-
-	static void collapsePulse(ServerLevel level, Vec3 point) {
-		level.sendParticles(BLOCK_DUST,
-				point.x, point.y + 0.15D, point.z, 12, 3.6D, 0.2D, 3.6D, 0.025D);
-		level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, Blocks.COARSE_DIRT.defaultBlockState()),
-				point.x, point.y + 0.1D, point.z, 8, 3.0D, 0.15D, 3.0D, 0.02D);
 	}
 
 	static void finish(LivingEntity owner, LeaderAbilityId id) {

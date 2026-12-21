@@ -100,6 +100,32 @@ public final class SkillVisuals {
 		v.controlData(tag);
 	}
 
+	/** 路径或圆域共用一份快照。只在追踪点变化时重发坐标，固定后不使用实体网络插值。 */
+	public static void ground(LivingEntity owner, byte category, String id, int color, String slot, byte phase,
+			Vec3 point, double radius, long start, int wind, int duration, int interval,
+			Vec3 path, int count, int charge) {
+		show(owner, category, id, color, slot, ThreatVisualEntity.PRIMARY, phase, point, (float) radius,
+				Math.min(1F, (owner.level().getGameTime() - start) / (float) Math.max(1, wind)),
+				1F, count, path, phase == ThreatVisualEntity.IMPACT ? 5 : 3);
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot(id, slot));
+		if (v == null) return;
+		var old = v.controlData();
+		if (old.contains("start") && old.getLong("start") == start && old.getDouble("x") == point.x
+				&& old.getDouble("y") == point.y && old.getDouble("z") == point.z) return;
+		var data = new net.minecraft.nbt.CompoundTag();
+		data.putInt("owner", owner.getId());
+		data.putLong("start", start);
+		data.putDouble("x", point.x);
+		data.putDouble("y", point.y);
+		data.putDouble("z", point.z);
+		data.putInt("wind", wind);
+		data.putInt("duration", duration);
+		data.putInt("interval", interval);
+		data.putInt("charge", charge);
+		v.controlData(data);
+	}
+
 	public static void finish(LivingEntity owner, String id, String slot) {
 		var owned = OWNED.get(owner);
 		var visual = owned == null ? null : owned.get(new Slot(id, slot));

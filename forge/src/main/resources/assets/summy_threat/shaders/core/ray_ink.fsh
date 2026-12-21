@@ -16,5 +16,17 @@ void main(){
  vec2 q=vec2(coord.x*2.-1.,coord.y);g=bell(length(q)*1.84)*(.52+.48*hash(floor(q*13.)));
  }else if(kind==4.){g=bell(coord.y*2.4)*smoothstep(0.,.27,min(coord.x,1.-coord.x));}
  if(kind==5.)g=1.;
+ if(kind==6.){ // 非对称晶片，单侧亮棱和斜切面分别随翻转扫过视线。
+  float x=coord.x,y=coord.y;
+  float ridge=min(x/.32,(1.-x)/.68),edge=ridge-abs(y+.22*x-.10);
+  float facet=smoothstep(-.04,.02,y+.41*x-.18);
+  g=smoothstep(-.08,.045,edge)*(.46+.36*facet+.56*cut(.0,.135,edge));
+ }
+ if(kind==7.){
+  vec2 q=vec2(coord.x*2.-1.,coord.y);vec2 m=abs(q);
+  if(max(m.x,m.y)>.93||m.y+.49*m.x>1.145)discard;
+  float face=q.y>abs(q.x)*.49-.27?1.24:q.x<0.?.37:.68;
+  g=(.73+.36*hash(floor(q*4.)))*face;
+ }
  col=vec4(rgba.rgb*rgba.a*g,0.);
 }

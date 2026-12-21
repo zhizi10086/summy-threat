@@ -62,7 +62,7 @@ final class RayRenderer {
         BufferUploader.drawWithShader(b.end());
     }
     static void render(Minecraft mc,RenderLevelStageEvent event,Matrix4f rotation) {
-        if (frames.isEmpty() && !FieldRenderer.pending()) return;
+        if (frames.isEmpty() && !FieldRenderer.pending() && !GroundRenderer.pending()) return;
         var scene=mc.getMainRenderTarget();
         var depth=JadeVfxRenderer.frameDepth(mc);
         var prev=RenderSystem.getShader();
@@ -86,6 +86,7 @@ final class RayRenderer {
             scene.bindWrite(true);
             RenderSystem.disableCull(); RenderSystem.depthMask(false);
             RenderSystem.disableDepthTest(); RenderSystem.enableBlend();
+            GroundRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip,1/Math.abs(event.getProjectionMatrix().m11()));
             FieldRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip,1/Math.abs(event.getProjectionMatrix().m11()));
             if (!frames.isEmpty()) {
                 RenderSystem.setShader(()->light);
@@ -116,6 +117,7 @@ final class RayRenderer {
             try {
                 b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
                 FieldRenderer.strokes(b);
+                GroundRenderer.strokes(b);
                 // 只对本帧可见的附属笔触限预算。每束的轴芯、截点、受光和判伤保持独立。
                 int detailed = frames.size() <= 2 ? 2 : 1;
                 if (frames.size() > 2) frames.sort(PRIORITY);
@@ -127,6 +129,8 @@ final class RayRenderer {
                 }
                 var mesh=b.endOrDiscardIfEmpty();
                 if (mesh!=null) BufferUploader.drawWithShader(mesh);
+                // 最后画岩面，只在私有深度副本内自遮挡，不改写世界深度。
+                GroundRenderer.rocks(b,clip);
             } finally {
                 depth.bindWrite(false);
                 attach(depth.getColorTextureId());
