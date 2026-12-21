@@ -55,7 +55,18 @@ public final class LegendaryActionDevCheck {
 	private static final double TEST_HEALTH = 10_000.0D;
 
 	private static boolean initialized;
-	private static boolean finished;
+	// 服务端完成最后一项断言及场景恢复后才通知客户端，避免两端计时不同步时提前退出。
+	private static volatile boolean finished;
+	private static int completedActions;
+
+	static boolean complete() {
+		return finished;
+	}
+
+	static int timeoutTicks() {
+		// 预留自动段与加载卡顿的时间；此上限只判失败，不作为完成条件。
+		return (AUTO_ONLY ? START_DELAY : AUTO_START) + 1200;
+	}
 	private static int currentAction = -1;
 	private static double baseX;
 	private static double baseY;
@@ -126,7 +137,8 @@ public final class LegendaryActionDevCheck {
 			client.options.hideGui = true;
 			client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
 		});
-		ThreatDevCheck.logDetailed("传奇动作专项：14 项顺序测试开始");
+		ThreatDevCheck.logDetailed("传奇动作专项：" + (AUTO_ONLY ? "仅自动段" : ACTIONS.size() + " 项顺序测试") + "开始");
+		player.serverLevel().setDayTime(18000L);
 	}
 
 	private static void startAction(ServerPlayer player, int actionIndex) {
@@ -165,8 +177,9 @@ public final class LegendaryActionDevCheck {
 			player.teleportTo(level, baseX + 6.0D, baseY, baseZ, 0.0F, 0.0F);
 		} else if (action == LegendaryActionId.DOOM_CLOCK && phase == 20) {
 			player.teleportTo(level, baseX + 10.0D, baseY, baseZ, 0.0F, 0.0F);
-		} else if (action == LegendaryActionId.DRAGON_LAIR_PULSE && phase == 45) {
-			player.teleportTo(level, baseX, baseY, baseZ + 6.0D, 0.0F, 0.0F);
+		} else if (action == LegendaryActionId.DRAGON_LAIR_PULSE && phase == 20) {
+			// 预警期就站到对角线，避开四波正交缺口，不在首波到达时传送。
+			player.teleportTo(level, baseX + 4.0D, baseY, baseZ - 4.0D, 0.0F, 0.0F);
 		} else if (action == LegendaryActionId.DRAGONFALL_EDICT && phase == 20) {
 			player.teleportTo(level, baseX, baseY + 11.0D, baseZ, 0.0F, 0.0F);
 			player.setNoGravity(true);
@@ -236,6 +249,7 @@ public final class LegendaryActionDevCheck {
 				ThreatDevCheck.checkDetailed("传奇动作 " + action.id() + " 淡出后清理视觉代理",
 						visualProxies(level, action).isEmpty(), "visual remains");
 			}
+			completedActions++;
 			ThreatDevCheck.logDetailed("LEGENDARY_DONE action=" + action.id());
 		}
 	}
@@ -417,7 +431,6 @@ public final class LegendaryActionDevCheck {
 		if (finished) {
 			return;
 		}
-		finished = true;
 		MinecraftForge.EVENT_BUS.unregister(DAMAGE);
 		player.level().getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(previousDoMobSpawning, player.server);
 		player.setInvulnerable(previousInvulnerable);
@@ -438,6 +451,10 @@ public final class LegendaryActionDevCheck {
 			client.options.setCameraType(previousCameraType == null
 					? CameraType.FIRST_PERSON : previousCameraType);
 		});
-		ThreatDevCheck.logDetailed("传奇动作专项：14 项顺序测试结束");
+		int expected = AUTO_ONLY ? 0 : ACTIONS.size();
+		ThreatDevCheck.checkDetailed("传奇动作顺序段完整", completedActions == expected,
+				"completed=" + completedActions + "/" + expected);
+		ThreatDevCheck.logDetailed("传奇动作专项结束");
+		finished = true;
 	}
 }

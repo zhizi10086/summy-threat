@@ -69,8 +69,6 @@ public final class ThreatDevCheck {
 			Boolean.getBoolean("summy_threat.jadevfxcheck");
 	private static final boolean LEGENDARY_CHECK =
 			Boolean.getBoolean("summy_threat.legendarycheck");
-	private static final boolean LEGENDARY_AUTO_ONLY =
-			Boolean.getBoolean("summy_threat.legendaryautoonly");
 	// 主菜单阶段要留给玩家创建/选择 DevCheckWorld 的时间；30 秒会在世界创建前
 	// 就把客户端关掉，因此这里放宽到 10 分钟，总运行上限放宽到 20 分钟。
 	private static final int IDLE_STOP_TICKS = 12000;
@@ -78,8 +76,6 @@ public final class ThreatDevCheck {
 	private static final int CLIENT_STOP_TICK = WEAPON_CHECK ? 400 : EQUIPMENT_CHECK ? 400
 			: COMPAT_CHECK ? 450
 			: JADE_VFX_CHECK ? (JadeVisualDevCheck.CULL_CHECK ? 1490 : JadeVisualDevCheck.FOLLOW_UP ? 590 : 1240)
-			: LEGENDARY_AUTO_ONLY ? 400
-			: LEGENDARY_CHECK ? 3600
 			: BETRAYAL_CHECK ? 180 : LEADER_CHECK ? 240 : MAGIC_CHECK ? 140 : 1520;
 	private static final List<String> FAILURES = new ArrayList<>();
 	private static int serverTick;
@@ -297,8 +293,10 @@ public final class ThreatDevCheck {
 			return;
 		}
 		if (LEGENDARY_CHECK) {
-			if (clientTick >= CLIENT_STOP_TICK) {
+			if (LegendaryActionDevCheck.complete()) {
 				finish(client, "传奇动作专项结束");
+			} else if (clientTick >= LegendaryActionDevCheck.timeoutTicks()) {
+				finish(client, "传奇动作专项超时");
 			}
 			return;
 		}
@@ -841,6 +839,9 @@ public final class ThreatDevCheck {
 			return;
 		}
 		finished = true;
+		if (LEGENDARY_CHECK && !LegendaryActionDevCheck.complete()) {
+			FAILURES.add("传奇动作专项未收到服务端完成信号：" + reason);
+		}
 		log("===== " + reason + "：检查 " + checks + " 项，失败 " + FAILURES.size() + " 项 =====");
 		if (EQUIPMENT_CHECK) {
 			log("[EQUIPMENT] FAIL=" + FAILURES.size());
