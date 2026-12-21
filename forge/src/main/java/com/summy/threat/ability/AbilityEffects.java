@@ -16,10 +16,7 @@ import com.summy.threat.scaling.ScriptedSkillParameters;
 
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.damagesource.DamageSource;
@@ -371,6 +368,21 @@ public final class AbilityEffects {
 				&& projectile.getOwner() == attacker;
 	}
 
+	@SubscribeEvent
+	public static void onBurstTick(TickEvent.LevelTickEvent event) {
+		if (event.phase == TickEvent.Phase.END && event.level instanceof ServerLevel level) DeathBurst.tick(level);
+	}
+
+	@SubscribeEvent
+	public static void onBurstUnload(net.minecraftforge.event.level.LevelEvent.Unload event) {
+		if (event.getLevel() instanceof ServerLevel level) DeathBurst.clear(level);
+	}
+
+	@SubscribeEvent
+	public static void onBurstStop(net.minecraftforge.event.server.ServerStoppingEvent event) {
+		event.getServer().getAllLevels().forEach(DeathBurst::clear);
+	}
+
 	/** 每 200 tick 清一次无对应 LivingDamage 的残留记录（被取消的命中）。 */
 	@SubscribeEvent
 	public static void onServerTick(TickEvent.ServerTickEvent event) {
@@ -483,34 +495,10 @@ public final class AbilityEffects {
 		if (has(victim, AbilityId.DEATH_BURST) && victim.level() instanceof ServerLevel level) {
 			// 尸爆：按自身最大生命造成魔法伤害（indirect_magic 无视护甲），允许连锁
 			float base = (float) (victim.getMaxHealth() * parameters(victim, AbilityId.DEATH_BURST).get(DAMAGE_RATIO, number(TlSkillConfig.DEATH_BURST_DAMAGE_RATIO)));
-			deathBurstFx(level, victim);
-			DamageSource burst = victim.damageSources().indirectMagic(victim, victim);
-			AABB box = victim.getBoundingBox().inflate(number(TlSkillConfig.DEATH_BURST_RADIUS));
-			for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box,
-					e -> SkillHostility.eligible(victim, e)
-							&& (!SkillHostility.enabled() || SkillHostility.hates(victim, e)))) {
-				float amount = base;
-				if (target instanceof Player player) {
-					// 对玩家的原始伤害上限按玩家最大生命计算（附魔保护 / 抗性 / 吸收仍继续结算）
-					amount = Math.min(amount, player.getMaxHealth() * number(TlSkillConfig.DEATH_BURST_PLAYER_DAMAGE_CAP).floatValue());
-				}
-				damageExtra(target, burst, amount, false,
-						ThreatCategory.TL_ABILITY, AbilityId.DEATH_BURST.id());
-			}
+			DeathBurst.schedule(event, level, number(TlSkillConfig.DEATH_BURST_RADIUS), base,
+					number(TlSkillConfig.DEATH_BURST_PLAYER_DAMAGE_CAP).floatValue());
 		}
 		cleanup(victim);
-	}
-
-	/** 灵魂爆发：爆炸烟尘 + 灵魂火粒子环 + 低沉爆炸音。 */
-	private static void deathBurstFx(ServerLevel level, LivingEntity victim) {
-		double x = victim.getX();
-		double y = victim.getY() + victim.getBbHeight() * 0.5D;
-		double z = victim.getZ();
-		level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, x, y, z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
-		level.sendParticles(ParticleTypes.SOUL, x, y, z, 24, 1.6D, 0.9D, 1.6D, 0.02D);
-		level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, x, y, z, 12, 1.2D, 0.6D, 1.2D, 0.01D);
-		level.playSound(null, x, y, z, SoundEvents.GENERIC_EXPLODE, SoundSource.HOSTILE, 1.0F, 0.8F);
-		level.playSound(null, x, y, z, SoundEvents.SOUL_ESCAPE, SoundSource.HOSTILE, 0.6F, 0.9F);
 	}
 
 	@SubscribeEvent
@@ -578,7 +566,7 @@ public final class AbilityEffects {
 		damageExtra(target, source, amount, suppressKnockback, null, null);
 	}
 
-	private static void damageExtra(LivingEntity target, DamageSource source, float amount,
+	static void damageExtra(LivingEntity target, DamageSource source, float amount,
 			boolean suppressKnockback, ThreatCategory category, String abilityId) {
 		if (amount <= 0.0F || !target.isAlive()) {
 			return;

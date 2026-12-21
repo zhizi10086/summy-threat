@@ -16,6 +16,9 @@ void main(){
  vec2 q=vec2(coord.x*2.-1.,coord.y);g=bell(length(q)*1.84)*(.52+.48*hash(floor(q*13.)));
  }else if(kind==4.){g=bell(coord.y*2.4)*smoothstep(0.,.27,min(coord.x,1.-coord.x));}
  if(kind==5.)g=1.;
+ // 连续圆弧只按径向衰减，相邻扇片的公共边不收尖。
+ if(kind==8.)g=bell(coord.y*1.78);
+ if(kind==9.)g=bell(length(vec2(coord.x*2.-1.,coord.y))*1.86);
  if(kind==6.){ // 非对称晶片，单侧亮棱和斜切面分别随翻转扫过视线。
   float x=coord.x,y=coord.y;
   float ridge=min(x/.32,(1.-x)/.68),edge=ridge-abs(y+.22*x-.10);

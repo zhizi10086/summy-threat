@@ -10,8 +10,8 @@ import static com.summy.threat.legendary.ControlBrush.*;
 /** 地裂原稿 mask → debris。用相同种子重建裂缝上每隔三节的锚点，避免另存坐标表。 */
 final class GroundDebris {
     record Site(double x,double z,double angle,int id) {}
-    static final Site[][] SITES={sites(0),sites(1),sites(2)};
-    static final int[] COLORS={0xd29a45,0x976749,0xff7439};
+    static final Site[][] SITES={sites(0),sites(1),sites(2),sites(3)};
+    static final int[] COLORS={0xd29a45,0x976749,0xff7439,0xe78132};
     private final GroundFrame f;
     private final BufferBuilder b;
     private final int k;
@@ -21,7 +21,7 @@ final class GroundDebris {
     private static final Vec3 BLACK=new Vec3(.083,.064,.065);
     private static Site[] sites(int k) {
         var result=new ArrayList<Site>();
-        int count=k==1?10:8;
+        int count=k==1?10:k==3?7:8;
         for(int n=0;n<count;n++) {
             int seed=900*k+n*113;
             double a=TAU*(n+.31+rand(seed)*.52)/count,dist=695+rand(seed+2)*260;
@@ -38,7 +38,7 @@ final class GroundDebris {
     }
     GroundDebris(GroundFrame frame,BufferBuilder buffer) {
         f=frame;b=buffer;k=f.type;r=f.radius;u=k==1?f.rem:f.age;scale=min(1,r/3.2);
-        int c=COLORS[k];tint=new Vec3(c>>16,c>>8&255,c&255).scale(1./255);
+        int c=k>=4?0:COLORS[k];tint=new Vec3(c>>16,c>>8&255,c&255).scale(1./255);
     }
     private static int channel(double x) {return (int)min(255,max(0,x*127.5+.5));}
     private void vertex(Vec3 p,Vec3 c,double a,double x,double y) {
@@ -69,6 +69,8 @@ final class GroundDebris {
         }
     }
     void draw(boolean dust) {
+        if(k>=4){if(dust)burstSmoke();return;}
+        if(k==3 && u<0)return;
         if(dust){smoke();return;}
         double h=f.age;
         if(k==0 && (h<-.45 || h>=6.3) || k==1 && !f.pulse || k==2 && (h< -5 || h>=8))return;
@@ -98,8 +100,8 @@ final class GroundDebris {
             }
         }
         if(k==1 || u<0 || f.quality>0)return;
-        for(j=0;j<46;j+=2) {
-            int id=1038+j*59;double a=TAU*(j*.618+rand(id)*.19),v=(u-.58*rand(id+32))/(2.7+3.37*rand(id));
+        for(j=0;j<(k==3?32:46);j+=2) {
+            int id=1038+270*f.index+j*59;double a=TAU*(j*.618+rand(id)*.19),v=(u-.58*rand(id+32))/(2.7+3.37*rand(id));
             if(v<0 || v>=1)continue;
             double size=scale*(.021+.091*rand(id+17))*cut(.62,1,v);
             Vec3 p=fragment(f,id,a,v,scale);
@@ -108,21 +110,43 @@ final class GroundDebris {
     }
     static Vec3 fragment(GroundFrame f,int id,double a,double v,double scale) {
         double d=f.type==2?.79-.72*ease(v):.064+.35*rand(id+1)+ease(v)*(.15+.42*rand(id+2));
-        double h=scale*(f.type==0?.34+1.13*rand(id+5):.14+.36*rand(id+5));
+        double h=scale*(f.type==0?.34+1.13*rand(id+5):f.type==3?.24+.82*rand(id+5):.14+.36*rand(id+5));
         return f.o.add(rad(a,d*f.radius)).add(0,.026+h*4*v*(1-v),0);
     }
     private static final int[] X={-1,1,1,-1,1,-1},YV={-1,-1,1,-1,1,1};
+    // 齐射低烟与尸爆暗雾走已有预乘透明通道，远场由调用方直接省略。
+    private void burstSmoke() {
+        double h=f.age;
+        if(k==4 && h<0 || h>=10)return;
+        Vec3 ink=new Vec3(.016,.125,.224),mist=new Vec3(.263,.361,.294);
+        if(h<0){puff(lift(f.o,.9),1.33-.29*f.prep,.97,ink,.43,31);return;}
+        for(int j=0;j<(k==4?15:21);j+=1+f.quality) {
+            if(k==4) {
+                int n=(f.index+2)*723+j*57;
+                double v=BurstStrokes.travel(n,h);
+                puff(BurstStrokes.haze(f,n,j,v),.69+.45*v,.39+.2*v,mist,.28*sm(-.12,1.25,h)*cut(2.8+rand(n),8.75,h),n);
+            } else {
+                double s=rand(197*j+112);
+                puff(BurstStrokes.cloud(f,j),.94+.72*s,.87+.88*s,ink,.44*cut(1.5,10,h),j+31);
+            }
+        }
+    }
+    private void puff(Vec3 p,double w,double h,Vec3 color,double opacity,int id) {
+        double alpha=opacity*(1-f.guard*.78*cut(.23,2.15,p.distanceTo(f.eye)));
+        if(alpha<.006)return;
+        for(int i=0;i<6;i++)vertex(p.add(f.right.scale(w*X[i])).add(f.up.scale(h*YV[i])),color,alpha,4*(1+id%61)+2+X[i],YV[i]);
+    }
     private void smoke() {
         if(u<0 || u>10 || k==1 && !f.pulse)return;
         for(int j=0;j<(k==1?19:40);j+=1+f.quality) {
-            int id=1038+71*j;double a=TAU*(rand(id)+j*.381966),delay=(k==1?3.6:.68)*rand(id+3);
-            double v=(u-delay)/((k==1?6:10)*(.62+.35*rand(id+7)));
+            int id=1038+270*f.index+71*j;double a=TAU*(rand(id)+j*.381966),delay=(k==1?3.6:.68)*rand(id+3);
+            double v=(u-delay)/((k==1?6:k==3?8:10)*(.62+.35*rand(id+7)));
             if(v<0 || v>1)continue;
             double start=k==1?.16+.73*rand(id+2):k==2?.73:.18+rand(id+4)*.36;
             double stop=k==2?.14:k==1?start+.043:.7+.31*rand(id+6);
-            Vec3 p=f.o.add(rad(a,(start+(stop-start)*ease(v))*r)).add(0,(k==1?.15:k==2?.18:.25)*scale*(.51+v),0);
-            double size=scale*(k==1?.16:.59)*(.45+.67*rand(id+29))*(.57+.9*ease(v));
-            double alpha=(k==1?.24:.50)*sm(0,.12,v)*cut(.21,1,v)*f.fade*(1-f.guard*.78*cut(.23,2.15,p.distanceTo(f.eye)));
+            Vec3 p=f.o.add(rad(a,(start+(stop-start)*ease(v))*r)).add(0,(k==1?.15:k==2?.18:k==3?.48:.25)*scale*(.51+v),0);
+            double size=scale*(k==1?.16:k==3?.98:.59)*(.45+.67*rand(id+29))*(.57+.9*ease(v));
+            double alpha=(k==1?.24:k==3?.98:.50)*sm(0,.12,v)*cut(.21,1,v)*f.fade*(1-f.guard*.78*cut(.23,2.15,p.distanceTo(f.eye)));
             if(alpha<.006)continue;
             Vec3 c=new Vec3(.29,.267,.246).lerp(new Vec3(.75,.52,.33),(.26+.55*f.flash)*rand(id+55));
             for(int i=0;i<6;i++)vertex(p.add(f.right.scale(size*X[i])).add(f.up.scale(.63*size*YV[i])),c,alpha,4*(1+id%61)+2+X[i],YV[i]);

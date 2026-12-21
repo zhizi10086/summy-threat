@@ -112,7 +112,7 @@ public final class TlSkillConfig {
 		WEIGHTS.put(AbilityId.DEATH_BURST, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));
 		DEATH_BURST_DAMAGE_RATIO = builder.comment("伤害占施法者最大生命的比例（1 = 100%）。").defineInRange("damage_ratio", 1.0D, 0.0D, 10.0D);
 		DEATH_BURST_PLAYER_DAMAGE_CAP = builder.comment("玩家受击上限占玩家最大生命的比例（0.85 = 85%）。").defineInRange("player_damage_cap", 0.85D, 0.0D, 10.0D);
-		DEATH_BURST_RADIUS = builder.comment("向四周扩展碰撞箱的距离（格）。").defineInRange("radius", 3.0D, 0.25D, 16.0D);
+		DEATH_BURST_RADIUS = builder.comment("死亡 20 刻后按脚下圆形范围爆发，尸体上下各延伸 3 格。水平半径（格）。").defineInRange("horizontal_radius", 3.75D, 0.25D, 16.0D);
 		builder.pop();
 		builder.push("phase");
 		WEIGHTS.put(AbilityId.PHASE, builder.comment("自然抽取权重。0 不参与自然抽取。").defineInRange("weight", 1, 0, 100));

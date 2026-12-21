@@ -1,11 +1,8 @@
 package com.summy.threat.legendary;
 
-import net.minecraft.core.particles.BlockParticleOption;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -14,8 +11,8 @@ import java.util.List;
 /** 巢穴裂变：四个裂口顺时针依次引爆。 */
 final class LairBreachAction implements LegendaryActionHandler {
 	private static final int WARNING_TICKS = 35;
-	static final int VENT_INTERVAL = 5;
-	static final int DURATION_TICKS = WARNING_TICKS + 22;
+	static final int VENT_INTERVAL = 12;
+	static final int DURATION_TICKS = WARNING_TICKS + 3 * VENT_INTERVAL + 8;
 	static final double VENT_OFFSET = 6.0D;
 	static final double VENT_RADIUS = 3.2D;
 
@@ -90,11 +87,14 @@ final class LairBreachAction implements LegendaryActionHandler {
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
 			ServerLevel level = context.level();
+			// 首次运行才是原稿 t0，四个裂口共用同一时钟；位图单独报告已经发生的检查。
+			if (age == 0 && visual != null) {
+				SkillVisuals.groundClock(visual, 0, center, level.getGameTime(), WARNING_TICKS, 8, VENT_INTERVAL, 0, 0);
+			}
 			if (age < WARNING_TICKS) {
 				if (visual != null && !visual.isRemoved()) {
 					visual.update(ThreatVisualEntity.WARNING, age / (float) DURATION_TICKS,
-							(float) radius, Math.min(3, age / 9),
-							0.25F + 0.45F * (age % 9) / 8.0F, 0, Vec3.ZERO);
+							(float) radius, 0, 1.0F, 0, Vec3.ZERO);
 				}
 				if (age % 8 == 0) {
 					LegendaryVisuals.sound(level, center, SoundEvents.STONE_PLACE,
@@ -129,10 +129,6 @@ final class LairBreachAction implements LegendaryActionHandler {
 							level.getGameTime() + 20L);
 				}
 			}
-			level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK,
-							Blocks.COARSE_DIRT.defaultBlockState()),
-					vent.x, vent.y + 0.1D, vent.z,
-					35, 1.8D, 0.25D, 1.8D, 0.04D);
 			LegendaryVisuals.sound(level, vent, SoundEvents.GENERIC_EXPLODE,
 					0.75F, 1.2F);
 		}

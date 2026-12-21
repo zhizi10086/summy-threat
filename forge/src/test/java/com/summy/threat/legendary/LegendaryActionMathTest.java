@@ -80,29 +80,29 @@ class LegendaryActionMathTest {
 	}
 
 	@Test
-	void lairBreachMarksFourVentsInClockwiseFiveTickIntervals() {
+	void lairBreachMarksFourVentsInClockwiseTwelveTickIntervals() {
 		assertEquals(-1, LairBreachAction.ventIndex(34));
 		assertEquals(0, LairBreachAction.ventIndex(35));
-		assertEquals(0, LairBreachAction.ventIndex(39));
-		assertEquals(1, LairBreachAction.ventIndex(40));
-		assertEquals(2, LairBreachAction.ventIndex(45));
-		assertEquals(3, LairBreachAction.ventIndex(50));
-		assertEquals(-1, LairBreachAction.ventIndex(57));
+		assertEquals(0, LairBreachAction.ventIndex(46));
+		assertEquals(1, LairBreachAction.ventIndex(47));
+		assertEquals(2, LairBreachAction.ventIndex(59));
+		assertEquals(3, LairBreachAction.ventIndex(71));
+		assertEquals(-1, LairBreachAction.ventIndex(79));
 		assertEquals(1, LairBreachAction.eruptedFlags(35));
-		assertEquals(3, LairBreachAction.eruptedFlags(40));
-		assertEquals(15, LairBreachAction.eruptedFlags(50));
+		assertEquals(3, LairBreachAction.eruptedFlags(47));
+		assertEquals(15, LairBreachAction.eruptedFlags(71));
 	}
 
 	@Test
 	void eachLairBurstDecaysIndependentlyWhenTheNextVentBursts() {
 		assertEquals(35, LairBreachAction.burstTick(0));
-		assertEquals(40, LairBreachAction.burstTick(1));
-		assertEquals(45, LairBreachAction.burstTick(2));
-		assertEquals(50, LairBreachAction.burstTick(3));
+		assertEquals(47, LairBreachAction.burstTick(1));
+		assertEquals(59, LairBreachAction.burstTick(2));
+		assertEquals(71, LairBreachAction.burstTick(3));
 		assertEquals(0.375F, LairBreachAction.ventGlow(40, 0));
-		assertEquals(1.0F, LairBreachAction.ventGlow(40, 1));
+		assertEquals(1.0F, LairBreachAction.ventGlow(47, 1));
 		assertEquals(0.0F, LairBreachAction.ventGlow(43, 0));
-		assertEquals(0.125F, LairBreachAction.ventGlow(57, 3));
+		assertEquals(0.125F, LairBreachAction.ventGlow(78, 3));
 	}
 
 	@Test

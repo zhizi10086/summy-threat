@@ -1031,7 +1031,7 @@
   "summy_threat.configuration.skills.tl_abilities.death_burst.weight": "自然权重",
   "summy_threat.configuration.skills.tl_abilities.death_burst.damage_ratio": "伤害比例",
   "summy_threat.configuration.skills.tl_abilities.death_burst.player_damage_cap": "对玩家伤害上限",
-  "summy_threat.configuration.skills.tl_abilities.death_burst.radius": "范围半径",
+  "summy_threat.configuration.skills.tl_abilities.death_burst.horizontal_radius": "水平半径",
   "summy_threat.configuration.skills.tl_abilities.phase": "相位",
   "summy_threat.configuration.skills.tl_abilities.phase.weight": "自然权重",
   "summy_threat.configuration.skills.tl_abilities.phase.health_threshold": "生命触发阈值",

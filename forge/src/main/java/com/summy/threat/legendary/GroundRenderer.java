@@ -16,7 +16,7 @@ import org.joml.Matrix4f;
 /** 地表按场次裁剪。震荡整路一次提交，另三种技能共用原稿的分色遮罩、岩面及尘层。 */
 final class GroundRenderer {
     private static final ArrayList<GroundFrame> frames=new ArrayList<>();
-    private static final ResourceLocation[] masks={texture("field_noise"),texture("fracture_0"),texture("fracture_1"),texture("fracture_2")};
+    private static final ResourceLocation[] masks={texture("field_noise"),texture("fracture_0"),texture("fracture_1"),texture("fracture_2"),texture("fracture_3")};
     private static ShaderInstance light, rock;
     private GroundRenderer() {}
     private static ResourceLocation texture(String name) {
@@ -32,22 +32,29 @@ final class GroundRenderer {
         } catch(IOException e) {SummyThreat.LOGGER.warn("地裂材质不可用，保留基础提示",e);}
     }
     static boolean handles(ThreatVisualEntity v) {
+        if(v.role()==ThreatVisualEntity.MARKER)return v.category()==ThreatVisualEntity.BOSS && "skull_barrage".equals(v.visualId());
         return v.role()==ThreatVisualEntity.PRIMARY && switch(v.visualId()) {
+            case "lair_breach" -> v.category()==ThreatVisualEntity.LEGENDARY;
+            case "death_burst" -> v.category()==ThreatVisualEntity.TL;
             case "shock" -> v.category()==ThreatVisualEntity.EXIMUS;
             case "tectonic_rupture","collapse_field" -> v.category()==ThreatVisualEntity.LEADER;
             case "collapse_mark" -> v.category()==ThreatVisualEntity.BOSS;
             default -> false;
         };
     }
+    static int points(ThreatVisualEntity v) {return "lair_breach".equals(v.visualId())?4:1;}
     static void begin() {frames.clear();}
     static boolean pending() {return !frames.isEmpty();}
     static boolean ready() {return light!=null && RayRenderer.inkReady();}
     static boolean collect(ThreatVisualEntity v, RenderLevelStageEvent event,VfxViewport view) {
         if(!ready() || !v.controlData().contains("start"))return false;
         double pixel=1.85/Math.abs(event.getProjectionMatrix().m11())/Minecraft.getInstance().getMainRenderTarget().height;
-        var a=new GroundFrame(v,event.getCamera(),event.getPartialTick(),view,pixel);
-        if(a.fade<=0 || !a.area.visible())return false;
-        frames.add(a);return true;
+        int before=frames.size();
+        for(int i=0;i<points(v);i++) {
+            var a=new GroundFrame(v,event.getCamera(),event.getPartialTick(),view,pixel,i);
+            if(a.fade>0 && a.area.visible())frames.add(a);
+        }
+        return before!=frames.size();
     }
     private static void param(String key,double x,double y,double z,double w) {
         light.safeGetUniform(key).set((float)x,(float)y,(float)z,(float)w);
@@ -65,12 +72,14 @@ final class GroundRenderer {
         for(var a:frames) {
             a.quality=low || n>=6 || a.distance>48?2:n>=3 || a.distance>30?1:0;
             n++;
-            light.setSampler("grain",mc.getTextureManager().getTexture(masks[a.type+1]).getId());
+            // 远场优先省略局部受光，保留计时笔触。
+            if(a.type==5 && (a.quality==2 || a.age>=7))continue;
+            light.setSampler("grain",mc.getTextureManager().getTexture(masks[a.type>3?0:a.type+1]).getId());
             var p=a.o.subtract(a.eye);
             light.safeGetUniform("origin").set((float)p.x,(float)p.y,(float)p.z);
             light.safeGetUniform("drift").set((float)a.axis.x,0F,(float)a.axis.z);
-            param("Shape",a.radius,a.count,a.step*1.3/a.radius,a.charge);
-            param("Scene",a.guard,lens,a.guard==1?1:0,0);
+            param("Shape",a.radius,a.count,a.type==3?a.interval:a.step*1.3/a.radius,a.charge);
+            param("Scene",a.guard,lens,(a.type==3?a.next:a.guard==1)?1:0,a.index);
             param("Mode",a.type,a.t>=a.charge?1:0,a.interval<6?1:0,a.type<0?a.quality:a.quality==2?1:0);
             if(a.type<0) {
                 param("Time",a.t,a.wind,a.charge,a.prep*20+Math.max(0,a.age));
@@ -83,7 +92,12 @@ final class GroundRenderer {
         }
     }
     static void strokes(BufferBuilder b) {
-        for(var a:frames)new GroundStrokes(a,b,null).draw();
+        for(var a:frames)draw(a,b,null);
+    }
+    static void draw(GroundFrame a,VertexConsumer b,Matrix4f fallback) {
+        if(a.fade<=0)return;
+        if(a.type>=4)new BurstStrokes(a,b,fallback).draw();
+        else new GroundStrokes(a,b,fallback).draw();
     }
     static void rocks(BufferBuilder b,Matrix4f clip) {
         if(!pending() || rock==null)return;

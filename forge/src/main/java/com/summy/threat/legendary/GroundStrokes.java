@@ -13,7 +13,7 @@ final class GroundStrokes extends WorldStrokeBrush {
     private final GroundFrame f;
     private final double scale;
     GroundStrokes(GroundFrame a,VertexConsumer b,Matrix4f fallback) {
-        super(a.eye,a.o,a.up,a.forward,a.guard,a.pixel,b,fallback);
+        super(a.eye,a.anchor,a.up,a.forward,a.guard,a.pixel,b,fallback);
         f=a;scale=a.radius/1.3;
     }
     private void dot(Vec3 p,double w,int c,double g) {
@@ -24,6 +24,7 @@ final class GroundStrokes extends WorldStrokeBrush {
     }
     void draw() {
         if(f.fade<=0)return;
+        if(f.type==3)vent();
         if(fallback!=null) {
             // 无自定义材质时也保留全部未停判点，不把内扣画成安全范围。
             for(int i=0;i<f.count;i++) {
@@ -32,12 +33,12 @@ final class GroundStrokes extends WorldStrokeBrush {
                 if(shock && a>=f.duration+5)continue;
                 Vec3 c=shock?f.point(i):f.o;
                 int color=shock?GOLD:GroundDebris.COLORS[f.type];
-                double g=shock?cut(f.duration,f.duration+5,a):f.danger?1:f.fade*.42;
+                double g=f.type==3?(f.next?1:.32)*f.fade:shock?cut(f.duration,f.duration+5,a):f.danger?1:f.fade*.42;
                 for(int j=0;j<64;j++) {
                     double angle=TAU*j/64;
                     Vec3 p=c.add(rad(angle,f.radius)).add(0,.035,0);
                     stroke(p,c.add(rad(angle+TAU/64,f.radius)).add(0,.035,0),.034,color,.92*g,0);
-                    if(j%8==0)stroke(p,c.add(rad(angle,f.radius*(1-.49*f.prep))).add(0,.04,0),.027,color,.74*g,1);
+                    if(f.type!=3 && j%8==0)stroke(p,c.add(rad(angle,f.radius*(1-.49*f.prep))).add(0,.04,0),.027,color,.74*g,1);
                 }
                 if(f.type==1?f.flash>0:a>=0 && a<4)dot(c.add(0,.16,0),.31,IVORY,f.type==1?f.flash:cut(0,4,a));
             }
@@ -123,10 +124,33 @@ final class GroundStrokes extends WorldStrokeBrush {
             if(j%3==0)dot(p,.016,ORANGE,.57*g*cut(5,12,a));
         }
     }
+    // 双头沿地面引信向同一落点收敛，低档保留两端与下一口的方向。
+    private void vent() {
+        double r=f.radius, size=min(1,r/3.2);
+        if(f.next) {
+            double phi=PI*clamp(-f.age/f.interval);
+            for(int sign:new int[]{-1,1}) {
+                if(fallback!=null)for(int j=0;j<36;j++) {
+                    double a=sign*phi*j/36;
+                    stroke(lift(f.o.add(rad(a,.805*r)),.05),lift(f.o.add(rad(a+sign*phi/36,.805*r)),.05),.044,IVORY,.9,0);
+                }
+                for(int i=0;i<(f.quality==2?1:6) && phi+.04*i<=PI;i++) {
+                    Vec3 p=f.o.add(rad(sign*(phi+.04*i),.805*r)).add(0,.08+.072*sin(i*PI/6),0);
+                    stroke(p,p,size*(.145-.018*i),GOLD,1.31*(1-i/6.),9);
+                }
+            }
+        } else if(f.age>=0 && f.age<2.8) {
+            for(int j=0;j<12;j++) {
+                double w=(.45+.65*rand(1038+270*f.index+j))*size;
+                Vec3 p=f.o.add(rad(TAU*j/12,(.08+.36*sm(0,1.25,f.age))*r)).add(0,.17+w*.11,0);
+                stroke(p,p,w,FIRE,.52*cut(.18,2.7,f.age),9);
+            }
+        }
+    }
     private void glints() {
         if(f.quality==2)return;
         int k=f.type,color=GroundDebris.COLORS[k];
-        if(f.pulse || k!=1 && f.age<0 && f.age>(k==0?-6:-5)) {
+        if(f.next || f.pulse || k!=1 && f.age<0 && f.age>(k==0?-6:-5)) {
             for(var site:GroundDebris.SITES[k]) {
                 int id=site.id();double v=frac(rand(id+8)+f.t*(k==1?.029:.078));
                 Vec3 p=f.o.add(site.x()*f.radius,0,site.z()*f.radius);
@@ -136,8 +160,8 @@ final class GroundStrokes extends WorldStrokeBrush {
             }
         }
         if(k==1 || f.age<0 || f.age>=7)return;
-        for(int j=1;j<46;j+=2+2*f.quality) {
-            int id=1038+j*59;double angle=TAU*(j*.618+rand(id)*.19),v=(f.age-.58*rand(id+32))/(2.7+3.37*rand(id));
+        for(int j=1;j<(k==3?32:46);j+=2+2*f.quality) {
+            int id=1038+f.index*270+j*59;double angle=TAU*(j*.618+rand(id)*.19),v=(f.age-.58*rand(id+32))/(2.7+3.37*rand(id));
             if(v<0 || v>=1)continue;
             Vec3 p=GroundDebris.fragment(f,id,angle,v,min(1,f.radius/3.2));
             stroke(p,p.add(cos(angle)*.044,.067,0),.022,mix(color,0xfff2b5,.5),cut(.37,.99,v)*1.68,2);

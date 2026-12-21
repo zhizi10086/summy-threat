@@ -22,7 +22,7 @@ import org.joml.Vector3f;
 
 /** 仅同步表现。技能实例持有命中坐标、计时和伤害。 */
 public final class ThreatVisualEntity extends Entity {
-	public static final byte LEGENDARY = 0, LEADER = 1, EXIMUS = 2, BOSS = 3;
+	public static final byte LEGENDARY = 0, LEADER = 1, EXIMUS = 2, BOSS = 3, TL = 4;
 	public static final byte PRIMARY = 0, BEAM = 1, MARKER = 2, AURA = 3, GROUND_RING = 4;
 	public static final byte WARNING = 0, ACTIVE = 1, IMPACT = 2, FADING = 3;
 	public static final int LOCKED = 1;
@@ -100,6 +100,19 @@ public final class ThreatVisualEntity extends Entity {
 		visual.setPos(owner.getX(), owner.getY(), owner.getZ());
 		visual.update(ACTIVE, 0.0F, radius, 0.0F, owner.getBbHeight(), 0, Vec3.ZERO);
 		return level.addFreshEntity(visual) ? visual : null;
+	}
+
+	/** 尸爆不跟随死亡实体；死亡动画结束或来源提前移除都不截断预警。 */
+	@javax.annotation.Nullable
+	public static ThreatVisualEntity spawnDeathBurst(ServerLevel level, Vec3 point, long start, int wind,
+			int tail, float radius) {
+		var v = ModLegendaryEntities.THREAT_VISUAL.get().create(level);
+		if (v == null) return null;
+		v.initialize(TL, "death_burst", PRIMARY, 0x44E4FF, start + wind + tail);
+		v.setPos(point.x, point.y, point.z);
+		v.update(WARNING, 0, radius, 0, 1, 0, Vec3.ZERO);
+		SkillVisuals.groundClock(v, 0, point, start, wind, tail, 1, 0, 0);
+		return level.addFreshEntity(v) ? v : null;
 	}
 
 	static ThreatVisualEntity createSkill(LivingEntity owner, ServerLevel level, byte category,
@@ -507,7 +520,9 @@ public final class ThreatVisualEntity extends Entity {
 			// 同步半径是安全圈，同步角度通道同时携带真实外圈半径。
 			horizontal = Math.max(horizontal, angle());
 		} else if (role() == PRIMARY && LegendaryActionId.LAIR_BREACH.id().equals(visualId())) {
-			horizontal += (float) LairBreachAction.VENT_OFFSET;
+			horizontal += (float) LairBreachAction.VENT_OFFSET + 1.8F;
+		} else if (category() == TL && "death_burst".equals(visualId())) {
+			return new AABB(position(), position()).inflate(Math.max(5.1F, horizontal + 1.3F));
 		} else if (role() == PRIMARY && LegendaryActionId.ECHO_SENTENCE.id().equals(visualId())) {
 			horizontal = Math.max(horizontal, 8.0F);
 		}

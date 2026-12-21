@@ -26,7 +26,7 @@ void fracture(vec2 x,float dist){
  float k=Mode.x,t=Time.x,age=Time.y,rem=Time.z,fade=Time.w;
  float flash=Heat.x,danger=Heat.y,pulse=Heat.z,progress=Heat.w;
  float freeze=Mode.y,shortI=Mode.z,quiet=Mode.w;
- vec3 tint=k<.5?vec3(210,154,69)/255.:k<1.5?vec3(151,103,73)/255.:vec3(255,116,57)/255.;
+ vec3 tint=k<.5?vec3(210,154,69)/255.:k<1.5?vec3(151,103,73)/255.:k<2.5?vec3(255,116,57)/255.:vec3(231,129,50)/255.;
  float ground=1.,lighting=1.;
  float r=length(x),a=atan(x.y,x.x);float aa=clamp(fwidth(r),.001,.032);if(r>1.28)discard;
  float lift=1.-guard*.56*cut(.25,2.65,dist);float awake=age>=0.?1.:.46+.54*smoothstep(0.,5.,t);float show=(1.-fade);float prep=smoothstep(-6.,-.1,age);float done=age<0.?0.:1.;float natural=1.-quiet;
@@ -35,7 +35,8 @@ void fracture(vec2 x,float dist){
  float trim=cut(.957,1.,r),wave=.5+.5*sin(3.*a-.25*t);vec2 fold=abs(x);vec2 q=vec2(min(fold.x,fold.y),max(fold.x,fold.y));
  float close=0.,rim=0.,detail=0.,burn=0.,contact=0.,disk=0.,ink=0.,aura=0.,stone=0.;
  float tooth=fract((a+3.141593)*3.8197186+.5)-.5;
- float tail=1.-smoothstep(.0,.87,age);float hazard=max(danger,done*tail);float wait=1.;
+ float tail=1.-smoothstep(.0,.87,age);float hazard=max(danger,done*tail);float next=Scene.z,vent=Scene.w,spacing=Shape.z,fuse=0.;
+ float wait=k==3.?mix(.31,1.,next):1.;
  float width=.007+(k==1.?.004:0.)+(.005*flash);
  float ring=band(r-(1.-width),width,aa),halo=bell((r-.988)/.038);
  if(k==0.){
@@ -56,26 +57,50 @@ void fracture(vec2 x,float dist){
  detail+=.7*band(r-l*.78,.006,aa)*smoothstep(.12,.2,abs(sin(a*2.)));
  detail+=.9*band(abs(X)+abs(Y-.112)*.29,.020,aa)*step(.042,Y);
  ink=.05+.76*prep;disk=.53+.45*bell(r/.3);stone=bell(r/.36)*(.58*prep+.18*flash)*show;
+ }else{
+ float f=smoothstep(-5.,0.,age);rim=1.08+next*(.48+f);close=hazard*wait;
+ vec2 p=abs(x);if(mod(vent,2.)>.5)p=p.yx;
+ float l=.68-.43*f;detail=boxLine(p,vec2(l,0),vec2(l+.105,.127),.023,aa)*next;
+ detail+=.8*boxLine(p,vec2(l+.08,0),vec2(l+.171,.12),.009,aa)*next;
+ float bar=clamp(-age/spacing,0.,1.);
+ if(next>.5){
+  // 只有下一个爆口显示倒计时。两束沿环相向烧尽，爆前合成一点。
+  float arc=abs(a),front=3.14159265*bar;
+  float teeth=smoothstep(.055,.18,abs(sin(a*spacing)));
+  float wick=band(r-.805,.032,aa)*teeth*cut(front-.025,front+.025,arc);
+  float ember=bell((r-.805)/.045)*bell((arc-front)/.083);
+  fuse=wick*.84+ember*1.98;
+  detail*=.48+.52*(1.-bar);
+ }
+ ink=.21+.56*next+.29*prep;disk=.49+.46*f;
  }
  float ins=trim*ground;float m=age<0.?ink:1.;float creep=age<0.?cut(m,m+.16,r):cut(1.-fade,1.26-fade,r);
  float branches=cut(.03,.65,fade);float trunk=cut(.34,.98,fade);vec3 ch=vec3(trunk,branches,0.);
  float core=dot(pat,ch)*ins*creep;float rimCrack=dot(edge,ch)*ins*creep;float wide=dot(broad,ch)*ins*creep;
- float charge=(age<0.?ink:(k==1.?.6+burn*.95:cut(0.,6.7,age)))*show;
+ float charge=(age<0.?ink:(k==1.?.6+burn*.95:cut(0.,k==3.?5.:6.7,age)))*show;
  float gap=(core*.83+rimCrack*.81+wide*.84)*(.63+.28*m);float depthFade=show*(.76+.24*natural);
  float occlusion=clamp((gap+.14*ins*hazard+stone)*depthFade,0.,.92);
  vec3 lit=mix(tint,vec3(1.,.89,.56),.11);vec3 hot=vec3(1.,.90,.66);
  float mainRing=ring*(.73+flash*.33)*rim+halo*(.21+.125*wave)*natural;
- float lines=pat.b*(.7+.32*wave)*step(r,1.)+detail*1.23;
+ float lines=pat.b*(.7+.32*wave)*step(r,1.)+detail*1.23+fuse*1.27;
  float gleam=(edge.b*.36+broad.b*.38)*step(r,1.02)*natural;
  vec3 color=lit*(mainRing+lines+gleam)*close*awake;
+ if(k==3.&&next>.5){color*=vec3(1.12,.73,.38);color+=vec3(.72,.23,.025)*(fuse+.32*detail);}
  color+=hot*(.54*ring+.54*detail)*close*flash;
  color+=tint*(.15*bell((r-.89)/.147)+disk*.075*ins)*close*natural;
  color+=tint*charge*(core*(.71+.44*wave)+rimCrack*.72+wide*.82)*(.82+burn);
  color+=hot*(core*.73*flash+burn*.72*dot(pat.rg,vec2(.34,.69))*creep*ins);
  color+=tint*ins*flash*(.08+.21*cut(.36,.96,r));
- if(k==2.){float blast=.29; color+=mix(tint,hot,.74)*flash*(1.95*bell(r/blast)+.65*bell((r-.21)/.13));}
+ if(k==2.||k==3.){float blast=k==2.?.29:.54; color+=mix(tint,hot,.74)*flash*(1.95*bell(r/blast)+.65*bell((r-.21)/.13));}
+ if(k==3.&&next>.5){
+  float remain=clamp(-age/spacing,0.,1.);
+  float dots=bell((abs(a)-remain*3.14159265)/.156)*bell((r-.805)/.087);
+  color+=hot*(.68*dots+.58*fuse)*awake;
+ }
+ if(k==3.&&age>=0.){float wavefront=.21+.81*(1.-exp(-1.15*age)); color+=hot*cut(.42,3.4,age)*(.59*bell((r-wavefront)/.055)+.33*bell((r-wavefront)/.16));}
  color+=lighting*natural*ground*tint*(flash*.32*bell(r/.79)+wide*.25*charge+.11*bell((r-.96)/.17)*close);
  if(k==0.&&age>=0.)color+=tint*(.42*rimCrack+.82*core+.67*wide)*cut(1.,5.65,age);
+ if(k==3.)color+=next*tint*.17*bell((r-.76)/.22)*(.63+.37*wave);
  if(k==1.)color*=vec3(.94,.85,.72);
  if(k==2.)color*=vec3(1.,.84,.76);
  color*=cut(1.005,1.265,r);pixel=vec4(1.-exp(-color*lift*1.39),occlusion);}
@@ -209,6 +234,22 @@ void main(){
  float h=(origin.y+.019)/(abs(dir.y)<.00001?.00001:dir.y);
  bool ground=h>0.&&h<=length(world)+.014;
  vec3 point=dir*h-origin;
+ // 齐射仅在可见的水平高差面取球截线，平地交给世界笔刷，墙壁不作投影面。
+ if(Mode.x==4.){
+  vec3 d=world-origin;
+  if(!surface||abs(norm.y)<.85||abs(d.y)<.09||abs(d.y)>=Shape.x)discard;
+  float r=sqrt(max(0.,Shape.x*Shape.x-d.y*d.y));
+  float power=Time.y<0.?.5:.23*cut(.6,6.,Time.y);
+  pixel=vec4(vec3(.58,.78,.49)*power*bell((length(d.xz)-r)/.043),0.);return;
+ }
+ // 尸爆只照亮可见表面，锚点和衰减对应 localLight；不复制场景颜色。
+ if(Mode.x==5.){
+  vec3 v=origin+vec3(0,.85,0)-world;float d=length(v);
+  if(!surface||d>=4.2)discard;
+  float gain=Time.y<0.?.34+.61*smoothstep(-12.,0.,Time.y):3.6*cut(0.,7.,Time.y);
+  float g=gain*pow(1.-d/4.2,2.)*(.14+.86*max(0.,dot(norm,v/max(.001,d))));
+  pixel=vec4(vec3(.27,.95,.87)*g*.62*safe(length(world)),0.);return;
+ }
  if(Mode.x>=0.){
   if(!ground)discard;
   fracture(point.xz/Shape.x,h);return;

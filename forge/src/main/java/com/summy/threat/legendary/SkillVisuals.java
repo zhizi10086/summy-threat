@@ -107,14 +107,26 @@ public final class SkillVisuals {
 		show(owner, category, id, color, slot, ThreatVisualEntity.PRIMARY, phase, point, (float) radius,
 				Math.min(1F, (owner.level().getGameTime() - start) / (float) Math.max(1, wind)),
 				1F, count, path, phase == ThreatVisualEntity.IMPACT ? 5 : 3);
+		slotClock(owner, id, slot, point, start, wind, duration, interval, charge, 0);
+	}
+
+	/** 三个落点保留各自的标记槽，只共享起手和命中时刻。 */
+	public static void slotClock(LivingEntity owner, String id, String slot, Vec3 point, long start,
+			int wind, int duration, int interval, int charge, int index) {
 		var owned = OWNED.get(owner);
 		var v = owned == null ? null : owned.get(new Slot(id, slot));
 		if (v == null) return;
+		groundClock(v, owner.getId(), point, start, wind, duration, interval, charge, index);
+	}
+
+	static void groundClock(ThreatVisualEntity v, int owner, Vec3 point, long start,
+			int wind, int duration, int interval, int charge, int index) {
 		var old = v.controlData();
 		if (old.contains("start") && old.getLong("start") == start && old.getDouble("x") == point.x
 				&& old.getDouble("y") == point.y && old.getDouble("z") == point.z) return;
 		var data = new net.minecraft.nbt.CompoundTag();
-		data.putInt("owner", owner.getId());
+		data.putInt("owner", owner);
+		data.putInt("index", index);
 		data.putLong("start", start);
 		data.putDouble("x", point.x);
 		data.putDouble("y", point.y);

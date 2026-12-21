@@ -68,8 +68,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		if (GroundRenderer.handles(entity)) {
 			if (!GroundRenderer.ready() && entity.controlData().contains("start")) {
 				var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
-				var frame = new GroundFrame(entity, camera, partialTick, null, .001);
-				new GroundStrokes(frame, buffers.getBuffer(RenderType.lightning()), pose.last().pose()).draw();
+				for (int i = 0; i < GroundRenderer.points(entity); i++) {
+					var frame = new GroundFrame(entity, camera, partialTick, null, .001, i);
+					frame.quality = 2;
+					GroundRenderer.draw(frame, buffers.getBuffer(RenderType.lightning()), pose.last().pose());
+				}
 			}
 			return;
 		}
@@ -115,8 +118,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				drawWaveField(entity, LegendaryWavePattern.DECAY, DECAY_WAVE, pose, buffers, partialTick, color, fade);
 			} else if (LegendaryActionId.MIRROR_STEP.id().equals(entity.visualId())) {
 				drawMirrorStep(entity, pose, buffers, partialTick, color, fade);
-			} else if (LegendaryActionId.LAIR_BREACH.id().equals(entity.visualId())) {
-				drawLairBreach(entity, pose, buffers, partialTick, color, fade);
 			} else if (LegendaryActionId.REVERSE_GRAVITY.id().equals(entity.visualId())) {
 				drawReverseGravity(entity, pose, buffers, partialTick, color, fade);
 			} else if (LegendaryActionId.LEGENDARY_RIPOSTE.id().equals(entity.visualId())) {
@@ -204,17 +205,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 			case "wing_gale" -> drawWingGale(pose, buffers, entity.radius(), offset, color, fade, warning,
 					entity.progress(), entity.phaseTime(partialTick));
-			case "skull_barrage" -> {
-				float radius = entity.radius();
-				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.82F);
-				float rune = warning ? Mth.lerp(entity.progress(), 0.78F, 0.46F) : 0.52F;
-				drawGround(pose, buffers, RUNE, radius * rune, 0.058F, color, fade * (warning ? 0.72F : 0.38F));
-				if (!warning) {
-					drawGround(pose, buffers, RING, radius * 0.86F / RING_OUTER_DIAMETER_UV,
-							0.073F, 0xD6FFC7, fade * 0.91F);
-				}
-			}
-
 			case "prismatic_scale", "withering_shroud", "sculk_carapace" ->
 				drawBossNativeShell(entity, pose, buffers, partialTick, color, fade);
 			case "dragonheart_ignition", "crown_of_decay", "deepdark_resonance", "ancient_dragon_scales",
@@ -856,56 +846,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					baseAngle + 45.0F, color, fade * 0.52F);
 			drawShardDecals(pose, buffers, 0.58F, 0.34F,
 					baseAngle + 45.0F, color, fade * 0.48F);
-		}
-	}
-
-	private void drawLairBreach(ThreatVisualEntity entity, PoseStack pose,
-			MultiBufferSource buffers, float partialTick, int color, float fade) {
-		boolean warning = entity.phase() == ThreatVisualEntity.WARNING;
-		boolean fading = entity.phase() == ThreatVisualEntity.FADING;
-		float age = Math.round(entity.progress() * LairBreachAction.DURATION_TICKS);
-		float burstAge = age + (fading ? entity.fadeElapsed(partialTick) : partialTick);
-		int highlighted = Math.round(entity.angle());
-		int erupted = entity.flags();
-		for (int vent = 0; vent < 4; vent++) {
-			Vec3 offset = LairBreachAction.ventCenter(Vec3.ZERO, vent);
-			boolean isCurrent = vent == highlighted;
-			boolean hasErupted = (erupted & (1 << vent)) != 0;
-			float alpha = hasErupted ? 0.10F : isCurrent ? 0.34F + entity.intensity() * 0.22F : 0.26F;
-			float elapsed = burstAge - LairBreachAction.burstTick(vent);
-			pose.pushPose();
-			pose.translate(offset.x, 0.0D, offset.z);
-			drawGround(pose, buffers, RUNE, 1.55F, 0.032F, color, fade * alpha);
-			drawAuraRim(pose, buffers, entity.radius(), 0.04F, 0.0F, 0, color,
-					fade * (hasErupted ? 0.22F : isCurrent ? 0.64F : 0.36F));
-			if (hasErupted && elapsed < 8.0F) {
-				drawLairBurst(pose, buffers, Math.max(0.0F, elapsed), entity.radius(), fade);
-			}
-			float moteElapsed = age - LairBreachAction.burstTick(vent);
-			if (!fading && (warning || !hasErupted || moteElapsed < 3.0F)) {
-				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.0D, entity.radius()),
-						vent * 4, 4, partialTick, color, fade * 0.61F, 1.30F, false);
-			}
-			pose.popPose();
-		}
-	}
-
-	private void drawLairBurst(PoseStack pose, MultiBufferSource buffers, float elapsed, float radius, float fade) {
-		float travel = Mth.clamp(elapsed / 5.0F, 0.0F, 1.0F);
-		float ringRadius = Mth.lerp(1.0F - (1.0F - travel) * (1.0F - travel),
-				Math.min(0.55F, radius), radius);
-		float flash = Math.max(0.0F, 1.0F - elapsed / 3.5F);
-		drawGround(pose, buffers, CRACK, 1.75F + travel * 0.65F, 0.055F,
-				0xFFF3D4, fade * flash);
-		drawAuraRim(pose, buffers, ringRadius, 0.065F, 0.0F, 0, 0xFFDCAC,
-				fade * (1.0F - elapsed / 8.0F));
-		float smoke = (1.0F - elapsed / 8.0F) * Math.min(1.0F, (elapsed + 0.45F) / 2.0F);
-		for (int puff = 0; puff < 3; puff++) {
-			double angle = puff * ThreatFieldMotes.FULL_CIRCLE / 3.0D + 0.35D;
-			float spread = 0.24F + 1.22F * travel;
-			drawBillboard(pose, buffers, CLOUD, (float) Math.cos(angle) * spread,
-					0.48F + 0.45F * travel, (float) Math.sin(angle) * spread,
-					0.68F + travel * 0.52F, (puff - 1) * 19.0F, 0xB69779, fade * smoke * 0.86F);
 		}
 	}
 

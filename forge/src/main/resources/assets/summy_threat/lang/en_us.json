@@ -1031,7 +1031,7 @@
   "summy_threat.configuration.skills.tl_abilities.death_burst.weight": "Natural Weight",
   "summy_threat.configuration.skills.tl_abilities.death_burst.damage_ratio": "Damage Ratio",
   "summy_threat.configuration.skills.tl_abilities.death_burst.player_damage_cap": "Damage Cap Against Players",
-  "summy_threat.configuration.skills.tl_abilities.death_burst.radius": "Radius",
+  "summy_threat.configuration.skills.tl_abilities.death_burst.horizontal_radius": "Horizontal radius",
   "summy_threat.configuration.skills.tl_abilities.phase": "Phase",
   "summy_threat.configuration.skills.tl_abilities.phase.weight": "Natural Weight",
   "summy_threat.configuration.skills.tl_abilities.phase.health_threshold": "Health Threshold",

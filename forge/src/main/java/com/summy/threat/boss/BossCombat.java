@@ -405,9 +405,12 @@ public final class BossCombat {
 		if (cast.ability == BossAbilityId.SKULL_BARRAGE) {
 			int index = 0;
 			for (Vec3 point : cast.points) {
-				SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "skull_" + index++,
+				SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "skull_" + index,
 						ThreatVisualEntity.MARKER, phase, point, (float) cast.reach, Math.min(1.0F, progress),
 						1.0F, 0, Vec3.ZERO, phase == ThreatVisualEntity.IMPACT ? 10 : 2);
+				SkillVisuals.slotClock(owner, cast.ability.id, "skull_" + index, point, cast.start,
+						(int) (cast.impact - cast.start), 9, 1, 0, index);
+				index++;
 			}
 			return;
 		}

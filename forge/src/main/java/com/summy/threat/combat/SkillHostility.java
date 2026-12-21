@@ -63,6 +63,34 @@ public final class SkillHostility {
 		return null;
 	}
 
+	/** 尸爆保留死亡时的主动仇恨；迟入圈者只接受原版明确的索敌条件，不重启已死亡的 AI。 */
+	public static java.util.function.Predicate<LivingEntity> deathTargets(LivingEntity owner) {
+		if (!enabled()) return target -> eligible(owner, target);
+		if (!(owner instanceof Mob mob)) return target -> false;
+		LivingEntity locked = currentTarget(owner);
+		var revenge = mob.getLastHurtByMob();
+		var known = new java.util.HashSet<java.util.UUID>();
+		if (locked != null) known.add(locked.getUUID());
+		if (revenge != null && hates(owner, revenge)) known.add(revenge.getUUID());
+		var rules = new java.util.ArrayList<java.util.function.Predicate<LivingEntity>>();
+		if (mob instanceof NeutralMob || mob instanceof Warden || mob instanceof WitherBoss || mob instanceof EnderDragon) {
+			// 中立生物不能靠类型猜测敌我，只冻结确有敌意的个体。
+			for (var target : owner.level().getEntitiesOfClass(LivingEntity.class, owner.getBoundingBox().inflate(32))) {
+				if (hates(owner, target)) known.add(target.getUUID());
+			}
+		} else if (!mob.isNoAi()) {
+			for (var entry : mob.targetSelector.getAvailableGoals()) {
+				if (entry.getGoal().getClass() != NearestAttackableTargetGoal.class) continue;
+				var goal = (NearestTargetGoalAccessor) entry.getGoal();
+				var type = goal.summyThreat$getTargetType();
+				var conditions = goal.summyThreat$getTargetConditions().copy().ignoreLineOfSight();
+				rules.add(target -> type.isInstance(target) && conditions.test(mob, target));
+			}
+		}
+		return target -> eligible(owner, target) && !owner.isAlliedTo(target)
+				&& (known.contains(target.getUUID()) || rules.stream().anyMatch(rule -> rule.test(target)));
+	}
+
 	public static boolean hates(LivingEntity owner, LivingEntity target) {
 		if (!eligible(owner, target) || !(owner instanceof Mob mob) || owner.isAlliedTo(target)
 				|| target.isRemoved() || owner.isRemoved()) {
