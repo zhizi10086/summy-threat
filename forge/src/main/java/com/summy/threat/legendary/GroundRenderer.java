@@ -99,17 +99,32 @@ final class GroundRenderer {
         if(a.type>=4)new BurstStrokes(a,b,fallback).draw();
         else new GroundStrokes(a,b,fallback).draw();
     }
+    static void burstSmoke(BufferBuilder b,Matrix4f clip) {
+        debris(b,clip,true,true);
+    }
     static void rocks(BufferBuilder b,Matrix4f clip) {
-        if(!pending() || rock==null)return;
-        RenderSystem.setShader(()->rock);
-        rock.safeGetUniform("ClipMatrix").set(clip);
-        for(int pass=0;pass<2;pass++) {
-            RenderSystem.depthMask(pass==0);
-            b.begin(VertexFormat.Mode.TRIANGLES,DefaultVertexFormat.POSITION_TEX_COLOR);
-            for(var a:frames)if(a.type>=0 && a.quality<2)new GroundDebris(a,b).draw(pass==1);
+        debris(b,clip,false,false);
+        debris(b,clip,false,true);
+        frames.clear();
+    }
+    private static void debris(BufferBuilder b,Matrix4f clip,boolean burst,boolean dust) {
+        if(rock==null)return;
+        boolean started=false;
+        for(var a:frames) {
+            if(a.type<0 || (a.type>=4)!=burst || a.quality>=2)continue;
+            // 只在本层有候选时开批，地裂岩面仍先写私有深度，再叠岩尘。
+            if(!started) {
+                RenderSystem.setShader(()->rock);
+                rock.safeGetUniform("ClipMatrix").set(clip);
+                RenderSystem.depthMask(!dust);
+                b.begin(VertexFormat.Mode.TRIANGLES,DefaultVertexFormat.POSITION_TEX_COLOR);
+                started=true;
+            }
+            new GroundDebris(a,b).draw(dust);
+        }
+        if(started) {
             var mesh=b.endOrDiscardIfEmpty();
             if(mesh!=null)BufferUploader.drawWithShader(mesh);
         }
-        frames.clear();
     }
 }

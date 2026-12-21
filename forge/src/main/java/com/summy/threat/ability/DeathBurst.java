@@ -84,13 +84,31 @@ final class DeathBurst {
 			for (var target : level.getEntitiesOfClass(LivingEntity.class, bounds)) {
 				if (target.position().subtract(origin).horizontalDistanceSqr() > radius * radius + 1E-9
 						|| !enemy.test(target)) continue;
-				float amount = target instanceof Player ? Math.min(base, target.getMaxHealth() * cap) : base;
+				float amount = target instanceof Player player
+						? Math.min(base, playerInputLimit(player, damage.scalesWithDifficulty())) : base;
 				AbilityEffects.damageExtra(target, damage, amount, false, ThreatCategory.TL_ABILITY, AbilityId.DEATH_BURST.id());
 			}
 			level.playSound(null, origin.x, origin.y, origin.z, SoundEvents.GENERIC_EXPLODE, SoundSource.HOSTILE, 1F, .8F);
 			level.playSound(null, origin.x, origin.y, origin.z, SoundEvents.SOUL_ESCAPE, SoundSource.HOSTILE, .6F, .9F);
 		}
 		return true;
+	}
+
+	// Player.hurt 在 Forge 减伤事件前按难度缩放。只反算上限，让低伤、抗性和吸收照常结算。
+	private float playerInputLimit(Player player, boolean scaled) {
+		float limit = player.getMaxHealth() * cap;
+		if (!scaled) return limit;
+		return switch (player.level().getDifficulty()) {
+			case PEACEFUL -> 0F;
+			// 简单为 min(x / 2 + 1, x)，小额伤害不折半。
+			case EASY -> Math.max(limit, (limit - 1F) * 2F);
+			case NORMAL -> limit;
+			case HARD -> {
+				float input = limit / 1.5F;
+				// 按原版的乘除顺序检查浮点舍入，避免放大后越过上限。
+				yield input * 3F / 2F > limit ? Math.nextDown(input) : input;
+			}
+		};
 	}
 
 	private void removeVisual() {
