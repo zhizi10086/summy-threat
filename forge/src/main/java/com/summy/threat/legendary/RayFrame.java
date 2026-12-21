@@ -14,6 +14,9 @@ final class RayFrame {
     final Vec3 o, end, dir, u, v, normal, eye, right, up, forward;
     final double length, t, charge, guard, blur, pixel;
     final boolean sonic, verdict, wall, front, cheap, visible;
+    // 从相机到真实有限线段的距离；同距时固定按代理排序，避免精细档在重合射线间跳动。
+    final double distance;
+    final int visualKey;
     final ListTag hits;
     final VfxViewport.Rect area;
 
@@ -43,7 +46,8 @@ final class RayFrame {
         double w = sonic ? wind : verdict ? 22 : 25;
         charge = sm(-w, -w+3, t) * (.33+.67*sm(verdict ? -13 : -10, -.55, t));
         double along = max(0,min(length,eye.subtract(o).dot(dir)));
-        double distance = eye.distanceTo(o.add(dir.scale(along)));
+        visualKey = e.getId();
+        distance = eye.distanceTo(o.add(dir.scale(along)));
         cheap = distance > 28;
         front = distance < 1.1 && forward.dot(dir) < -.65;
         guard = front ? 1 : .75 * cut(.8,2.4,distance);

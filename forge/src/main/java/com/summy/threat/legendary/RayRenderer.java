@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.*;
 import com.summy.threat.SummyThreat;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -18,6 +19,9 @@ import org.lwjgl.opengl.GL30;
 final class RayRenderer {
     private static ShaderInstance light, ink, blur;
     private static final ArrayList<RayFrame> frames = new ArrayList<>();
+    private static final Comparator<RayFrame> PRIORITY = Comparator
+            .comparingInt((RayFrame a) -> a.blur > 0 ? 0 : 1)
+            .thenComparingDouble(a -> a.distance).thenComparingInt(a -> a.visualKey);
     private RayRenderer() {}
 
     static void register(RegisterShadersEvent event) {
@@ -104,7 +108,15 @@ final class RayRenderer {
             attach(scene.getColorTextureId());
             try {
                 b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
-                for (var a:frames) if(a.area.visible()) new RayStrokes(a,b,null).draw();
+                // 只对本帧可见的附属笔触限预算。每束的轴芯、截点、受光和判伤保持独立。
+                int detailed = frames.size() <= 2 ? 2 : 1;
+                if (frames.size() > 2) frames.sort(PRIORITY);
+                for (var a:frames) {
+                    if (!a.area.visible()) continue;
+                    boolean simplify = detailed == 0;
+                    if (!a.cheap && !simplify) detailed--;
+                    new RayStrokes(a,b,null,simplify).draw();
+                }
                 var mesh=b.endOrDiscardIfEmpty();
                 if (mesh!=null) BufferUploader.drawWithShader(mesh);
             } finally {

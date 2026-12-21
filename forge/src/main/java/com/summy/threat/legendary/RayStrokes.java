@@ -18,8 +18,11 @@ final class RayStrokes {
     private final int hue, core, outer;
 
     RayStrokes(RayFrame a, VertexConsumer buf, Matrix4f fallback) {
+        this(a,buf,fallback,false);
+    }
+    RayStrokes(RayFrame a, VertexConsumer buf, Matrix4f fallback, boolean simplify) {
         this.a=a; this.buf=buf; this.fallback=fallback;
-        lite=a.cheap || fallback!=null;
+        lite=simplify || a.cheap || fallback!=null;
         verdict=a.verdict; t=a.t;
         hue=a.sonic ? 0x299fae : verdict ? 0xffaa32 : 0xffe05a;
         core=a.sonic ? 0xc9fff6 : verdict ? 0xfff6de : 0xfffce1;
@@ -173,7 +176,8 @@ final class RayStrokes {
             shard(base.add(d.scale(tail)),base.add(d.scale(glide+reach)),(.042+.065*rand(i+335))*(1-.68*sm(.75,3.2,t)),
                     i%3==0?core:hue,1.22*cut(.53,2.96+.27*rand(i+380),t));
         }
-        for(int i=0;i<(verdict?190:148);i+=lite?3:1){
+        // 不能以 3 为步长：下方用 i%3 区分点与线，步长相同时会丢掉所有线状火星。
+        for(int i=0;i<(verdict?190:148);i+=lite?4:1){
             double e=t-rand(i+432)*(verdict?1.26:.83);
             if(e<0)continue;
             double theta=TAU*rand(i+210),r=.035+(.16+.84*rand(i+914))*e/(1+.12*e);
