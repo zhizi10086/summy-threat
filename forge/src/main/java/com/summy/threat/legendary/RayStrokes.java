@@ -8,11 +8,9 @@ import static com.summy.threat.legendary.ControlBrush.rand;
 import static java.lang.Math.*;
 
 /** 对应双射线 geometry() 与声爆 axialRing()。普通材质回退也使用同一时钟、截点和环出生位置。 */
-final class RayStrokes {
+final class RayStrokes extends WorldStrokeBrush {
     private static final double TAU = 2*PI;
     private final RayFrame a;
-    private final VertexConsumer buf;
-    private final Matrix4f fallback;
     private final boolean lite, verdict;
     private final double t;
     private final int hue, core, outer;
@@ -21,43 +19,16 @@ final class RayStrokes {
         this(a,buf,fallback,false);
     }
     RayStrokes(RayFrame a, VertexConsumer buf, Matrix4f fallback, boolean simplify) {
-        this.a=a; this.buf=buf; this.fallback=fallback;
+        super(a.eye,a.o,a.up,a.forward,a.guard,a.pixel,buf,fallback);
+        this.a=a;
         lite=simplify || a.cheap || fallback!=null;
         verdict=a.verdict; t=a.t;
         hue=a.sonic ? 0x299fae : verdict ? 0xffaa32 : 0xffe05a;
         core=a.sonic ? 0xc9fff6 : verdict ? 0xfff6de : 0xfffce1;
         outer=verdict ? 0xff541b : 0xffac28;
     }
-    private void vertex(Vec3 p,int rgb,int alpha,float x,float y) {
-        if(fallback==null) buf.vertex(p.x-a.eye.x,p.y-a.eye.y,p.z-a.eye.z).uv(x,y);
-        else buf.vertex(fallback,(float)(p.x-a.o.x),(float)(p.y-a.o.y),(float)(p.z-a.o.z));
-        buf.color(rgb>>16&255,rgb>>8&255,rgb&255,alpha).endVertex();
-    }
-    private void quad(Vec3 p,Vec3 q,Vec3 r,Vec3 s,int c,double gain,int kind) {
-        if(gain<.003)return;
-        int alpha=min(255,(int)round(gain*(fallback==null?127.5:255)));
-        vertex(p,c,alpha,0,kind+.25f); vertex(q,c,alpha,0,kind+.75f);
-        vertex(r,c,alpha,1,kind+.75f); vertex(s,c,alpha,1,kind+.25f);
-    }
     private Vec3 point(double f,double r,double theta) {
         return a.o.lerp(a.end,f).add(a.u.scale(r*cos(theta))).add(a.v.scale(r*sin(theta)));
-    }
-    // 预览的屏幕笔刷换成带真实深度的相机朝向四边形。近平面只裁靠眼的一头。
-    private void stroke(Vec3 p,Vec3 q,double width,int c,double gain,int kind) {
-        if(gain<.003)return;
-        double z=p.subtract(a.eye).dot(a.forward), h=q.subtract(a.eye).dot(a.forward);
-        if(max(z,h)<.13)return;
-        if(z<.13)p=p.lerp(q,(.13-z)/(h-z));
-        if(h<.13)q=q.lerp(p,(.13-h)/(z-h));
-        double d=max(.13,(z+h)*.5);
-        double w=max(a.pixel*d,min(width,d*(2-1.966*a.guard)));
-        Vec3 side=q.subtract(p).cross(a.eye.subtract(p));
-        Vec3 y=side.lengthSqr()<1e-12?a.up:side.normalize();
-        Vec3 x=a.forward.cross(y).normalize();
-        if (x.dot(q.subtract(p))<0) x=x.scale(-1);
-        Vec3 start=p.subtract(x.scale(.72*w)),end=q.add(x.scale(.72*w)),offset=y.scale(w);
-        gain*=1-a.guard*(.12+.54*cut(.2,2.5,d));
-        quad(start.subtract(offset),start.add(offset),end.add(offset),end.subtract(offset),c,gain,kind);
     }
     private void shard(Vec3 p,Vec3 q,double w,int c,double gain) {
         if(!lite)stroke(p,q,w*3.1,c,gain*.18,1);

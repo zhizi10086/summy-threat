@@ -487,6 +487,7 @@ public final class BossCombat {
 				return;
 			}
 			boolean inRange = ray ? BossCombatRules.inRay(target.getBoundingBox().getCenter(), cast.origin, end)
+					&& (cast.ability != BossAbilityId.VERDICT_RAY || shot.reaches(target))
 					: target.position().distanceToSqr(center) <= cast.reach * cast.reach;
 			if (inRange && (!(ring || tether)
 					|| unobstructed(level, owner, center.add(0, owner.getBbHeight() * 0.5D, 0), target))) {

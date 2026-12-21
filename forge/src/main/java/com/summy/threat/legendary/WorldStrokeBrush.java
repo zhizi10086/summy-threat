@@ -1,0 +1,47 @@
+package com.summy.threat.legendary;
+
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import static com.summy.threat.legendary.ControlFrame.*;
+import static java.lang.Math.*;
+
+/** 射线、场域共用的深测笔触与基础材质回退。 */
+abstract class WorldStrokeBrush {
+    private final Vec3 eye, o, up, forward;
+    private final double guard, pixel;
+    private final VertexConsumer buf;
+    final Matrix4f fallback;
+    WorldStrokeBrush(Vec3 eye,Vec3 o,Vec3 up,Vec3 forward,double guard,double pixel,VertexConsumer buf,Matrix4f fallback) {
+        this.eye=eye; this.o=o; this.up=up; this.forward=forward; this.guard=guard; this.pixel=pixel;
+        this.buf=buf; this.fallback=fallback;
+    }
+    private void vertex(Vec3 p,int rgb,int alpha,float x,float y) {
+        if(fallback==null) buf.vertex(p.x-eye.x,p.y-eye.y,p.z-eye.z).uv(x,y);
+        else buf.vertex(fallback,(float)(p.x-o.x),(float)(p.y-o.y),(float)(p.z-o.z));
+        buf.color(rgb>>16&255,rgb>>8&255,rgb&255,alpha).endVertex();
+    }
+    final void quad(Vec3 p,Vec3 q,Vec3 r,Vec3 s,int c,double gain,int kind) {
+        if(gain<.003)return;
+        int alpha=min(255,(int)round(gain*(fallback==null?127.5:255)));
+        vertex(p,c,alpha,0,kind+.25f); vertex(q,c,alpha,0,kind+.75f);
+        vertex(r,c,alpha,1,kind+.75f); vertex(s,c,alpha,1,kind+.25f);
+    }
+    // 预览的屏幕笔刷换成带真实深度的相机朝向四边形。近平面只裁靠眼的一头。
+    final void stroke(Vec3 p,Vec3 q,double width,int c,double gain,int kind) {
+        if(gain<.003)return;
+        double z=p.subtract(eye).dot(forward), h=q.subtract(eye).dot(forward);
+        if(max(z,h)<.13)return;
+        if(z<.13)p=p.lerp(q,(.13-z)/(h-z));
+        if(h<.13)q=q.lerp(p,(.13-h)/(z-h));
+        double d=max(.13,(z+h)*.5);
+        double w=max(pixel*d,min(width,d*(2-1.966*guard)));
+        Vec3 side=q.subtract(p).cross(eye.subtract(p));
+        Vec3 y=side.lengthSqr()<1e-12?up:side.normalize();
+        Vec3 x=forward.cross(y).normalize();
+        if (x.dot(q.subtract(p))<0) x=x.scale(-1);
+        Vec3 start=p.subtract(x.scale(.72*w)),end=q.add(x.scale(.72*w)),offset=y.scale(w);
+        gain*=1-guard*(.12+.54*cut(.2,2.5,d));
+        quad(start.subtract(offset),start.add(offset),end.add(offset),end.subtract(offset),c,gain,kind);
+    }
+}

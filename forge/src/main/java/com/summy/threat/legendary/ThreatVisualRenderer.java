@@ -31,9 +31,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation SHARD = texture("shard");
 	private static final ResourceLocation COLUMN = texture("column");
 	private static final ResourceLocation CLOUD = texture("cloud");
-	private static final ResourceLocation POISON_CLOUD = texture("poison_cloud_v3");
-	private static final ResourceLocation VAMPIRE_CLOUD = texture("vampire_cloud_v2");
-	private static final ResourceLocation MAGNET_CLOUD = texture("magnet_cloud_v2");
 	private static final ResourceLocation DIRECTION = texture("direction_strip");
 	private static final ResourceLocation CRACK = texture("crack");
 	private static final ResourceLocation COLLAPSE_MARK_CRACK = texture("ground_crack_a");
@@ -56,7 +53,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final int RESISTANCE_CHARGE_MASK = 0xF;
 	private static final int THRESHOLD_CONSUMED = 1 << 6;
 	private static final float[][] SHELL_VERTICES = sphereVertices(8, 16);
-	private static final float[][] FLAME_SHELL_VERTICES = sphereVertices(12, 24);
 	private static final float[] ORBIT_TILT = {18, -38, 36, 58, -46, 24, -27};
 	private static final float[] ORBIT_HEADING = {24, 48, 95, 4, 136, 124, 172};
 
@@ -71,6 +67,14 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	@Override
 	public void render(ThreatVisualEntity entity, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int packedLight) {
+		if (FieldRenderer.handles(entity)) {
+			if (!FieldRenderer.ready() && entity.controlData().contains("start")) {
+				var camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
+				var frame = new FieldFrame(entity, camera, partialTick, null, .001);
+				new FieldStrokes(frame, buffers.getBuffer(RenderType.lightning()), pose.last().pose()).draw();
+			}
+			return;
+		}
 		if (RayRenderer.handles(entity)) {
 			if (!RayRenderer.ready()) {
 				var camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
@@ -1341,43 +1345,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			return;
 		}
 		switch (entity.visualId()) {
-			case "flame" -> {
-				if (warning) {
-					drawGround(pose, buffers, RUNE, radius * 1.40F, 0.045F, color, fade * (0.45F + progress * 0.50F));
-				} else if (radius > 0.05F) {
-					drawFlameShell(entity, pose, buffers, partialTick, radius, time, color, fade);
-					drawAuraRim(pose, buffers, radius, 0.06F, time, 6, color, fade);
-					drawAuraRim(pose, buffers, Math.max(0.06F, radius - 0.38F), 0.04F, time, 0,
-							0xFFA747, fade * 0.50F);
-				}
-			}
 			case "frost" -> {
 				drawAuraRim(pose, buffers, radius, 0.043F, time, 8, color,
 						fade * (0.70F + 0.23F * entity.intensity()));
 				if (warning) {
 					drawGround(pose, buffers, RUNE, radius * 0.65F, 0.03F, 0xC4F5FF, fade * 0.78F);
-				}
-			}
-			case "poison", "vampire", "magnet" -> {
-				if (entity.role() == ThreatVisualEntity.MARKER) {
-					drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade);
-					return;
-				}
-				boolean vampire = "vampire".equals(entity.visualId());
-				// 边界位置不随雾体缩放；只在出伤时短暂提亮。
-				float vampireFlash = impact ? 1.0F - Mth.clamp(entity.phaseTime(partialTick) / 4.0F, 0.0F, 1.0F) : 0.0F;
-				drawAuraRim(pose, buffers, radius, 0.037F, time, vampire ? 0 : 6,
-						vampire ? FastColor.ARGB32.lerp(vampireFlash * 0.38F, color, 0xFF889B) : color,
-						fade * (vampire ? 0.81F + vampireFlash * 0.17F : impact ? 1.0F : 0.74F));
-				if (warning) {
-					drawGround(pose, buffers, RUNE, radius * 0.50F, 0.026F, color, fade * 0.62F);
-				} else if ("poison".equals(entity.visualId())) {
-					drawPoisonPlume(entity, pose, buffers, partialTick, radius, offset.y(), time, color, fade);
-				} else {
-					drawEximusCloud(entity.visualId(), pose, buffers, radius, time, color, fade, impact);
-					if ("magnet".equals(entity.visualId())) {
-						drawMagnetMotes(entity, pose, buffers, partialTick, radius, time, color, fade);
-					}
 				}
 			}
 			case "storm" -> {
@@ -1422,93 +1394,9 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		}
 	}
 
-	private void drawFlameShell(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
-			float partialTick, float radius, float time, int color, float fade) {
-		Vec3 view = entityRenderDispatcher.camera.getPosition().subtract(entity.getPosition(partialTick)).normalize();
-		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(SHELL));
-		var matrix = pose.last();
-		for (float[] point : FLAME_SHELL_VERTICES) {
-			float rim = 1.0F - (float) Math.abs(point[0] * view.x + point[1] * view.y + point[2] * view.z);
-			// 让火舌之间也有连续的火墙。增亮只覆盖赤道附近，两极沿用原来的渐隐。
-			float height = point[1];
-			float wall = flameLatitudeFade(Math.min(Math.abs(height) / 0.58F, 1.0F));
-			float alpha = 0.62F * wall + flameLatitudeFade(height) * (0.035F + 0.17F * rim * rim);
-			vertex(buffer, matrix, point[0] * radius, point[1] * radius, point[2] * radius,
-					115.5F / 128, 81.5F / 128, color, fade * alpha);
-		}
-		// 每簇沿赤道错相生灭：主火舌上卷，背面的暗流只覆盖较低的纬度。
-		for (int group = 0; group < 8; group++) {
-			float seed = group * 2.39996F;
-			float angle = Mth.TWO_PI * group / 8.0F + 0.17F * Mth.sin(seed);
-			float size = 0.87F + 0.19F * Mth.cos(seed * 2.1F);
-			float cycle = time * (0.071F + 0.010F * Mth.sin(seed)) + group * 0.379F;
-			drawFlameTongue(buffer, matrix, radius + 0.035F, angle, -0.018F, 0.56F * size, 0.093F * size,
-					seed, cycle, fade, true);
-			drawFlameTongue(buffer, matrix, radius + 0.035F, angle + 0.095F, 0.022F, 0.37F / size, 0.056F,
-					seed + 1.8F, cycle + 0.21F, fade * 0.78F, true);
-			drawFlameTongue(buffer, matrix, radius + 0.035F, angle - 0.11F, 0.014F, -0.34F * size, 0.075F,
-					seed + 3.4F, cycle + 0.43F, fade * 0.48F, false);
-		}
-	}
-
 	private static float flameLatitudeFade(float height) {
 		float distance = Math.abs(height);
 		return 1.0F - distance * distance * (3.0F - 2.0F * distance);
-	}
-
-	private static void drawFlameTongue(VertexConsumer buffer, PoseStack.Pose matrix, float radius, float azimuth,
-			float root, float height, float width, float seed, float cycle, float fade, boolean rising) {
-		float life = cycle - Mth.floor(cycle);
-		float strength = fade * Math.min(1.0F, Math.min(life * 5.5F, (1.0F - life) * 3.2F));
-		float reach = height * Mth.lerp(life, 0.45F, 1.18F);
-		float lean = 0.19F * Mth.sin(seed + life * 2.0F);
-		int edge = rising ? 0xFF5727 : 0xC43F15;
-		int core = rising ? 0xFFCA65 : 0xEF761C;
-		for (int section = 0; section < 5; section++) {
-			float a = section / 5.0F;
-			float b = (section + 1) / 5.0F;
-			float y0 = root + reach * a;
-			float y1 = root + reach * b;
-			float angle0 = flameCurl(azimuth, seed, lean, life, a);
-			float angle1 = flameCurl(azimuth, seed, lean, life, b);
-			float w0 = flameWidth(width, seed, a);
-			float w1 = flameWidth(width, seed, b);
-			float alpha0 = strength * (1.0F - a) * flameLatitudeFade(Mth.sin(y0));
-			float alpha1 = strength * (1.0F - b) * flameLatitudeFade(Mth.sin(y1));
-			// 亮芯靠内，外缘淡开；收窄和翻卷共同形成火舌，而不是一片同色的亮条。
-			for (int side = -1; side <= 1; side += 2) {
-				flameVertex(buffer, matrix, radius, y0, angle0 + side * w0, edge, alpha0 * 0.30F);
-				flameVertex(buffer, matrix, radius, y1, angle1 + side * w1, edge, alpha1 * 0.30F);
-				flameVertex(buffer, matrix, radius, y1, angle1, core, alpha1 * 0.83F);
-				flameVertex(buffer, matrix, radius, y0, angle0, core, alpha0 * 0.83F);
-			}
-		}
-		if (rising && life > 0.56F) {
-			float age = (life - 0.56F) / 0.44F;
-			float angle = flameCurl(azimuth, seed, lean, life, 0.85F) + lean * (0.32F + age * 0.36F);
-			float y = root + reach * 0.88F + 0.11F * age;
-			float alpha = fade * Mth.sin(age * Mth.PI) * flameLatitudeFade(Mth.sin(y)) * 0.72F;
-			float spark = width * (0.13F + 0.08F * age);
-			flameVertex(buffer, matrix, radius, y - spark * 1.8F, angle, edge, alpha * 0.42F);
-			flameVertex(buffer, matrix, radius, y, angle - spark, core, alpha);
-			flameVertex(buffer, matrix, radius, y + spark * 1.8F, angle + lean * 0.10F, core, alpha * 0.35F);
-			flameVertex(buffer, matrix, radius, y, angle + spark, edge, alpha * 0.70F);
-		}
-	}
-
-	private static float flameCurl(float azimuth, float seed, float lean, float life, float part) {
-		return azimuth + part * (lean * part + 0.10F * Mth.sin(seed + life * 3.0F + 4.8F * part));
-	}
-
-	private static float flameWidth(float width, float seed, float part) {
-		return width * (1.0F - part) * (0.82F + 0.18F * Mth.cos(seed + 8.0F * part));
-	}
-
-	private static void flameVertex(VertexConsumer buffer, PoseStack.Pose matrix, float radius, float latitude,
-			float azimuth, int color, float alpha) {
-		float width = radius * Mth.cos(latitude);
-		vertex(buffer, matrix, width * Mth.cos(azimuth), radius * Mth.sin(latitude), width * Mth.sin(azimuth),
-				115.5F / 128, 81.5F / 128, color, alpha);
 	}
 
 	private static void drawShockWarning(PoseStack pose, MultiBufferSource buffers, float radius, float progress,
@@ -1557,129 +1445,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static void shockVertex(VertexConsumer buffer, PoseStack.Pose matrix, float x, float y, float z,
 			int color, float alpha) {
 		vertex(buffer, matrix, x, y, z, 115.5F / 128, 81.5F / 128, color, alpha);
-	}
-
-	private void drawPoisonPlume(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
-			float partialTick, float radius, float sourceY, float time, int color, float fade) {
-		// 三小团毒雾错开出生，从躯干散向低处，末端先变淡再消失。
-		float source = Mth.clamp(sourceY, 0.22F, 1.70F);
-		drawBillboard(pose, buffers, POISON_CLOUD, 0.0F, source, 0.0F, radius * 0.20F,
-				12.0F * Mth.sin(time * 0.09F), color, fade * 0.31F);
-		for (int slot = 0; slot < 3; slot++) {
-			float cycle = (time + slot * 8.0F) / 24.0F;
-			float age = cycle - Mth.floor(cycle);
-			float travel = age * (2.0F - age);
-			float distance = radius * Mth.lerp(travel, 0.08F, 0.76F);
-			float angle = slot * Mth.TWO_PI / 3.0F + Mth.floor(cycle) * 1.71F;
-			float height = Mth.lerp(age, source, 0.30F);
-			float alpha = fade * Math.min(age * 7.0F, 1.0F - age) * 0.85F;
-			drawBillboard(pose, buffers, POISON_CLOUD, Mth.cos(angle) * distance, height,
-					Mth.sin(angle) * distance, radius * Mth.lerp(age, 0.16F, 0.31F),
-					slot * 67.0F, color, alpha);
-		}
-		drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.25D, radius), 0, 7,
-				partialTick, color, fade * 0.57F, 1.45F, false);
-	}
-
-	private static void drawEximusCloud(String id, PoseStack pose, MultiBufferSource buffers,
-			float radius, float time, int color, float fade, boolean impact) {
-		// 保留透明间隙，单层云纹不会把重叠区域堆成一整块剪影。
-		switch (id) {
-			case "vampire" -> drawVampireMist(pose, buffers, radius, time, color, fade, impact);
-			case "magnet" -> {
-				pose.pushPose();
-				// 贴图的旋臂从外向内顺时针弯曲。俯视时负 Y 转角才是顺时针。
-				pose.mulPose(Axis.YP.rotationDegrees(-time * 1.5F));
-				drawGround(pose, buffers, MAGNET_CLOUD, radius * 0.93F, 0.16F, color,
-						fade * (impact ? 0.72F : 0.54F));
-				pose.popPose();
-			}
-			default -> { }
-		}
-	}
-
-	private void drawMagnetMotes(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
-			float partialTick, float radius, float time, int color, float fade) {
-		// 三团平分现有光点预算。淡出时只让已经出现的碎屑跑完轨迹。
-		int count = ThreatFieldMotes.BUDGET / 3;
-		float fadeElapsed = entity.fadeElapsed(partialTick);
-		long seed = entity.getId();
-		int tint = FastColor.ARGB32.lerp(0.58F, color, 0xF1DEFF);
-		for (int index = 0; index < count; index++) {
-			float cycle = (time + (float) ThreatFieldMotes.unit(seed, index) * 20.0F) / 20.0F;
-			int turn = Mth.floor(cycle);
-			float life = cycle - turn + fadeElapsed / 20.0F;
-			if (life >= 1.0F) {
-				continue;
-			}
-			int slot = index + turn * count;
-			float angle = (float) ThreatFieldMotes.unit(seed, slot) * Mth.TWO_PI - life * 0.62F;
-			float distance = radius * Mth.lerp(life, 0.88F, 0.14F);
-			float height = 0.13F + 0.28F * Mth.sin(Mth.PI * life);
-			float alpha = fade * 0.83F * Math.min(1.0F, Math.min(life * 7.0F, (1.0F - life) * 4.0F));
-			drawBillboard(pose, buffers, SHARD, Mth.cos(angle) * distance, height, Mth.sin(angle) * distance,
-					0.105F + 0.035F * (index % 3), 45.0F + index * 53.0F, tint, alpha);
-		}
-	}
-
-	private static void drawVampireMist(PoseStack pose, MultiBufferSource buffers,
-			float fieldRadius, float time, int color, float fade, boolean impact) {
-		float pulse = 0.5F + 0.5F * Mth.sin(time * 0.24F);
-		float radius = fieldRadius * (0.80F + pulse * 0.09F);
-		float height = fieldRadius * (0.21F + pulse * 0.035F);
-		float centerY = height + 0.08F;
-		// 稳定底雾之上叠两道错相向心雾纹，起止都透明，循环时不会跳帧。
-		drawGround(pose, buffers, VAMPIRE_CLOUD, fieldRadius * 0.91F, 0.080F, color,
-				fade * (impact ? 0.34F : 0.27F));
-		for (int layer = 0; layer < 2; layer++) {
-			float loop = time / 47.0F + layer * 0.5F;
-			float life = loop - Mth.floor(loop);
-			float alpha = Mth.sin(Mth.PI * life);
-			pose.pushPose();
-			pose.mulPose(Axis.YP.rotationDegrees(layer * 47.0F + (layer == 0 ? 1.0F : -1.0F) * (5.0F + life * 12.0F)));
-			drawGround(pose, buffers, VAMPIRE_CLOUD, fieldRadius * Mth.lerp(life, 0.96F, 0.40F),
-					0.105F + layer * 0.024F, layer == 0 ? color : 0xEF6579,
-					fade * alpha * (impact ? 0.56F : 0.43F));
-			pose.popPose();
-		}
-		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(VAMPIRE_CLOUD));
-		var matrix = pose.last();
-		int bands = 8;
-		int sides = 24;
-		float drift = -(time * 0.003F) % 1.0F;
-		float strength = fade * (0.32F + pulse * 0.10F + (impact ? 0.10F : 0.0F));
-		for (int row = 0; row < bands; row++) {
-			float v0 = row / (float) bands;
-			float v1 = (row + 1) / (float) bands;
-			float latitude0 = Mth.PI * (0.5F - v0);
-			float latitude1 = Mth.PI * (0.5F - v1);
-			float h0 = Mth.sin(latitude0), h1 = Mth.sin(latitude1);
-			float y0 = centerY + height * h0;
-			float y1 = centerY + height * h1;
-			float width0 = radius * Mth.cos(latitude0);
-			float width1 = radius * Mth.cos(latitude1);
-			float alpha0 = strength * vampireMistLatitude(h0);
-			float alpha1 = strength * vampireMistLatitude(h1);
-			for (int col = 0; col < sides; col++) {
-				float a = col / (float) sides;
-				float b = (col + 1) / (float) sides;
-				float ax = Mth.cos(Mth.TWO_PI * a), az = Mth.sin(Mth.TWO_PI * a);
-				float bx = Mth.cos(Mth.TWO_PI * b), bz = Mth.sin(Mth.TWO_PI * b);
-				float u0 = 2.0F * a + drift;
-				float u1 = 2.0F * b + drift;
-				vertex(buffer, matrix, ax * width0, y0, az * width0, u0, v0, color, alpha0);
-				vertex(buffer, matrix, ax * width1, y1, az * width1, u0, v1, color, alpha1);
-				vertex(buffer, matrix, bx * width1, y1, bz * width1, u1, v1, color, alpha1);
-				vertex(buffer, matrix, bx * width0, y0, bz * width0, u1, v0, color, alpha0);
-			}
-		}
-	}
-
-	private static float vampireMistLatitude(float height) {
-		// 沿用烈焰的渐隐曲线，将清晰区压到赤道偏下，顶部只剩很淡的体积。
-		float rise = Mth.clamp((height + 0.40F) / 1.35F, 0.0F, 1.0F);
-		float groundFade = Mth.clamp((height + 1.0F) / 0.22F, 0.0F, 1.0F);
-		return groundFade * (0.034F + 0.66F * flameLatitudeFade(rise));
 	}
 
 	private static void drawStormTracking(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,

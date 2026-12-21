@@ -48,6 +48,18 @@ public final class RayVisuals {
         return new Vec3(tag.getDouble("x"), tag.getDouble("y"), tag.getDouble("z"));
     }
 
+    // 只在实际撞墙时截掉末端半球；再从束轴横向检查，避免紧贴侧墙的目标隔墙吃伤害。
+    public boolean reaches(LivingEntity target) {
+        Vec3 mid = target.getBoundingBox().getCenter(), axis = end.subtract(origin);
+        double length = axis.lengthSqr();
+        if (length < 1e-9) return false;
+        double u = mid.subtract(origin).dot(axis) / length;
+        if (data.contains("face") && (u < 0 || u > 1)) return false;
+        Vec3 foot = origin.add(axis.scale(Math.max(0, Math.min(1, u))));
+        return owner.level().clip(new ClipContext(foot, mid, ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE, owner)).getType() == HitResult.Type.MISS;
+    }
+
     public void hit(LivingEntity target) {
         if (id.equals("sculk_sonic")) return;
         AABB box = target.getBoundingBox();

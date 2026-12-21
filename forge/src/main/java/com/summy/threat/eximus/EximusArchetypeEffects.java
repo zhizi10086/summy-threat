@@ -498,10 +498,6 @@ public final class EximusArchetypeEffects {
 			double inner = flight == 0L ? radius - cast.halfWidth : Math.min(radius - cast.halfWidth,
 					cast.radius * (flight - 1L) / cast.expansion + cast.halfWidth);
 			showFlame(owner, ThreatVisualEntity.ACTIVE, radius, progress);
-			if ((flight == 0L || flight == cast.expansion) && owner.level() instanceof ServerLevel level) {
-				level.sendParticles(ParticleTypes.FLAME, owner.getX(), owner.getY() + 0.2D, owner.getZ(),
-						8, 0.45D, 0.15D, 0.45D, 0.02D);
-			}
 			for (LivingEntity target : targets(owner, cast.radius, true)) {
 				double distance = target.distanceTo(owner);
 				if (distance < inner || distance > radius + cast.halfWidth
@@ -524,13 +520,16 @@ public final class EximusArchetypeEffects {
 			return;
 		}
 		FLAME.remove(owner.getUUID());
-		SkillVisuals.finish(owner, EximusArchetype.FLAME.id(), "cast");
+		SkillVisuals.finish(owner, EximusArchetype.FLAME.id(), "cast:" + cast.start);
 		root(owner, false);
 	}
 
 	private static void showFlame(LivingEntity owner, byte phase, double radius, float progress) {
-		show(owner, EximusArchetype.FLAME, "cast", ThreatVisualEntity.PRIMARY, phase,
-				owner.position(), radius, progress, 1.0F, Vec3.ZERO, 2);
+		var cast = FLAME.get(owner.getUUID());
+		var id = EximusArchetype.FLAME;
+		SkillVisuals.field(owner, id.id(), id.color(), "cast:" + cast.start, ThreatVisualEntity.PRIMARY, phase,
+				owner.position(), Vec3.ZERO, (float) cast.radius, progress, cast.start, cast.windup, cast.expansion,
+				0, 0, (float) cast.halfWidth, -1);
 	}
 
 	/** 保留苦力怕引线起始时的单次电弧。 */
@@ -770,19 +769,15 @@ public final class EximusArchetypeEffects {
 		var id = EximusArchetype.POISON;
 		var params = parameters(owner, id);
 		double radius = params.get(RADIUS, number(id, RADIUS));
-		int phase = owner.tickCount % ticks(id, "hit_interval_ticks");
-		float pulse = Math.max(0.0F, (4 - phase) / 4.0F);
-		Vec3 plumeSource = new Vec3(0.0D, owner.getBbHeight() * 0.58D, 0.0D);
-		show(owner, EximusArchetype.POISON, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
-				owner.position(), radius, 0.0F, pulse, plumeSource, 2);
-		if (phase != 0 || !(owner.level() instanceof ServerLevel level)) {
+		int interval = ticks(id, "hit_interval_ticks");
+		SkillVisuals.field(owner, id.id(), id.color(), "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
+				owner.position(), Vec3.ZERO, (float) radius, 0, -1, 0, 0, interval, 0, 0, -1);
+		if (owner.tickCount % interval != 0 || !(owner.level() instanceof ServerLevel)) {
 			return;
 		}
 		for (LivingEntity target : targets(owner, radius, true)) {
 			hurt(owner, target, owner.damageSources().indirectMagic(owner, owner),
 					skillDamage(owner, target, params.get(DAMAGE, number(id, DAMAGE))), id.id());
-			level.sendParticles(ParticleTypes.SPORE_BLOSSOM_AIR, target.getX(),
-					target.getY() + target.getBbHeight() * 0.5D, target.getZ(), 4, 0.4D, 0.4D, 0.4D, 0.01D);
 		}
 	}
 
@@ -1202,7 +1197,7 @@ public final class EximusArchetypeEffects {
 				return false;
 			}
 			SkillVisuals.finish(owner, archetype.id(), cloud.slot);
-			SkillVisuals.finish(owner, archetype.id(), cloud.linkSlot);
+			for (int id : cloud.pulled) SkillVisuals.clear(owner, archetype.id(), cloud.linkSlot + id);
 			return true;
 		});
 		int count = ticks(archetype, "cloud_count");
@@ -1235,7 +1230,7 @@ public final class EximusArchetypeEffects {
 					Vec3 pos = positions.get(index);
 					// 每团的中心和阶段固定，进行中的云不随重载跳变。
 					clouds.add(new Cloud(pos.x, pos.y, pos.z, now + windup, windup, duration,
-							"cloud_" + now + "_" + index, radius, damage, heal, slow, slowDuration, pull, interval));
+							"cloud_" + now + "_" + index, index, radius, damage, heal, slow, slowDuration, pull, interval));
 				}
 			}
 		}
@@ -1245,22 +1240,21 @@ public final class EximusArchetypeEffects {
 			if (now < cloud.armUntil) {
 				warning = true;
 				float progress = Mth.clamp(1.0F - (cloud.armUntil - now) / (float) cloud.windup, 0.0F, 1.0F);
-				show(owner, archetype, cloud.slot, ThreatVisualEntity.PRIMARY, ThreatVisualEntity.WARNING,
-						center, cloud.radius, progress, 0.0F, Vec3.ZERO, 2);
+				cloud.show(owner, archetype, center, ThreatVisualEntity.WARNING, progress);
 				continue;
 			}
 			boolean pulse = now >= cloud.nextTick || cloud.nextTick - now >= Math.max(1, cloud.interval - 3);
 			float progress = Mth.clamp((now - cloud.armUntil) / (float) cloud.duration, 0.0F, 1.0F);
-			show(owner, archetype, cloud.slot, ThreatVisualEntity.PRIMARY,
-					pulse ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE,
-					center, cloud.radius, progress, pulse ? 1.0F : 0.0F, Vec3.ZERO, 2);
-			boolean linked = false;
+			cloud.show(owner, archetype, center, pulse ? ThreatVisualEntity.IMPACT : ThreatVisualEntity.ACTIVE, progress);
+			Set<Integer> pulledIds = cloud.pull > 0 ? new HashSet<>() : null;
 			for (LivingEntity target : targetsAt(owner, center, cloud.radius)) {
 				if (cloud.pull > 0.0D && !isBossLike(target)) {
 					boolean pulled = pull(owner, target, cloud, now);
-					if (pulled && !linked) {
-						showLink(owner, archetype, cloud.linkSlot, chest(target), center.add(0.0D, 0.5D, 0.0D), 2);
-						linked = true;
+					if (pulled) {
+						pulledIds.add(target.getId());
+						SkillVisuals.field(owner, archetype.id(), archetype.color(), cloud.linkSlot + target.getId(),
+								ThreatVisualEntity.BEAM, ThreatVisualEntity.ACTIVE, chest(target), center.add(0,.028,0).subtract(chest(target)),
+								0.16F, 1F, -1, 0, 0, 0, cloud.index, 0, target.getId());
 					}
 				}
 				if (now < cloud.nextTick || now < CLOUD_NEXT_HIT.getOrDefault(target.getUUID(), Long.MIN_VALUE)) {
@@ -1271,30 +1265,26 @@ public final class EximusArchetypeEffects {
 						owner.damageSources().indirectMagic(owner, owner),
 						skillDamage(owner, target, cloud.damage),
 						archetype.id());
-				if (owner.level() instanceof ServerLevel level) {
-					Vector3f color = archetype == EximusArchetype.VAMPIRE
-							? new Vector3f(0.7F, 0.0F, 0.1F) : new Vector3f(0.71F, 0.36F, 1.0F);
-					level.sendParticles(new DustParticleOptions(color, 0.9F), target.getX(),
-							target.getY() + target.getBbHeight() * 0.5D, target.getZ(),
-							6, 0.4D, 0.3D, 0.4D, 0.01D);
-				}
 				if (archetype == EximusArchetype.VAMPIRE && landed) {
 					// 不同目标分别回血；同一目标已由 共享的下一命中刻限制重叠云团。
 					float beforeHeal = owner.getHealth();
 					if (cloud.heal > 0.0D) owner.heal((float) (owner.getMaxHealth() * cloud.heal));
-					if (!linked) {
-						showLink(owner, archetype, cloud.linkSlot, chest(target), chest(owner), 7);
-						linked = true;
-					}
+					// 每个成功目标保留独立七刻回流。末击不随场消失，实回才点亮施法者。
+					SkillVisuals.field(owner, archetype.id(), archetype.color(), cloud.linkSlot + target.getId() + ":" + now,
+							ThreatVisualEntity.BEAM, ThreatVisualEntity.IMPACT, chest(target), chest(owner).subtract(chest(target)),
+							0.16F, 1F, now, 0, 7, 0, cloud.index, 0, target.getId());
 					if (owner.getHealth() > beforeHeal) {
-						show(owner, archetype, "renewal", ThreatVisualEntity.MARKER, ThreatVisualEntity.IMPACT,
-								owner.position(), 1.4D, 1.0F, 1.0F, Vec3.ZERO, 7);
+						SkillVisuals.field(owner, archetype.id(), archetype.color(), "renewal:" + now, ThreatVisualEntity.MARKER,
+								ThreatVisualEntity.IMPACT, chest(owner), Vec3.ZERO, 1.4F, 1F, now, 0, 7, 0, 0, 0, -1);
 					}
 					if (cloud.slow > 0.0D) applyVampireSlow(target, now + cloud.slowDuration, cloud.slow);
 				}
 			}
-			if (archetype == EximusArchetype.MAGNET && !linked) {
-				SkillVisuals.finish(owner, archetype.id(), cloud.linkSlot);
+			if (pulledIds != null) {
+				for (int id : cloud.pulled) {
+					if (!pulledIds.contains(id)) SkillVisuals.clear(owner, archetype.id(), cloud.linkSlot + id);
+				}
+				cloud.pulled = pulledIds;
 			}
 			if (now >= cloud.nextTick) {
 				cloud.nextTick += cloud.interval;
@@ -1653,6 +1643,13 @@ public final class EximusArchetypeEffects {
 		private final int duration;
 		private final String slot;
 		private final String linkSlot;
+		private final int index;
+		private Set<Integer> pulled = Set.of();
+
+		private void show(LivingEntity owner, EximusArchetype type, Vec3 center, byte phase, float progress) {
+			SkillVisuals.field(owner, type.id(), type.color(), slot, ThreatVisualEntity.PRIMARY, phase, center,
+					Vec3.ZERO, (float) radius, progress, armUntil - windup, windup, duration, interval, index, 0, -1);
+		}
 		private final double radius;
 		private final double damage;
 		private final double heal;
@@ -1663,7 +1660,7 @@ public final class EximusArchetypeEffects {
 		private long nextTick;
 
 		private Cloud(double x, double y, double z, long armUntil, int windup, int duration,
-				String slot, double radius, double damage, double heal, double slow, int slowDuration, double pull, int interval) {
+				String slot, int index, double radius, double damage, double heal, double slow, int slowDuration, double pull, int interval) {
 			this.x = x;
 			this.y = y;
 			this.z = z;
@@ -1673,7 +1670,8 @@ public final class EximusArchetypeEffects {
 			this.windup = windup;
 			this.duration = duration;
 			this.slot = slot;
-			this.linkSlot = slot + "_link";
+			this.linkSlot = slot + "_link:";
+			this.index = index;
 			this.radius = radius;
 			this.damage = damage;
 			this.heal = heal;

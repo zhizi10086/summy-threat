@@ -640,6 +640,7 @@ public final class LeaderActiveEffects {
 		var shot = new RayVisuals(owner, LeaderAbilityId.HUNT_RAY.id(), LeaderAbilityId.HUNT_RAY.color(),
 				cast.origin(), block, cast.start(), cast.triggerTick());
 		for (LivingEntity target : lineTargets(owner, cast.origin(), end, 1.0D)) {
+			if (!shot.reaches(target)) continue;
 			target.invulnerableTime = 0;
 			if (skillHurt(owner, target, owner.damageSources().indirectMagic(owner, owner),
 					skillDamage(owner, target, cast.damage()))) {

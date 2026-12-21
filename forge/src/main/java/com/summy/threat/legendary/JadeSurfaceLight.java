@@ -94,6 +94,7 @@ public final class JadeSurfaceLight {
 		needsDepth = false;
 		ControlRenderer.begin();
 		RayRenderer.begin();
+		FieldRenderer.begin();
 		if (CHECK) devCandidates = devSampled = devSurfaces = 0;
 		boolean baseline = CHECK && Boolean.getBoolean("summy_threat.jadeUnculled");
 		Vec3 eye = event.getCamera().getPosition();
@@ -102,11 +103,16 @@ public final class JadeSurfaceLight {
 			if (!(entity instanceof ThreatVisualEntity visual)
 					|| !visual.shouldRender(eye.x, eye.y, eye.z)) continue;
 			boolean ray = RayRenderer.handles(visual);
-			if (!ray && !ControlRenderer.handles(visual) && (!isBeam(visual) || visual.opacity(event.getPartialTick()) <= 0F)) continue;
+			boolean field = FieldRenderer.handles(visual);
+			if (!field && !ray && !ControlRenderer.handles(visual) && (!isBeam(visual) || visual.opacity(event.getPartialTick()) <= 0F)) continue;
 			if (CHECK) devCandidates++;
 			if (view == null) {
 				var scene = client.getMainRenderTarget();
 				view = new VfxViewport(eye, viewRotation(), event.getProjectionMatrix(), scene.width, scene.height);
+			}
+			if (field) {
+				needsDepth |= FieldRenderer.collect(visual, event, view);
+				continue;
 			}
 			if (ray) {
 				needsDepth |= RayRenderer.collect(visual, event, view);

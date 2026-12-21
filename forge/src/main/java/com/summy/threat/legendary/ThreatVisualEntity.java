@@ -292,6 +292,15 @@ public final class ThreatVisualEntity extends Entity {
 
 	// 点名动作的冻结点、有效输入和短时弹迹与代理同寿命，旁观者中途加入也能取得当前快照。
 	CompoundTag controlData() { return entityData.get(DETAILS); }
+	// 只给毒雾代理留二十刻出生位置；瞬移清代，离开视野不积累粒子对象。
+	private Vec3[] trail;
+	long jump = Long.MIN_VALUE;
+	Vec3 fieldPast(int ticks, Vec3 fallback) {
+		if (trail == null) return fallback;
+		Vec3 past = trail[Math.min(20, Math.max(0, ticks))];
+		return past == null || past.distanceToSqr(fallback) > 9 ? fallback : past;
+	}
+
 	void controlData(CompoundTag snapshot) { entityData.set(DETAILS, snapshot); }
 	void releaseControl() {
 		entityData.set(PHASE, FADING);
@@ -369,6 +378,16 @@ public final class ThreatVisualEntity extends Entity {
 			}
 			if (category() == EXIMUS && role() == PRIMARY && "storm".equals(visualId())) {
 				tickStormTrail();
+			} else if (category() == EXIMUS && role() == PRIMARY && "poison".equals(visualId()) && phase() != FADING) {
+				Entity source = level().getEntity(controlData().getInt("owner"));
+				Vec3 feet = source == null ? position() : source.position();
+				if (trail == null) trail = new Vec3[21];
+				if (trail[0] != null && feet.distanceToSqr(trail[0]) > 4) {
+					java.util.Arrays.fill(trail, null);
+					jump = level().getGameTime();
+				}
+				System.arraycopy(trail, 0, trail, 1, trail.length - 1);
+				trail[0] = feet;
 			} else if (isFrostShield() && phase() != FADING) {
 				if (frostShield == null) {
 					frostShield = new FrostShieldVisualState();

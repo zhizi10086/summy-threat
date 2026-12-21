@@ -54,14 +54,15 @@ final class RayRenderer {
     private static void vector(String name,Vec3 p) {
         light.safeGetUniform(name).set((float)p.x,(float)p.y,(float)p.z);
     }
-    private static void quad(BufferBuilder b,VfxViewport.Rect r) {
+    static boolean inkReady() { return ink!=null; }
+    static void quad(BufferBuilder b,VfxViewport.Rect r) {
         b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION);
         b.vertex(r.left(),r.bottom(),0).endVertex(); b.vertex(r.right(),r.bottom(),0).endVertex();
         b.vertex(r.right(),r.top(),0).endVertex(); b.vertex(r.left(),r.top(),0).endVertex();
         BufferUploader.drawWithShader(b.end());
     }
     static void render(Minecraft mc,RenderLevelStageEvent event,Matrix4f rotation) {
-        if (frames.isEmpty() || !ready()) return;
+        if (frames.isEmpty() && !FieldRenderer.pending()) return;
         var scene=mc.getMainRenderTarget();
         var depth=JadeVfxRenderer.frameDepth(mc);
         var prev=RenderSystem.getShader();
@@ -73,6 +74,9 @@ final class RayRenderer {
         int activeUnit=GL30.glGetInteger(GL30.GL_ACTIVE_TEXTURE);
         RenderSystem.activeTexture(GL30.GL_TEXTURE0);
         int bound=GL30.glGetInteger(GL30.GL_TEXTURE_BINDING_2D);
+        RenderSystem.activeTexture(GL30.GL_TEXTURE1);
+        int grain=GL30.glGetInteger(GL30.GL_TEXTURE_BINDING_2D);
+        RenderSystem.activeTexture(GL30.GL_TEXTURE0);
         int sr=GL30.glGetInteger(GL30.GL_BLEND_SRC_RGB), dr=GL30.glGetInteger(GL30.GL_BLEND_DST_RGB);
         int sa=GL30.glGetInteger(GL30.GL_BLEND_SRC_ALPHA), da=GL30.glGetInteger(GL30.GL_BLEND_DST_ALPHA);
         boolean blend=GL30.glIsEnabled(GL30.GL_BLEND), cull=GL30.glIsEnabled(GL30.GL_CULL_FACE);
@@ -82,24 +86,27 @@ final class RayRenderer {
             scene.bindWrite(true);
             RenderSystem.disableCull(); RenderSystem.depthMask(false);
             RenderSystem.disableDepthTest(); RenderSystem.enableBlend();
-            RenderSystem.setShader(()->light);
-            light.setSampler("DepthSampler",depth.getDepthTextureId());
-            light.safeGetUniform("InvClip").set(new Matrix4f(clip).invert());
-            light.safeGetUniform("ClipMatrix").set(clip);
-            light.safeGetUniform("size").set((float)scene.width,(float)scene.height);
-            for (var a:frames) {
-                peak=Math.max(peak,a.blur);
-                if (a.sonic || !a.area.visible()) continue;
-                vector("origin",a.o.subtract(a.eye)); vector("goal",a.end.subtract(a.eye));
-                vector("rt",a.right); vector("up",a.up); vector("fw",a.forward); vector("normal",a.normal);
-                light.safeGetUniform("Params").set((float)a.t,(float)a.charge,a.verdict?1f:0f,1/Math.abs(event.getProjectionMatrix().m11()));
-                light.safeGetUniform("View").set(a.front?1f:0f,(float)a.guard,mc.level.isDay()?1f:0f,a.wall?1f:0f);
-                for(int i=0;i<4;i++) {
-                    boolean active=i<a.hits.size() && a.t<3.7;
-                    Vec3 q=active?RayVisuals.point(a.hits.getCompound(i)).subtract(a.eye):Vec3.ZERO;
-                    light.safeGetUniform("Touch"+i).set((float)q.x,(float)q.y,(float)q.z,active?1f:0f);
+            FieldRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip,1/Math.abs(event.getProjectionMatrix().m11()));
+            if (!frames.isEmpty()) {
+                RenderSystem.setShader(()->light);
+                light.setSampler("DepthSampler",depth.getDepthTextureId());
+                light.safeGetUniform("InvClip").set(new Matrix4f(clip).invert());
+                light.safeGetUniform("ClipMatrix").set(clip);
+                light.safeGetUniform("size").set((float)scene.width,(float)scene.height);
+                for (var a:frames) {
+                    peak=Math.max(peak,a.blur);
+                    if (a.sonic || !a.area.visible()) continue;
+                    vector("origin",a.o.subtract(a.eye)); vector("goal",a.end.subtract(a.eye));
+                    vector("rt",a.right); vector("up",a.up); vector("fw",a.forward); vector("normal",a.normal);
+                    light.safeGetUniform("Params").set((float)a.t,(float)a.charge,a.verdict?1f:0f,1/Math.abs(event.getProjectionMatrix().m11()));
+                    light.safeGetUniform("View").set(a.front?1f:0f,(float)a.guard,mc.level.isDay()?1f:0f,a.wall?1f:0f);
+                    for(int i=0;i<4;i++) {
+                        boolean active=i<a.hits.size() && a.t<3.7;
+                        Vec3 q=active?RayVisuals.point(a.hits.getCompound(i)).subtract(a.eye):Vec3.ZERO;
+                        light.safeGetUniform("Touch"+i).set((float)q.x,(float)q.y,(float)q.z,active?1f:0f);
+                    }
+                    quad(b,a.area);
                 }
-                quad(b,a.area);
             }
             RenderSystem.enableDepthTest();
             RenderSystem.setShader(()->ink);
@@ -108,6 +115,7 @@ final class RayRenderer {
             attach(scene.getColorTextureId());
             try {
                 b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
+                FieldRenderer.strokes(b);
                 // 只对本帧可见的附属笔触限预算。每束的轴芯、截点、受光和判伤保持独立。
                 int detailed = frames.size() <= 2 ? 2 : 1;
                 if (frames.size() > 2) frames.sort(PRIORITY);
@@ -141,6 +149,8 @@ final class RayRenderer {
             RenderSystem.setShaderTexture(0,texture); RenderSystem.setShader(()->prev);
             RenderSystem.activeTexture(GL30.GL_TEXTURE0);
             com.mojang.blaze3d.platform.GlStateManager._bindTexture(bound);
+            RenderSystem.activeTexture(GL30.GL_TEXTURE1);
+            com.mojang.blaze3d.platform.GlStateManager._bindTexture(grain);
             RenderSystem.activeTexture(activeUnit);
             com.mojang.blaze3d.platform.GlStateManager._blendFuncSeparate(sr,dr,sa,da);
             if (blend) RenderSystem.enableBlend(); else RenderSystem.disableBlend();

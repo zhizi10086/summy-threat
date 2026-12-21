@@ -73,6 +73,33 @@ public final class SkillVisuals {
 		}
 	}
 
+	/** 场域只同步这次施法的常量。毒雾和持续牵引沿用首次出现的时钟。 */
+	public static void field(LivingEntity owner, String id, int color, String slot, byte role, byte phase,
+			Vec3 origin, Vec3 offset, float radius, float progress, long start, int wind, int duration,
+			int interval, int index, float halfWidth, int target) {
+		show(owner, ThreatVisualEntity.EXIMUS, id, color, slot, role, phase, origin, radius, progress,
+				1F, 0, offset, role == ThreatVisualEntity.PRIMARY || id.equals("magnet") ? 2 : 7);
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot(id, slot));
+		if (v == null) return;
+		var old = v.controlData();
+		if (start < 0) start = old.contains("start") ? old.getLong("start") : owner.level().getGameTime();
+		if (old.contains("start") && old.getLong("start") == start && old.getFloat("height") == owner.getBbHeight()
+				&& old.getFloat("width") == owner.getBbWidth() && old.getInt("interval") == interval) return;
+		var tag = new net.minecraft.nbt.CompoundTag();
+		tag.putInt("owner", owner.getId());
+		tag.putInt("victim", target);
+		tag.putLong("start", start);
+		tag.putInt("wind", wind);
+		tag.putInt("duration", duration);
+		tag.putInt("interval", interval);
+		tag.putInt("index", index);
+		tag.putFloat("halfWidth", halfWidth);
+		tag.putFloat("height", owner.getBbHeight());
+		tag.putFloat("width", owner.getBbWidth());
+		v.controlData(tag);
+	}
+
 	public static void finish(LivingEntity owner, String id, String slot) {
 		var owned = OWNED.get(owner);
 		var visual = owned == null ? null : owned.get(new Slot(id, slot));
