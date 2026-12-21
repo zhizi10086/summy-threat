@@ -10,12 +10,12 @@ import com.summy.threat.legendary.LegendaryActionCombat;
 import com.summy.threat.legendary.LegendaryBossProfileResolver;
 import com.summy.threat.legendary.LegendaryDamageSettlement;
 import com.summy.threat.legendary.SkillVisuals;
+import com.summy.threat.legendary.RayVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import com.summy.threat.scaling.ScriptedSkillRules;
 import com.summy.threat.scaling.ScriptedSkillSelection;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
@@ -383,9 +383,11 @@ public final class BossCombat {
 	}
 
 	private static void showCast(LivingEntity owner, Cast cast, long now, byte phase) {
-		Vec3 offset = cast.ability.ray()
-				? clipRay(owner, cast).getLocation().subtract(cast.origin) : Vec3.ZERO;
-		showCast(owner, cast, now, phase, offset);
+		if (cast.ability.ray()) {
+			RayVisuals.aim(owner, cast.ability.id, cast.ability.color, cast.origin, clipRay(owner, cast), cast.start, cast.impact);
+			return;
+		}
+		showCast(owner, cast, now, phase, Vec3.ZERO);
 	}
 
 	private static void showCast(LivingEntity owner, Cast cast, long now, byte phase, Vec3 offset) {
@@ -474,19 +476,10 @@ public final class BossCombat {
 		BlockHitResult block = ray ? clipRay(owner, cast) : null;
 		Vec3 center = tether ? owner.position() : cast.origin;
 		Vec3 end = block != null ? block.getLocation() : center;
-		showCast(owner, cast, cast.impact, ThreatVisualEntity.IMPACT, end.subtract(center));
-		if (block != null && block.getType() == HitResult.Type.BLOCK) {
-			SkillVisuals.rayBlockBurst(level, end.relative(block.getDirection(), 0.08D));
-		}
-		if (cast.ability == BossAbilityId.SCULK_SONIC && center.distanceToSqr(end) > 0.01D) {
-			// 原版粒子只沿本次结算使用的截断线段发出，不追加伤害。
-			for (Vec3 point : BossCombatRules.sonicWavePoints(center, end)) {
-				level.sendParticles(ParticleTypes.SONIC_BOOM, point.x, point.y, point.z, 1, 0, 0, 0, 0);
-			}
-			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, cast.ability.id, cast.ability.color, "endpoint",
-					ThreatVisualEntity.GROUND_RING, ThreatVisualEntity.IMPACT,
-					end.subtract(cast.direction.scale(0.05D)), 1.5F, 1, 1, 0, cast.direction, 8);
-		}
+		// 以结算当刻的截点为准。声爆仅由客户端绘制纯环，不重发原版声波与末端火星。
+		RayVisuals shot = ray ? new RayVisuals(owner, cast.ability.id, cast.ability.color,
+				center, block, cast.start, cast.impact) : null;
+		if (!ray) showCast(owner, cast, cast.impact, ThreatVisualEntity.IMPACT, end.subtract(center));
 		AABB area = new AABB(center, end).inflate(ray ? 0.75D : cast.reach);
 		for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, area,
 				entity -> LeaderTargeting.isTarget(owner, entity))) {
@@ -501,6 +494,7 @@ public final class BossCombat {
 						: ray || ring || tether ? LegendaryActionCombat.DamageKind.INDIRECT_MAGIC
 						: LegendaryActionCombat.DamageKind.MOB_ATTACK;
 				boolean hit = LegendaryActionCombat.hitBossAbility(owner, target, cast.ability.id, kind, cast.damage);
+				if (shot != null && hit) shot.hit(target);
 				if (ring && hit && target.isAlive() && castActive(owner, cast)) {
 					LegendaryActionCombat.push(target, cast.origin, Config.BOSS_SUNDERING_PUSH.get(),
 							Config.BOSS_SUNDERING_LIFT.get(), cast.ability.id, level.getGameTime() + 20);
@@ -510,6 +504,7 @@ public final class BossCombat {
 				}
 			}
 		}
+		if (shot != null && castActive(owner, cast)) shot.fire();
 		if (!pulled.isEmpty() && castActive(owner, cast)) {
 			TETHERS.put(owner, new Tether(pulled, cast.impact + Config.BOSS_TETHER_DURATION.get(), cast.reach, Config.BOSS_TETHER_PULL.get()));
 			tickTether(owner, level, cast.impact);

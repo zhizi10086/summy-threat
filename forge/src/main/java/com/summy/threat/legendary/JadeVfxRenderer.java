@@ -44,6 +44,7 @@ final class JadeVfxRenderer {
 				DefaultVertexFormat.POSITION), value -> shader = value);
 		JadeVfxStrokes.registerShader(event);
 		ControlRenderer.register(event);
+		RayRenderer.register(event);
 	}
 
 	// 在粒子之后复制世界深度，Oculus 合成后主目标的深度可能已经不是世界深度。

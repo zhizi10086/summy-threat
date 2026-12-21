@@ -8,6 +8,7 @@ import com.summy.threat.equipment.ThreatCategory;
 import com.summy.threat.equipment.ThreatHitContext;
 import com.summy.threat.equipment.ThreatMovementContext;
 import com.summy.threat.legendary.SkillVisuals;
+import com.summy.threat.legendary.RayVisuals;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
 import com.summy.threat.scaling.ScriptedSkillParameters;
@@ -437,8 +438,7 @@ public final class LeaderActiveEffects {
 				}
 			}
 			if (now < cast.triggerTick() && elapsed % 2L == 0L) {
-				Vec3 end = clipRay(owner, cast.origin(), cast.direction(), cast.range()).getLocation();
-				LeaderVisuals.rayCharge(owner, cast.origin(), end, elapsed, cast.windup());
+				showRay(owner, cast);
 			}
 			if (now >= cast.triggerTick()) {
 				resolveRay(owner, cast);
@@ -461,7 +461,7 @@ public final class LeaderActiveEffects {
 		int windup = params.ticks(WINDUP, 25);
 		RAY.put(owner.getUUID(), new RayCast(now, windup, target, origin, diff.normalize(), range, params.get(DAMAGE, 75)));
 		READY.put(cooldownKey(owner, LeaderAbilityId.HUNT_RAY), now + params.ticks(COOLDOWN, 180));
-		LeaderVisuals.rayCharge(owner, origin, clipRay(owner, origin, diff.normalize(), range).getLocation(), 0L, windup);
+		showRay(owner, RAY.get(owner.getUUID()));
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, origin, SoundEvents.BEACON_POWER_SELECT, 0.75F, 1.25F);
 		}
@@ -626,24 +626,27 @@ public final class LeaderActiveEffects {
 				now - (state.nextDamage() - state.interval()), state.duration(), state.radius());
 	}
 
+	private static void showRay(LivingEntity owner, RayCast cast) {
+		RayVisuals.aim(owner, LeaderAbilityId.HUNT_RAY.id(), LeaderAbilityId.HUNT_RAY.color(), cast.origin(),
+				clipRay(owner, cast.origin(), cast.direction(), cast.range()), cast.start(), cast.triggerTick());
+	}
+
 	private static void resolveRay(LivingEntity owner, RayCast cast) {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
 		BlockHitResult block = clipRay(owner, cast.origin(), cast.direction(), cast.range());
 		Vec3 end = block.getLocation();
+		var shot = new RayVisuals(owner, LeaderAbilityId.HUNT_RAY.id(), LeaderAbilityId.HUNT_RAY.color(),
+				cast.origin(), block, cast.start(), cast.triggerTick());
 		for (LivingEntity target : lineTargets(owner, cast.origin(), end, 1.0D)) {
 			target.invulnerableTime = 0;
 			if (skillHurt(owner, target, owner.damageSources().indirectMagic(owner, owner),
 					skillDamage(owner, target, cast.damage()))) {
-				LeaderVisuals.hitFlash(target, LeaderAbilityId.HUNT_RAY.color());
+				shot.hit(target);
 			}
 		}
-		LeaderVisuals.rayImpact(owner, cast.origin(), end);
-		if (block.getType() == HitResult.Type.BLOCK) {
-			// 粒子从命中的方块表面外侧散开。
-			LeaderVisuals.rayBlockBurst(level, end.relative(block.getDirection(), 0.08D));
-		}
+		shot.fire();
 		level.playSound(null, cast.origin().x, cast.origin().y, cast.origin().z,
 				SoundEvents.BEACON_ACTIVATE, SoundSource.HOSTILE, 0.95F, 1.35F);
 	}

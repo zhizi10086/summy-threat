@@ -7,15 +7,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BossSonicVisualTest {
 	@Test
-	void samplesOnlyTheUnobstructedPartOfTheFrozenRay() {
-		Vec3 origin = new Vec3(3, 2, 1);
-		Vec3 wall = origin.add(1.8, 2.4, 0);
-		var points = BossCombatRules.sonicWavePoints(origin, wall);
-		assertEquals(3, points.size());
-		assertEquals(1.0, origin.distanceTo(points.get(0)), 1e-7);
-		assertTrue(points.stream().allMatch(point -> BossCombatRules.inRay(point, origin, wall)));
-		assertTrue(points.get(2).distanceTo(wall) >= 0.1 - 1e-7);
-		assertTrue(BossCombatRules.sonicWavePoints(origin, origin).isEmpty());
-		assertTrue(BossCombatRules.sonicWavePoints(origin, origin.add(0.2, 0, 0)).isEmpty());
+	void stopsAtTheFrozenPlaneEvenInsideTheEndCap() {
+		Vec3 origin = new Vec3(3,2,1);
+		Vec3 wall = origin.add(1.8,2.4,0);
+		assertTrue(BossCombatRules.inRay(wall, origin, wall));
+		assertFalse(BossCombatRules.inRay(wall.add(.01,.01,0), origin, wall));
+		assertFalse(BossCombatRules.inRay(origin, origin, origin));
+		assertTrue(BossCombatRules.inRay(origin.lerp(wall,.5).add(0,0,.75), origin, wall));
+		assertFalse(BossCombatRules.inRay(origin.lerp(wall,.5).add(0,0,.751), origin, wall));
 	}
 }

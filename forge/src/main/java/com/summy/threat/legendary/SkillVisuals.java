@@ -2,7 +2,6 @@ package com.summy.threat.legendary;
 
 import com.summy.threat.SummyThreat;
 import com.summy.threat.scaling.ScalingState;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -33,9 +32,14 @@ public final class SkillVisuals {
 	private SkillVisuals() {
 	}
 
-	public static void rayBlockBurst(ServerLevel level, Vec3 point) {
-		level.sendParticles(ParticleTypes.CRIT, point.x, point.y, point.z,
-				10, 0.12D, 0.12D, 0.12D, 0.10D);
+	// 同一施法复用一个代理。不同起手刻分槽，短冷却时上一发仍可独立消散。
+	static void ray(LivingEntity owner, byte category, String id, int color, String slot, byte phase,
+			Vec3 origin, Vec3 offset, int life, net.minecraft.nbt.CompoundTag snapshot) {
+		show(owner, category, id, color, slot, ThreatVisualEntity.PRIMARY, phase, origin,
+				1F, phase == ThreatVisualEntity.IMPACT ? 1 : 0, 1, 0, offset, life);
+		var owned = OWNED.get(owner);
+		var visual = owned == null ? null : owned.get(new Slot(id, slot));
+		if (visual != null) visual.controlData(snapshot);
 	}
 
 	public static void show(LivingEntity owner, byte category, String id, int color, String slot,

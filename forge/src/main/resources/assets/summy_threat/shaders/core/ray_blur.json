@@ -1,0 +1,38 @@
+{
+  "vertex": "summy_threat:control_surface",
+  "fragment": "summy_threat:ray_blur",
+  "attributes": [
+    "Position"
+  ],
+  "samplers": [
+    {
+      "name": "src"
+    }
+  ],
+  "uniforms": [
+    {
+      "name": "blur",
+      "type": "float",
+      "count": 1,
+      "values": [
+        0
+      ]
+    },
+    {
+      "name": "size",
+      "type": "float",
+      "count": 2,
+      "values": [
+        0,
+        0
+      ]
+    }
+  ],
+  "blend": {
+    "func": "add",
+    "srcrgb": "one",
+    "dstrgb": "zero",
+    "srcalpha": "zero",
+    "dstalpha": "one"
+  }
+}

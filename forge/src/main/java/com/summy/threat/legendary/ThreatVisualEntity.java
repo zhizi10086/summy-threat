@@ -421,6 +421,10 @@ public final class ThreatVisualEntity extends Entity {
 	public boolean shouldRenderAtSqrDistance(double distanceSquared) {
 		// 裁剪距离随客户端视距缩放，避免远处持续渲染。
 		double range = 64.0D * getViewScale();
+		// 远端可落在镜头前；不能按起点距离把整段误裁掉。
+		if (role() == PRIMARY && (visualId().equals("hunt_ray") || visualId().equals("verdict_ray") || visualId().equals("sculk_sonic"))) {
+			range += offset().length() + 6;
+		}
 		return distanceSquared < range * range;
 	}
 

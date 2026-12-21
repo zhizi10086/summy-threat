@@ -93,17 +93,24 @@ public final class JadeSurfaceLight {
 		visible.clear();
 		needsDepth = false;
 		ControlRenderer.begin();
+		RayRenderer.begin();
 		if (CHECK) devCandidates = devSampled = devSurfaces = 0;
 		boolean baseline = CHECK && Boolean.getBoolean("summy_threat.jadeUnculled");
 		Vec3 eye = event.getCamera().getPosition();
 		VfxViewport view = null;
 		for (var entity : client.level.entitiesForRendering()) {
 			if (!(entity instanceof ThreatVisualEntity visual)
-					|| !visual.shouldRender(eye.x, eye.y, eye.z) || (!ControlRenderer.handles(visual) && (!isBeam(visual) || visual.opacity(event.getPartialTick()) <= 0F))) continue;
+					|| !visual.shouldRender(eye.x, eye.y, eye.z)) continue;
+			boolean ray = RayRenderer.handles(visual);
+			if (!ray && !ControlRenderer.handles(visual) && (!isBeam(visual) || visual.opacity(event.getPartialTick()) <= 0F)) continue;
 			if (CHECK) devCandidates++;
 			if (view == null) {
 				var scene = client.getMainRenderTarget();
 				view = new VfxViewport(eye, viewRotation(), event.getProjectionMatrix(), scene.width, scene.height);
+			}
+			if (ray) {
+				needsDepth |= RayRenderer.collect(visual, event, view);
+				continue;
 			}
 			if (ControlRenderer.handles(visual)) {
 				needsDepth |= ControlRenderer.collect(visual, event, view);
@@ -151,6 +158,7 @@ public final class JadeSurfaceLight {
 			devSkipReason = visible.isEmpty() ? "无可见贡献" : "正常";
 		}
 		ControlRenderer.render(minecraft, event, viewRotation());
+		RayRenderer.render(minecraft, event, viewRotation());
 		if (visible.isEmpty()) {
 			if (!CACHE.isEmpty()) CACHE.clear();
 			if (CHECK) devCachedPatches = 0;

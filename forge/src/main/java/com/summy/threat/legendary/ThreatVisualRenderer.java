@@ -71,6 +71,14 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	@Override
 	public void render(ThreatVisualEntity entity, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int packedLight) {
+		if (RayRenderer.handles(entity)) {
+			if (!RayRenderer.ready()) {
+				var camera = net.minecraft.client.Minecraft.getInstance().gameRenderer.getMainCamera();
+				var frame = new RayFrame(entity, camera, partialTick, null, .001);
+				if (frame.visible) new RayStrokes(frame, buffers.getBuffer(RenderType.lightning()), pose.last().pose()).draw();
+			}
+			return;
+		}
 		float fade = entity.opacity(partialTick);
 		if (fade <= 0.0F) {
 			return;
@@ -160,7 +168,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		float time = entity.moteTime(partialTick);
 		var offset = entity.interpolatedOffset(partialTick);
 		switch (entity.visualId()) {
-			case "verdict_ray" -> drawAimedRay(pose, buffers, offset, warning, 0.75F, color, fade, time);
 			case "sundering_ring" -> {
 				float radius = entity.radius();
 				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.90F);
@@ -204,20 +211,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 							0.073F, 0xD6FFC7, fade * 0.91F);
 				}
 			}
-			case "sculk_sonic" -> {
-				if (entity.role() == ThreatVisualEntity.GROUND_RING) {
-					pose.pushPose();
-					// 声波环垂直于射线，向射线来向抬高环面可避开击中的墙壁。
-					if (offset.lengthSquared() > 1.0E-6F) {
-						pose.mulPose(new Quaternionf().rotationTo(0.0F, 1.0F, 0.0F,
-								-offset.x(), -offset.y(), -offset.z()));
-					}
-					drawBossPulse(entity, pose, buffers, time, color, fade);
-					pose.popPose();
-				} else {
-					drawAimedRay(pose, buffers, offset, warning, 0.75F, color, fade, time, 0xD7FBFF);
-				}
-			}
+
 			case "prismatic_scale", "withering_shroud", "sculk_carapace" ->
 				drawBossNativeShell(entity, pose, buffers, partialTick, color, fade);
 			case "dragonheart_ignition", "crown_of_decay", "deepdark_resonance", "ancient_dragon_scales",
@@ -1174,7 +1168,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				}
 			}
 			case "armor_breaker" -> drawArmorBreaker(entity, pose, buffers, partialTick, progress, fade, warning);
-			case "hunt_ray", "prowler_laser_lock" -> drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time);
+			case "prowler_laser_lock" -> drawAimedRay(pose, buffers, offset, warning, radius, color, fade, time);
 			case "gravity_pulse" -> {
 				if (entity.role() == ThreatVisualEntity.BEAM) {
 					drawLink(pose, buffers, offset, radius, color, fade * 0.80F, time);
