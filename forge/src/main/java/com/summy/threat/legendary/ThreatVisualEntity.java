@@ -453,7 +453,8 @@ public final class ThreatVisualEntity extends Entity {
 		// 裁剪距离随客户端视距缩放，避免远处持续渲染。
 		double range = 64.0D * getViewScale();
 		// 远端可落在镜头前；不能按起点距离把整段误裁掉。
-		if (role() == BEAM || role() == PRIMARY && (visualId().equals("hunt_ray") || visualId().equals("verdict_ray") || visualId().equals("sculk_sonic"))) {
+		if (role() == BEAM || role() == PRIMARY && (visualId().equals("mirror_step") || visualId().equals("phase_lunge")
+				|| visualId().equals("legendary_riposte") || visualId().equals("hunt_ray") || visualId().equals("verdict_ray") || visualId().equals("sculk_sonic"))) {
 			range += offset().length() + 6;
 		}
 		if (role() == PRIMARY && (visualId().equals("dragonfall_edict") || visualId().equals("echo_sentence"))) {
@@ -506,6 +507,14 @@ public final class ThreatVisualEntity extends Entity {
 		float horizontal = Math.max(1.0F, radius());
 		if (role() == BEAM && LegendaryActionId.JADE_LIGHT.id().equals(visualId())) {
 			horizontal = Math.max(horizontal, 2.0F * radius());
+		}
+		if (role() == PRIMARY && ("mirror_step".equals(visualId()) || "phase_lunge".equals(visualId())
+				|| "legendary_riposte".equals(visualId()) || "iron_guard".equals(visualId()))) {
+			var data = controlData();
+			Vec3 start = data.contains("x") ? new Vec3(data.getDouble("x"), data.getDouble("y"), data.getDouble("z")) : position();
+			Vec3 end = data.contains("dx") ? new Vec3(data.getDouble("dx"), data.getDouble("dy"), data.getDouble("dz")) : beam;
+			double pad = Math.max(4, Math.max(horizontal, data.getFloat("outer")) + 1);
+			return new AABB(start, end).inflate(pad, 1, pad).expandTowards(0, 6, 0);
 		}
 		int shellLayer = bossShellLayer();
 		if (shellLayer >= 0) {

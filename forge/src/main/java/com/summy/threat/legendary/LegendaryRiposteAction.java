@@ -28,6 +28,8 @@ final class LegendaryRiposteAction implements LegendaryActionHandler {
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.LEGENDARY_RIPOSTE, center, warning + 22,
 				(float) radius, 0.0F, 0.0F);
+		if (visual != null) SkillVisuals.groundClock(visual, context.owner().getId(), center,
+				context.level().getGameTime(), warning, 9, 0, 0, 0);
 		return new Instance(center, visual, warning, radius);
 	}
 
@@ -49,6 +51,8 @@ final class LegendaryRiposteAction implements LegendaryActionHandler {
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
 			ServerLevel level = context.level();
+			if (age == 0 && visual != null) SkillVisuals.groundClock(visual, context.owner().getId(),
+					center, level.getGameTime(), warning, 9, 0, 0, 0);
 			byte phase = age < warning ? ThreatVisualEntity.WARNING : ThreatVisualEntity.IMPACT;
 			updateVisual(context, phase, chargeProgress(age, warning));
 			if (age < warning) {
@@ -71,8 +75,6 @@ final class LegendaryRiposteAction implements LegendaryActionHandler {
 								level.getGameTime() + 20L);
 					}
 				}
-				LegendaryVisuals.burst(level, center,
-						LegendaryActionId.LEGENDARY_RIPOSTE.color(), 72, radius, 1.8F);
 				LegendaryVisuals.sound(level, center, SoundEvents.BELL_RESONATE,
 						1.0F, 0.65F);
 			}

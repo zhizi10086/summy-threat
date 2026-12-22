@@ -434,7 +434,10 @@ public final class BossCombat {
 				ThreatVisualEntity.PRIMARY, phase, visualOrigin, (float) cast.reach,
 				Math.min(1.0F, progress), 1.0F, 0, cast.ability == BossAbilityId.WING_GALE ? cast.direction : offset,
 				phase == ThreatVisualEntity.IMPACT ? 8 : 2);
-		if (cast.ability == BossAbilityId.DOMINION_ROAR) {
+		if (cast.ability == BossAbilityId.SUNDERING_RING) {
+			SkillVisuals.slotClock(owner, cast.ability.id, "cast", cast.origin, cast.start,
+					(int) (cast.impact - cast.start), 8, 0, 0, 0);
+		} else if (cast.ability == BossAbilityId.DOMINION_ROAR) {
 			SkillVisuals.waveClock(owner, cast.ability.id, "cast", cast.start, (int) (cast.impact - cast.start),
 					cast.duration, -1, 0, null);
 		} else if (cast.ability == BossAbilityId.GRAVITY_TETHER) {

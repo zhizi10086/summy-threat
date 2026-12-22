@@ -91,16 +91,16 @@ public final class LeaderVisuals {
 				target.getId(), 0, null);
 	}
 
-	static void phaseWarning(LivingEntity owner, Vec3 start, Vec3 end, long elapsed, int windup) {
-		warning(owner, LeaderAbilityId.PHASE_LUNGE, start, 1.0F, elapsed, windup, end.subtract(start));
+	static void phaseWarning(LivingEntity owner, Vec3 start, Vec3 end, long elapsed, int windup, boolean clipped) {
+		var id = LeaderAbilityId.PHASE_LUNGE;
+		warning(owner, id, start, 1.0F, elapsed, windup, end.subtract(start));
+		SkillVisuals.motionPath(owner, id.id(), start, end, owner.level().getGameTime() - elapsed, windup, clipped, false);
 	}
 
-	static void phaseImpact(LivingEntity owner, Vec3 start, Vec3 end) {
-		impact(owner, LeaderAbilityId.PHASE_LUNGE, start, 1.0F, 0, end.subtract(start));
-		if (owner.level() instanceof ServerLevel level) {
-			level.sendParticles(dust(LeaderAbilityId.PHASE_LUNGE.color(), 0.85F),
-					start.x, start.y + 0.3D, start.z, 8, 0.6D, 0.3D, 0.6D, 0.03D);
-		}
+	static void phaseImpact(LivingEntity owner, Vec3 start, Vec3 end, long trigger, int windup, boolean clipped) {
+		var id = LeaderAbilityId.PHASE_LUNGE;
+		show(owner, id, ThreatVisualEntity.IMPACT, start, 1, 1, 1, 0, end.subtract(start), 10);
+		SkillVisuals.motionPath(owner, id.id(), start, end, trigger - windup, windup, clipped, true);
 	}
 
 	static void ironGuard(LivingEntity owner, int hits, long remaining, int duration, int hitsRequired) {
@@ -108,26 +108,14 @@ public final class LeaderVisuals {
 		show(owner, LeaderAbilityId.IRON_GUARD, ThreatVisualEntity.ACTIVE,
 				owner.position(), width, progress(duration - remaining, duration), owner.getBbHeight(),
 				hits * 3 / hitsRequired, Vec3.ZERO, 3);
+		SkillVisuals.ironClock(owner, LeaderAbilityId.IRON_GUARD.id(), owner.level().getGameTime() + remaining - duration,
+				duration, hits, hitsRequired);
 	}
 
-	static void ironHit(LivingEntity owner, int hits) {
-		if (!(owner.level() instanceof ServerLevel level)) {
-			return;
-		}
-		level.sendParticles(ParticleTypes.CRIT,
-				owner.getX(), owner.getY() + owner.getBbHeight() * 0.55D, owner.getZ(),
-				10, 0.75D, 0.45D, 0.75D, 0.03D);
-		play(level, owner.position(), net.minecraft.sounds.SoundEvents.BELL_RESONATE,
-				0.5F, 1.15F + Math.min(2, hits) * 0.08F);
-	}
-
-	static void ironCounter(LivingEntity owner, double radius) {
-		impact(owner, LeaderAbilityId.IRON_GUARD, owner.position(), (float) radius, 3, Vec3.ZERO);
-		if (owner.level() instanceof ServerLevel level) {
-			level.sendParticles(ParticleTypes.CRIT,
-					owner.getX(), owner.getY() + 0.35D, owner.getZ(),
-					14, 2.2D, 0.35D, 2.2D, 0.03D);
-		}
+	static void ironCounter(LivingEntity owner, Vec3 center, double radius) {
+		var id = LeaderAbilityId.IRON_GUARD;
+		show(owner, id, ThreatVisualEntity.IMPACT, center, (float) radius, 1, owner.getBbHeight(), 3, Vec3.ZERO, 11);
+		SkillVisuals.slotClock(owner, id.id(), "main", center, owner.level().getGameTime(), 0, 9, 0, 0, 0);
 	}
 
 	static void finish(LivingEntity owner, LeaderAbilityId id) {

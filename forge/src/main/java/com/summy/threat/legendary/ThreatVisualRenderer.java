@@ -61,6 +61,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	@Override
 	public void render(ThreatVisualEntity entity, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int packedLight) {
+		if (MotionRenderer.handles(entity)) {
+			if (!RayRenderer.inkReady()) MotionRenderer.fallback(entity, partialTick,
+					buffers.getBuffer(RenderType.lightning()), pose.last().pose());
+			return;
+		}
 		if (ZoneRenderer.handles(entity)) {
 			if (!ZoneRenderer.ready() && entity.controlData().contains("start"))
 				ZoneRenderer.fallback(entity, partialTick, buffers.getBuffer(RenderType.lightning()), pose.last().pose());
@@ -112,12 +117,8 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			if (entity.visualId().equals("magnetic_field") || entity.visualId().equals("binding_seal")) {
                 if (!ControlRenderer.ready() && entity.phase()!=ThreatVisualEntity.FADING)
                     controlGuide(entity, pose, buffers, fade);
-            } else if (LegendaryActionId.MIRROR_STEP.id().equals(entity.visualId())) {
-				drawMirrorStep(entity, pose, buffers, partialTick, color, fade);
 			} else if (LegendaryActionId.REVERSE_GRAVITY.id().equals(entity.visualId())) {
 				drawReverseGravity(entity, pose, buffers, partialTick, color, fade);
-			} else if (LegendaryActionId.LEGENDARY_RIPOSTE.id().equals(entity.visualId())) {
-				drawLegendaryRiposte(entity, pose, buffers, partialTick, color, fade);
 			} else if (LegendaryActionId.FRIGHTFUL_PRESENCE.id().equals(entity.visualId())) {
 				drawFrightfulPresence(entity, pose, buffers, partialTick, color, fade);
 			} else if (LegendaryActionId.DRAGONFALL_EDICT.id().equals(entity.visualId())) {
@@ -175,12 +176,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		float time = entity.moteTime(partialTick);
 		var offset = entity.interpolatedOffset(partialTick);
 		switch (entity.visualId()) {
-			case "sundering_ring" -> {
-				float radius = entity.radius();
-				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.90F);
-				float wave = warning ? Mth.lerp(entity.progress(), 0.38F, 0.94F) : 0.98F;
-				drawRing(pose, buffers, radius * wave, warning ? color : 0xFFF0C7, fade * 0.82F);
-			}
 			case "wing_gale" -> drawWingGale(pose, buffers, entity.radius(), offset, color, fade, warning,
 					entity.progress(), entity.phaseTime(partialTick));
 			case "prismatic_scale", "withering_shroud", "sculk_carapace" ->
@@ -649,43 +644,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 		return mesh;
 	}
 
-	private void drawMirrorStep(ThreatVisualEntity entity, PoseStack pose,
-			MultiBufferSource buffers, float partialTick, int color, float fade) {
-		float baseAngle = entity.angle();
-		if (entity.phase() == ThreatVisualEntity.WARNING) {
-			drawGround(pose, buffers, RUNE, 1.0F, 0.032F, color, fade * 0.84F);
-			drawRing(pose, buffers, 1.2F, color, fade * 0.58F);
-			drawShardRing(pose, buffers, 0.82F, 1.08F, 0.52F,
-					baseAngle, color, fade * (0.62F + entity.progress() * 0.28F));
-			drawShardDecals(pose, buffers, 0.76F, 0.42F, baseAngle, color, fade * 0.78F);
-			return;
-		}
-		var offset = entity.interpolatedOffset(partialTick);
-		pose.pushPose();
-		pose.translate(offset.x(), offset.y(), offset.z());
-		float radius = entity.radius();
-		boolean impact = entity.phase() == ThreatVisualEntity.IMPACT;
-		drawGround(pose, buffers, RING, radius / RING_OUTER_DIAMETER_UV,
-				0.035F, color, fade * (impact ? 0.94F : 0.74F));
-		drawGround(pose, buffers, CRACK, Math.max(0.75F, radius * 0.42F),
-				0.045F, color, fade * (impact ? 0.72F : 0.30F));
-		drawShardRing(pose, buffers, radius * 0.68F, 1.12F, 0.54F,
-				baseAngle + entity.progress() * 180.0F, color, fade * (impact ? 0.96F : 0.7F));
-		drawShardDecals(pose, buffers, Math.max(0.5F, radius * 0.68F), 0.46F,
-				baseAngle + entity.progress() * 180.0F, color, fade * (impact ? 0.86F : 0.66F));
-		drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.0D, radius),
-				0, 8, partialTick, color, fade * 0.85F, 0.5F, false);
-		pose.popPose();
-
-		if (offset.lengthSquared() > 0.01F) {
-			drawGround(pose, buffers, RUNE, 0.82F, 0.03F, color, fade * 0.4F);
-			drawShardRing(pose, buffers, 0.68F, 0.96F, 0.4F,
-					baseAngle + 45.0F, color, fade * 0.52F);
-			drawShardDecals(pose, buffers, 0.58F, 0.34F,
-					baseAngle + 45.0F, color, fade * 0.48F);
-		}
-	}
-
 	private void drawReverseGravity(ThreatVisualEntity entity, PoseStack pose,
 			MultiBufferSource buffers, float partialTick, int color, float fade) {
 		float radius = entity.radius();
@@ -707,38 +665,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			drawGround(pose, buffers, RUNE, 0.88F, 0.035F, color, fade * 0.88F);
 			pose.popPose();
 		}
-	}
-
-	private void drawLegendaryRiposte(ThreatVisualEntity entity, PoseStack pose,
-			MultiBufferSource buffers, float partialTick, int color, float fade) {
-		float charge = Mth.clamp(entity.intensity(), 0.0F, 1.0F);
-		boolean impact = charge >= 1.0F;
-		float alpha = fade * (impact ? 1.0F : 0.34F + charge * 0.54F);
-		drawGround(pose, buffers, RING, entity.radius() / RING_OUTER_DIAMETER_UV,
-				0.035F, color, alpha);
-		drawGround(pose, buffers, RUNE, 1.1F, 0.04F, color, alpha * 0.8F);
-		drawGround(pose, buffers, CRACK, impact ? 2.2F : 0.85F,
-				0.05F, color, alpha * (impact ? 0.95F : 0.28F + charge * 0.35F));
-		if (charge >= 0.5F) {
-			drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.0D, entity.radius()),
-					0, 8, partialTick, color, alpha, 0.5F, false);
-		}
-		var bodyOffset = entity.interpolatedOffset(partialTick);
-		pose.pushPose();
-		pose.translate(bodyOffset.x(), bodyOffset.y(), bodyOffset.z());
-		drawBodyCrack(pose, buffers, 2.55F, 0.92F, color,
-				alpha * (impact ? 1.0F : 0.22F + charge * 0.64F));
-		var viewOffset = entityRenderDispatcher.camera.getPosition()
-				.subtract(entity.position().add(bodyOffset.x(), bodyOffset.y(), bodyOffset.z()))
-				.normalize().scale(0.22D);
-		drawBillboard(pose, buffers, CRACK, (float) viewOffset.x, 1.25F + (float) viewOffset.y,
-				(float) viewOffset.z, 0.78F, entity.tickCount * 1.5F,
-				color, alpha * (impact ? 0.95F : 0.48F + charge * 0.35F));
-		if (impact) {
-			drawShardRing(pose, buffers, 0.78F, 1.15F, 0.34F,
-					entity.tickCount + partialTick, color, fade * 0.88F);
-		}
-		pose.popPose();
 	}
 
 	private static void drawFrightfulPresence(ThreatVisualEntity entity, PoseStack pose,
@@ -948,26 +874,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 							color, fade * 0.62F);
 					drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(0.35D, radius), 0, 14,
 							partialTick, color, fade * 0.72F, 2.0F, false);
-				}
-			}
-			case "phase_lunge" -> {
-				drawDirection(pose, buffers, offset, radius, color, fade * (warning ? 0.75F : 0.95F));
-				drawEndpointRing(pose, buffers, offset, 1.5F, color, fade * 0.91F);
-				if (!warning) {
-					drawLink(pose, buffers, offset, 0.23F, 0xFFF1A6, fade * 0.76F, time);
-				}
-			}
-			case "iron_guard" -> {
-				if (entity.flags() >= 3) {
-					drawAuraRim(pose, buffers, radius, 0.053F, time, 0, 0xFFF1B7, fade);
-					drawGround(pose, buffers, CRACK, radius * 0.80F, 0.043F, color, fade);
-				} else {
-					drawAura(pose, buffers, radius, color, fade * 0.76F);
-					for (int i = 0; i < 3; i++) {
-						drawBillboard(pose, buffers, SHARD, (i - 1) * radius * 0.70F,
-								entity.intensity() + 0.30F, 0.0F, 0.21F, 0.0F,
-								i < entity.flags() ? 0x8B6431 : 0xFFF0AE, fade);
-					}
 				}
 			}
 			default -> { }

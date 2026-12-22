@@ -34,6 +34,12 @@ final class MirrorStepAction implements LegendaryActionHandler {
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.MIRROR_STEP, target.position(), warning + arrivalWarning + 20,
 				1.2F, 0.0F, 0.0F);
+		if (visual != null) {
+			var data = SkillVisuals.waveData(context.owner(), context.level().getGameTime(), warning, arrivalWarning);
+			data.putInt("victim", target.getId());
+			data.putFloat("outer", (float) radius);
+			visual.controlData(data);
+		}
 		return new Instance(target.getUUID(), visual, warning, arrivalWarning, radius);
 	}
 
@@ -67,6 +73,11 @@ final class MirrorStepAction implements LegendaryActionHandler {
 			if (age < warning) {
 				Vec3 shown = target.position();
 				if (visual != null && !visual.isRemoved()) {
+					if (age == 0) {
+						var data = visual.controlData().copy();
+						data.putLong("start", level.getGameTime());
+						visual.controlData(data);
+					}
 					visual.setPos(shown.x, shown.y, shown.z);
 					visual.update(ThreatVisualEntity.WARNING, age / (float) warning,
 							1.2F, age * 12.0F, 0.0F, 0, Vec3.ZERO);
@@ -87,8 +98,18 @@ final class MirrorStepAction implements LegendaryActionHandler {
 					destination = origin;
 				}
 				context.owner().teleportTo(destination.x, destination.y, destination.z);
-				LegendaryVisuals.burst(level, destination,
-						LegendaryActionId.MIRROR_STEP.color(), 36, 1.0D, 1.5F);
+				// 跟踪到此为止。两个端点同包冻结，不能把点名代理的网络插值当成折跃轨迹。
+				if (visual != null && !visual.isRemoved()) {
+					var data = visual.controlData().copy();
+					data.putLong("start", level.getGameTime() - warning);
+					data.putDouble("x", origin.x);
+					data.putDouble("y", origin.y);
+					data.putDouble("z", origin.z);
+					data.putDouble("dx", destination.x);
+					data.putDouble("dy", destination.y);
+					data.putDouble("dz", destination.z);
+					visual.controlData(data);
+				}
 				LegendaryVisuals.sound(level, destination,
 						SoundEvents.ENDERMAN_TELEPORT, 0.9F, 1.25F);
 			}
@@ -105,8 +126,6 @@ final class MirrorStepAction implements LegendaryActionHandler {
 								level.getGameTime() + 20L);
 					}
 				}
-				LegendaryVisuals.burst(level, center,
-						LegendaryActionId.MIRROR_STEP.color(), 56, radius, 1.6F);
 				LegendaryVisuals.sound(level, center, SoundEvents.GLASS_BREAK, 1.0F, 0.75F);
 			}
 			if (visual != null && !visual.isRemoved()) {

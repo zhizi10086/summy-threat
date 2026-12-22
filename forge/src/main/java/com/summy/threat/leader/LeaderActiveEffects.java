@@ -94,7 +94,7 @@ public final class LeaderActiveEffects {
 	}
 
 	private record PhaseCast(long triggerTick, Vec3 start, Vec3 end, Vec3 direction,
-			LivingEntity target, double damage, int windup, double range) {
+			LivingEntity target, double damage, int windup, double range, boolean clipped) {
 	}
 
 	private record IronState(long endTick, int hits, double damage, int duration, double radius, double reduction, int hitsRequired) {
@@ -514,7 +514,7 @@ public final class LeaderActiveEffects {
 				}
 			}
 			if (now < cast.triggerTick()) {
-				LeaderVisuals.phaseWarning(owner, cast.start(), cast.end(), elapsed, cast.windup());
+				LeaderVisuals.phaseWarning(owner, cast.start(), cast.end(), elapsed, cast.windup(), cast.clipped());
 			}
 			if (now >= cast.triggerTick()) {
 				resolvePhase(owner, cast);
@@ -534,7 +534,7 @@ public final class LeaderActiveEffects {
 		}
 		PHASE.put(owner.getUUID(), started);
 		READY.put(cooldownKey(owner, LeaderAbilityId.PHASE_LUNGE), now + params.ticks(COOLDOWN, 180));
-		LeaderVisuals.phaseWarning(owner, started.start(), started.end(), 0L, windup);
+		LeaderVisuals.phaseWarning(owner, started.start(), started.end(), 0L, windup, started.clipped());
 		if (owner.level() instanceof ServerLevel level) {
 			LeaderVisuals.play(level, started.start(), SoundEvents.TRIDENT_RIPTIDE_1, 0.75F, 0.8F);
 		}
@@ -724,12 +724,13 @@ public final class LeaderActiveEffects {
 						cast.direction().x * 0.8D, cast.direction().z * 0.8D, 0.25D);
 			}
 		}
-		LeaderVisuals.phaseImpact(owner, cast.start(), cast.end());
 		BlockPos endPos = BlockPos.containing(cast.end());
 		int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
 				endPos.getX(), endPos.getZ());
 		double y = Math.max(cast.start().y, Math.min(cast.start().y + 1.0D, ground));
 		owner.moveTo(cast.end().x, y, cast.end().z, owner.getYRot(), owner.getXRot());
+		// 伤害线留在原高度；仅落地闪光使用高度图修正后的脚点。
+		LeaderVisuals.phaseImpact(owner, cast.start(), cast.end(), cast.triggerTick(), cast.windup(), cast.clipped());
 		LeaderVisuals.play(level, cast.start(), SoundEvents.TRIDENT_RIPTIDE_3, 1.0F, 0.9F);
 		LeaderVisuals.play(level, cast.start(), SoundEvents.ENDER_DRAGON_FLAP, 0.8F, 1.0F);
 	}
@@ -738,14 +739,16 @@ public final class LeaderActiveEffects {
 		if (!(owner.level() instanceof ServerLevel level)) {
 			return;
 		}
-		for (LivingEntity target : targetsAt(owner, owner.position(), state.radius())) {
+		// 受击回调可能移动施法者。只在刻末取一次点，判伤、音效和反击圈共用。
+		Vec3 center = owner.position();
+		for (LivingEntity target : targetsAt(owner, center, state.radius())) {
 			target.invulnerableTime = 0;
 			skillHurt(owner, target, owner.damageSources().mobAttack(owner),
 					skillDamage(owner, target, state.damage()));
 		}
-		LeaderVisuals.ironCounter(owner, state.radius());
-		LeaderVisuals.play(level, owner.position(), SoundEvents.BELL_BLOCK, 1.0F, 0.65F);
-		LeaderVisuals.play(level, owner.position(), SoundEvents.ANVIL_LAND, 0.9F, 0.55F);
+		LeaderVisuals.ironCounter(owner, center, state.radius());
+		LeaderVisuals.play(level, center, SoundEvents.BELL_BLOCK, 1.0F, 0.65F);
+		LeaderVisuals.play(level, center, SoundEvents.ANVIL_LAND, 0.9F, 0.55F);
 	}
 
 	@SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
@@ -781,7 +784,8 @@ public final class LeaderActiveEffects {
 		if (sourceEntity instanceof LivingEntity attacker
 				&& LeaderTargeting.isTarget(owner, attacker)) {
 			int hits = state.hits() + 1;
-			LeaderVisuals.ironHit(owner, hits);
+			if (owner.level() instanceof ServerLevel level) LeaderVisuals.play(level, owner.position(), SoundEvents.BELL_RESONATE,
+					0.5F, 1.15F + Math.min(2, hits) * 0.08F);
 			if (hits >= state.hitsRequired()) {
 				IRON_PENDING.put(owner.getUUID(), state);
 				IRON.remove(owner.getUUID());
@@ -965,8 +969,9 @@ public final class LeaderActiveEffects {
 		}
 		double distance = Math.max(0.0D, Math.min(range, diff.length() - 1.0D));
 		Vec3 direction = diff.normalize();
-		Vec3 end = clipEndpoint(owner, start, start.add(direction.scale(distance)));
-		return new PhaseCast(triggerTick, start, end, direction, target, damage, windup, range);
+		Vec3 intended = start.add(direction.scale(distance));
+		Vec3 end = clipEndpoint(owner, start, intended);
+		return new PhaseCast(triggerTick, start, end, direction, target, damage, windup, range, !end.equals(intended));
 	}
 
 	// 预警沿用与猎杀射线命中检测相同的方块裁剪。

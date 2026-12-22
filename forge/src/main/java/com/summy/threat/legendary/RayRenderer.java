@@ -64,7 +64,7 @@ final class RayRenderer {
         BufferUploader.drawWithShader(b.end());
     }
     static void render(Minecraft mc,RenderLevelStageEvent event,Matrix4f rotation) {
-        if (frames.isEmpty() && !FieldRenderer.pending() && !GroundRenderer.pending() && !ArcRenderer.pending() && !WaveRenderer.pending() && !ZoneRenderer.pending()) return;
+        if (frames.isEmpty() && !FieldRenderer.pending() && !GroundRenderer.pending() && !ArcRenderer.pending() && !WaveRenderer.pending() && !ZoneRenderer.pending() && !MotionRenderer.pending()) return;
         var scene=mc.getMainRenderTarget();
         var depth=JadeVfxRenderer.frameDepth(mc);
         var prev=RenderSystem.getShader();
@@ -89,6 +89,7 @@ final class RayRenderer {
             RenderSystem.disableCull(); RenderSystem.depthMask(false);
             RenderSystem.disableDepthTest(); RenderSystem.enableBlend();
             ZoneRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip);
+            MotionRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip);
             ArcRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip);
             GroundRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip,1/Math.abs(event.getProjectionMatrix().m11()));
             FieldRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip,1/Math.abs(event.getProjectionMatrix().m11()));
@@ -129,6 +130,7 @@ final class RayRenderer {
                 ArcRenderer.strokes(b);
                 WaveRenderer.strokes(b,mc,false);
                 ZoneRenderer.strokes(b);
+                MotionRenderer.strokes(b,mc);
                 // 只对本帧可见的附属笔触限预算。每束的轴芯、截点、受光和判伤保持独立。
                 int detailed = frames.size() <= 2 ? 2 : 1;
                 if (frames.size() > 2) frames.sort(PRIORITY);

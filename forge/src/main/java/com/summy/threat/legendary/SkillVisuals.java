@@ -201,6 +201,38 @@ public final class SkillVisuals {
 		visual.controlData(data);
 	}
 
+	/** 同步成对坐标：客户端不能把新方向接到上一帧尚未追上的起点。 */
+	public static void motionPath(LivingEntity owner, String id, Vec3 from, Vec3 to, long start,
+			int wind, boolean clipped, boolean landed) {
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot(id, "main"));
+		if (v == null) return;
+		var data = waveData(owner, start, wind, 8);
+		data.putDouble("x", from.x);
+		data.putDouble("y", from.y);
+		data.putDouble("z", from.z);
+		data.putDouble("dx", to.x);
+		data.putDouble("dy", to.y);
+		data.putDouble("dz", to.z);
+		data.putBoolean("wall", clipped);
+		if (landed) data.putDouble("foot", owner.getY());
+		v.controlData(data);
+	}
+
+	/** 受击脉冲按真实次数更新，五次蓄满等配置下同一片甲也能连续响应。 */
+	public static void ironClock(LivingEntity owner, String id, long start, int duration, int hits, int required) {
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot(id, "main"));
+		if (v == null) return;
+		var old = v.controlData();
+		if (old.contains("hits") && old.getLong("start") == start && old.getInt("hits") == hits) return;
+		var data = waveData(owner, start, 0, duration);
+		data.putInt("hits", hits);
+		data.putInt("need", required);
+		if (hits > 0) data.putLong("last", owner.level().getGameTime());
+		v.controlData(data);
+	}
+
 	public static void finish(LivingEntity owner, String id, String slot) {
 		var owned = OWNED.get(owner);
 		var visual = owned == null ? null : owned.get(new Slot(id, slot));

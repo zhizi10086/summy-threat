@@ -48,6 +48,7 @@ final class JadeVfxRenderer {
 		FieldRenderer.register(event);
 		GroundRenderer.register(event);
 		ArcRenderer.register(event);
+		MotionRenderer.register(event);
 		ZoneRenderer.register(event);
 	}
 
