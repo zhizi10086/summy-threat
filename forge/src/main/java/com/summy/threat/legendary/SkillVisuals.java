@@ -233,6 +233,28 @@ public final class SkillVisuals {
 		v.controlData(data);
 	}
 
+	// 同一快照同时保存地面扇根和空中判定原点。方向沿用 show 的 offset。
+	public static void wingClock(LivingEntity owner, Vec3 ground, Vec3 head, long start, int wind) {
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot("wing_gale", "cast"));
+		if (v == null || v.controlData().contains("headY") && v.controlData().getLong("start") == start) return;
+		var data = new net.minecraft.nbt.CompoundTag();
+		data.putInt("owner", owner.getId());
+		data.putLong("start", start);
+		data.putInt("wind", wind);
+		data.putDouble("x", ground.x);
+		data.putDouble("y", ground.y);
+		data.putDouble("z", ground.z);
+		// 向下投影不改变水平坐标。
+		data.putDouble("headY", head.y);
+		v.controlData(data);
+	}
+
+	static ThreatVisualEntity fearMarker(LivingEntity owner, String slot) {
+		var owned = OWNED.get(owner);
+		return owned == null ? null : owned.get(new Slot(LegendaryActionId.FRIGHTFUL_PRESENCE.id(), slot));
+	}
+
 	public static void finish(LivingEntity owner, String id, String slot) {
 		var owned = OWNED.get(owner);
 		var visual = owned == null ? null : owned.get(new Slot(id, slot));

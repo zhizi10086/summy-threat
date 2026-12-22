@@ -122,6 +122,22 @@ final class GroundRenderer {
             }
             new GroundDebris(a,b).draw(dust);
         }
+        if(burst && dust && net.minecraft.client.Minecraft.getInstance().options.particles().get()!=net.minecraft.client.ParticleStatus.MINIMAL){
+            int budget=4;
+            for(var p:MotionRenderer.frames){
+                if(budget==0)break;
+                if(p.distance>27 || !switch(p.kind){case GALE -> p.f.fired;case PRESS,FEAR,HEART -> true;default -> false;})continue;
+                if(!started){
+                    RenderSystem.setShader(()->rock);
+                    rock.safeGetUniform("ClipMatrix").set(clip);
+                    RenderSystem.depthMask(false);
+                    b.begin(VertexFormat.Mode.TRIANGLES,DefaultVertexFormat.POSITION_TEX_COLOR);
+                    started=true;
+                }
+                new DragonStrokes(p,b,null).smoke(b);
+                budget--;
+            }
+        }
         if(started) {
             var mesh=b.endOrDiscardIfEmpty();
             if(mesh!=null)BufferUploader.drawWithShader(mesh);

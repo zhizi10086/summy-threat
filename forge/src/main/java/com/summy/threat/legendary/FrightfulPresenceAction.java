@@ -3,7 +3,7 @@ package com.summy.threat.legendary;
 import com.summy.threat.combat.SkillHostility;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.LivingEntity;
@@ -26,7 +26,7 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 		ThreatVisualEntity visual = ThreatVisualEntity.spawnGround(context.level(),
 				LegendaryActionId.FRIGHTFUL_PRESENCE, context.owner().position(),
 				warning + 1, (float) radius, 0.0F, 0.0F, LegendaryVisuals.dragonColor(context.owner()));
-		return new Instance(visual, warning, radius);
+		return new Instance(visual, warning, radius, context.level().getGameTime());
 	}
 
 	private static List<LivingEntity> visibleTargets(LegendaryActionContext context, double radius) {
@@ -38,7 +38,7 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 				.toList();
 	}
 
-	private record Instance(@javax.annotation.Nullable ThreatVisualEntity visual, int warning, double radius) implements LegendaryActionInstance {
+	private record Instance(@javax.annotation.Nullable ThreatVisualEntity visual, int warning, double radius, long start) implements LegendaryActionInstance {
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
 			ServerLevel level = context.level();
@@ -48,10 +48,15 @@ final class FrightfulPresenceAction implements LegendaryActionHandler {
 				float sky = (float) (context.owner().getY() - ground.y) + context.owner().getBbHeight() + 6.0F;
 				visual.update(age < warning ? ThreatVisualEntity.WARNING : ThreatVisualEntity.IMPACT,
 						age / (float) warning, (float) radius, 0.0F, sky, 0, Vec3.ZERO);
-				if (age % 5 == 0) {
-					int[] ids = age == warning ? new int[0]
-							: visibleTargets(context, radius).stream().mapToInt(Entity::getId).sorted().toArray();
-					visual.updateDetails(ids, new ListTag());
+				// 候选名单只供预警。命中由畏怖服务单独同步，非五的倍数也要及时撤回。
+				if (age % 5 == 0 || age == warning) {
+					var data = new CompoundTag();
+					data.putInt("owner", context.owner().getId());
+					data.putLong("start", start);
+					data.putInt("wind", warning);
+					if (age < warning) data.putIntArray("targets", visibleTargets(context, radius).stream()
+							.mapToInt(Entity::getId).sorted().toArray());
+					visual.controlData(data);
 				}
 			}
 			if (age < warning) {

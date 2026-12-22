@@ -335,7 +335,9 @@ public final class BossResistanceUpgrades {
 		switch (id) {
 			case DRAGONHEART -> {
 				if (active) {
-					shell(owner, id, "guard", ThreatVisualEntity.ACTIVE, 0.9F, ACTIVE | CONSUMED | REDUCING, 2);
+					showHeart(owner, state, now);
+				} else {
+					SkillVisuals.clear(owner, id, "guard");
 				}
 			}
 			case CROWN -> {
@@ -525,10 +527,18 @@ public final class BossResistanceUpgrades {
 		state.putInt("thresholds", next);
 		state.putLong(ACTIVE_UNTIL, now + parameters(owner, DRAGONHEART).ticks(
 				ScriptedSkillParameters.DURATION, dragonheart.duration().get()));
+		state.putLong("ignited_at", now);
 		saveState(owner, DRAGONHEART, state);
-		shell(owner, DRAGONHEART, "hit", ThreatVisualEntity.IMPACT, 1, ACTIVE | CONSUMED | REDUCING, 10);
-		ring(owner, DRAGONHEART, "pulse", ThreatVisualEntity.IMPACT,
-				Math.max(3.0F, owner.getBbWidth() * 0.8F), 1, 14);
+		showHeart(owner, state, now);
+	}
+
+	// 一击跨两线仍只建一个随身锚点。续期沿用真实起始刻，旧数据仅显示护光。
+	private static void showHeart(LivingEntity owner, CompoundTag state, long now) {
+		long end = state.getLong(ACTIVE_UNTIL);
+		if (end <= now) return;
+		long start = state.contains("ignited_at") ? state.getLong("ignited_at") : end - 12000L;
+		shell(owner, DRAGONHEART, "guard", ThreatVisualEntity.ACTIVE, 0.9F, ACTIVE | CONSUMED | REDUCING, 2);
+		SkillVisuals.slotClock(owner, DRAGONHEART, "guard", Vec3.ZERO, start, 0, (int) (end - start), 0, 0, 0);
 	}
 
 	private static double crownReduction(int count) {

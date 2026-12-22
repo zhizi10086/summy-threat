@@ -54,7 +54,7 @@ public final class FrightfulPresenceService {
 			state.endAt = now + duration;
 			applySlow(state);
 			notifyPlayer(target, duration, LegendaryVisuals.dragonColor(context.owner()));
-			particles(context.level(), state, 12, 1.2F);
+			showFear(state);
 		}
 	}
 
@@ -101,9 +101,7 @@ public final class FrightfulPresenceService {
 		} else {
 			state.lastFarAt = -1L;
 		}
-		if (now % 10L == 0L) {
-			particles(state.context.level(), state, 6, 1.0F);
-		}
+		showFear(state);
 	}
 
 	public static float modifyPreAbsorptionDamage(LivingEntity dragon, DamageSource source, float amount) {
@@ -165,6 +163,7 @@ public final class FrightfulPresenceService {
 
 	private static void end(FearState state, boolean grantImmunity, long now) {
 		ACTIVE.remove(state.target.getUUID(), state);
+		SkillVisuals.clear(state.context.owner(), LegendaryActionId.FRIGHTFUL_PRESENCE.id(), state.slot);
 		removeSlow(state);
 		notifyPlayer(state.target, 0, 0);
 		if (grantImmunity) {
@@ -178,11 +177,26 @@ public final class FrightfulPresenceService {
 		}
 	}
 
-	private static void particles(ServerLevel level, FearState state, int count, float size) {
-		LivingEntity target = state.target;
-		level.sendParticles(LegendaryVisuals.dust(LegendaryVisuals.dragonColor(state.context.owner()), size),
-				target.getX(), target.getY() + target.getBbHeight() * 0.8D, target.getZ(),
-				count, 0.65D, 0.4D, 0.65D, 0.01D);
+	// 本人暗角仍走原定向包。旁观只看实际生效的状态，脚痕跟随真实减速修饰符。
+	private static void showFear(FearState state) {
+		var owner = state.context.owner();
+		var target = state.target;
+		var speed = target.getAttribute(Attributes.MOVEMENT_SPEED);
+		var slow = speed == null ? null : speed.getModifier(state.modifierId);
+		String id = LegendaryActionId.FRIGHTFUL_PRESENCE.id();
+		SkillVisuals.show(owner, ThreatVisualEntity.LEGENDARY, id, LegendaryVisuals.dragonColor(owner), state.slot,
+				ThreatVisualEntity.MARKER, ThreatVisualEntity.ACTIVE, target.position(), 3, 1, 1,
+				slow != null && slow.getAmount() < 0 ? 1 : 0, net.minecraft.world.phys.Vec3.ZERO, 2, target.getId());
+		var visual = SkillVisuals.fearMarker(owner, state.slot);
+		if (visual == null || visual.controlData().getLong("end") == state.endAt) return;
+		var data = visual.controlData().copy();
+		data.putLong("start", state.startedAt);
+		data.putLong("end", state.endAt);
+		data.putInt("owner", owner.getId());
+		data.putDouble("x", state.anchor.x);
+		data.putDouble("y", state.anchor.y);
+		data.putDouble("z", state.anchor.z);
+		visual.controlData(data);
 	}
 
 	private static void applySlow(FearState state) {
@@ -205,6 +219,9 @@ public final class FrightfulPresenceService {
 		private LegendaryActionContext context;
 		private final LivingEntity target;
 		private final UUID modifierId;
+		private final String slot;
+		private final long startedAt;
+		private final net.minecraft.world.phys.Vec3 anchor;
 		private long endAt;
 		private long lastVisibleAt;
 		private long lastFarAt = -1L;
@@ -212,6 +229,9 @@ public final class FrightfulPresenceService {
 		private FearState(LegendaryActionContext context, LivingEntity target, long now) {
 			this.context = context;
 			this.target = target;
+			this.anchor = target.position();
+			this.startedAt = now;
+			this.slot = "fear:" + target.getUUID();
 			this.lastVisibleAt = now;
 			this.modifierId = UUID.nameUUIDFromBytes(("summy_threat:frightful_presence:"
 					+ target.getUUID() + ":" + context.owner().getUUID()).getBytes(StandardCharsets.UTF_8));

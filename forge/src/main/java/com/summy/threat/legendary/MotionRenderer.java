@@ -24,7 +24,10 @@ import static java.lang.Math.*;
 /** 点名、离场、落点、体裂和固定圈分别裁剪。只允许跟身部件读取演员插值。 */
 final class MotionRenderer {
     static final List<Part> frames=new ArrayList<>();
-    enum Kind { MARK, EXIT, ARRIVE, DASH, BODY, REVENGE, ARMOR, RING }
+    enum Kind { MARK, EXIT, ARRIVE, DASH, BODY, REVENGE, ARMOR, RING,
+        GALE, HALO, SKY, HEAD, WARN, PRESS, FEAR, HEART;
+        boolean dragon(){return switch(this){case GALE,HALO,SKY,HEAD,WARN,PRESS,FEAR,HEART -> true;default -> false;};}
+    }
     private static ShaderInstance light;
     static void register(RegisterShadersEvent event) {
         light=null;
@@ -48,12 +51,18 @@ final class MotionRenderer {
                 case REVENGE,RING -> .38*u*u;
                 default -> 0;
             };
+            if(p.kind.dragon())gain=DragonFrame.gain(p);
             if(gain<.01 || p.kind==Kind.BODY || p.kind==Kind.EXIT)continue;
             Vec3 world=p.kind==Kind.DASH?new Vec3(p.b.x,f.tag.getDouble("foot"),p.b.z):p.a;
             double reach=p.kind==Kind.REVENGE?6:p.kind==Kind.RING?min(f.r,9):3.8;
+            if(p.kind.dragon()){
+                reach=p.kind==Kind.HEART?8.9:6;
+                if(p.kind==Kind.GALE)world=world.add(0,.86,0);
+            }
             var box=f.view.box(world,reach,reach+1,reach);
             if(!box.visible())continue;
             Vec3 a=world.subtract(f.eye);int color=p.kind==Kind.ARRIVE?0x89cfff:p.kind==Kind.REVENGE?0xff4b31:p.kind==Kind.RING?0xff9324:0xffba35;
+            if(p.kind.dragon())color=p.kind==Kind.HEAD?0x8f5cff:p.kind==Kind.HEART?0xa24dff:0xb76cff;
             light.safeGetUniform("Point"+k).set((float)a.x,(float)a.y,(float)a.z,(float)gain);
             light.safeGetUniform("Tint"+k++).set((color>>16)/255f,((color>>8)&255)/255f,(color&255)/255f,(float)reach);
             rect=rect.union(box);
@@ -68,11 +77,13 @@ final class MotionRenderer {
         RayRenderer.quad(b,rect);
     }
     static boolean handles(ThreatVisualEntity v) {
+        if(v.category()==BOSS && v.visualId().equals("dragonheart_ignition"))return v.role()==AURA;
+        if(v.category()==LEGENDARY && v.visualId().equals("frightful_presence"))return v.role()==PRIMARY || v.role()==MARKER;
         if(v.role()!=PRIMARY)return false;
         return switch(v.visualId()) {
             case "mirror_step","legendary_riposte" -> v.category()==LEGENDARY;
             case "iron_guard","phase_lunge" -> v.category()==LEADER;
-            case "sundering_ring" -> v.category()==BOSS;
+            case "wing_gale","sundering_ring" -> v.category()==BOSS;
             default -> false;
         };
     }
@@ -90,7 +101,7 @@ final class MotionRenderer {
         int n=mc.options.particles().get()==net.minecraft.client.ParticleStatus.MINIMAL?7:0;
         for(var p:frames){
             p.quality=n>=7 || p.distance>44?2:n>=4 || p.distance>27?1:0;
-            new MotionStrokes(p,buffer,null).draw();
+            draw(p,buffer,null);
             n++;
         }
     }
@@ -98,13 +109,18 @@ final class MotionRenderer {
         if(!v.controlData().contains("start"))return;
         var parts=new ArrayList<Part>();
         new MotionRenderer(v,Minecraft.getInstance().gameRenderer.getMainCamera(),partial,null,.001).assemble(parts);
-        for(var p:parts){p.quality=2;new MotionStrokes(p,buffer,matrix).draw();}
+        for(var p:parts){p.quality=2;draw(p,buffer,matrix);}
+    }
+    private static void draw(Part p,VertexConsumer buffer,Matrix4f matrix){
+        if(p.kind.dragon())new DragonStrokes(p,buffer,matrix).draw();
+        else new MotionStrokes(p,buffer,matrix).draw();
     }
     static final class Part {
         final MotionRenderer f;
         final Kind kind;
         final Vec3 a,b;
         final double distance;
+        Entity subject;
         int quality;
         Part(MotionRenderer f,Kind kind,Vec3 a,Vec3 b){
             this.f=f;this.kind=kind;this.a=a;this.b=b;
@@ -148,6 +164,7 @@ final class MotionRenderer {
     private void assemble(List<Part> out){
         var o=new Vec3(tag.getDouble("x"),tag.getDouble("y"),tag.getDouble("z"));
         var end=new Vec3(tag.getDouble("dx"),tag.getDouble("dy"),tag.getDouble("dz"));
+        if(DragonFrame.assemble(this,out,o))return;
         if(h>=9)return;
         if(v.phase()==FADING && !fired && !v.visualId().equals("iron_guard"))return;
         switch(v.visualId()) {

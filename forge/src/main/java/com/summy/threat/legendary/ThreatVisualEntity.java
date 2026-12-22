@@ -457,7 +457,8 @@ public final class ThreatVisualEntity extends Entity {
 				|| visualId().equals("legendary_riposte") || visualId().equals("hunt_ray") || visualId().equals("verdict_ray") || visualId().equals("sculk_sonic"))) {
 			range += offset().length() + 6;
 		}
-		if (role() == PRIMARY && (visualId().equals("dragonfall_edict") || visualId().equals("echo_sentence"))) {
+		if (role() == PRIMARY && (visualId().equals("dragonfall_edict") || visualId().equals("echo_sentence")
+				|| visualId().equals("frightful_presence") || visualId().equals("wing_gale"))) {
 			// 已跟踪的名单和爆点可远离原点，按实际包围盒保守扩距。
 			if (distanceSquared >= range * range) {
 				var box = getBoundingBoxForCulling();
