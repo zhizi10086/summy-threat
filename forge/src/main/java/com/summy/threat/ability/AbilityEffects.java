@@ -5,6 +5,7 @@ import com.summy.threat.combat.SkillHostility;
 import com.summy.threat.Config;
 import com.summy.threat.pcf.SpawnRegion;
 import com.summy.threat.network.TlSignal;
+import com.summy.threat.network.TlResult;
 import net.minecraftforge.event.entity.living.ZombieEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.Event;
@@ -448,6 +449,7 @@ public final class AbilityEffects {
 			event.setAmount(amount);
 		}
 
+		int feedback = 0, layers = 0;
 		// —— 攻击方触发：吸血 / 熔火 / 腐蚀（追加段不连锁）——
 		if (!(event.getSource() instanceof com.summy.threat.legendary.MagneticFlight.Redirected)
                 && extraDepth == 0 && nominal > 0.0F && sourceEntity instanceof LivingEntity attacker
@@ -455,16 +457,20 @@ public final class AbilityEffects {
 				&& (!SkillHostility.enabled() || SkillHostility.hates(attacker, victim))) {
 			if (has(attacker, AbilityId.LIFESTEAL)) {
 				// 名义伤害回复与最大生命兜底取较高者。
+				float before = attacker.getHealth();
 				attacker.heal(Math.max(nominal * number(TlSkillConfig.LIFESTEAL_DAMAGE_HEAL_RATIO).floatValue(),
 						attacker.getMaxHealth() * number(TlSkillConfig.LIFESTEAL_MIN_HEALTH_HEAL_RATIO).floatValue()));
+				if (attacker.getHealth() > before) feedback |= TlResult.SIPHON;
 			}
 			if (has(attacker, AbilityId.EMBER)) {
 				float ratio = (float) parameters(attacker, AbilityId.EMBER).get(DAMAGE_RATIO, number(TlSkillConfig.EMBER_DAMAGE_RATIO));
-				damageExtra(victim, attacker.damageSources().onFire(), nominal * ratio, false,
-						ThreatCategory.TL_ABILITY, AbilityId.EMBER.id());
+				if (damageExtra(victim, attacker.damageSources().onFire(), nominal * ratio, false,
+						ThreatCategory.TL_ABILITY, AbilityId.EMBER.id())) feedback |= TlResult.MOLTEN;
 			}
 			if (has(attacker, AbilityId.CORROSION) && !EximusShield.isActive(victim)) {
-				ArmorShred.applyCorrosion(victim);
+				var change = ArmorShred.applyCorrosionHit(victim);
+				layers = Math.min(3, change.stacks());
+				if (layers > 0) feedback |= TlResult.ERODE | (change.renewed() ? TlResult.RENEW : 0);
 			}
 		}
 
@@ -480,9 +486,13 @@ public final class AbilityEffects {
 				// 荆棘：无击退（结算前后保存 / 还原目标速度）
 				int ownerTl = victim.getPersistentData().getInt(MonsterScaler.TAG_TL);
 				float reflected = (float) (nominal * params.get(DAMAGE_RATIO, number(TlSkillConfig.THORNS_DAMAGE_RATIO)) * ScalingState.relativeAttackMultiplier(ownerTl));
-				damageExtra(attacker, victim.damageSources().thorns(victim), reflected, true,
-						ThreatCategory.TL_ABILITY, AbilityId.THORNS.id());
+				if (damageExtra(attacker, victim.damageSources().thorns(victim), reflected, true,
+						ThreatCategory.TL_ABILITY, AbilityId.THORNS.id())) feedback |= TlResult.BRIAR;
 			}
+		}
+
+		if (feedback != 0 && sourceEntity instanceof LivingEntity source) {
+			TlResult.send(source, victim, feedback, layers);
 		}
 
 		// —— 亡灵增援：受击时按 TL 概率召唤普通同类——
@@ -563,7 +573,11 @@ public final class AbilityEffects {
 		List<AbilityId> ids = abilities(entity);
 		if (ids.contains(AbilityId.REGENERATION) && entity.tickCount % 20 == 0
 				&& entity.getHealth() < entity.getMaxHealth()) {
+			float before = entity.getHealth();
 			entity.heal(regenerationAmount(entity));
+			if (entity.getHealth() > before) {
+				TlResult.send(entity, entity, TlResult.SPROUT | (usesReducedRegeneration(entity) ? TlResult.WEAK : 0), 0);
+			}
 		}
 		if (ids.contains(AbilityId.FRENZY)) {
 			updateFrenzy(entity, frenzied(entity));
@@ -613,11 +627,12 @@ public final class AbilityEffects {
 		damageExtra(target, source, amount, suppressKnockback, null, null);
 	}
 
-	static void damageExtra(LivingEntity target, DamageSource source, float amount,
+	static boolean damageExtra(LivingEntity target, DamageSource source, float amount,
 			boolean suppressKnockback, ThreatCategory category, String abilityId) {
-		if (amount <= 0.0F || !target.isAlive()) {
-			return;
-		}
+		if (amount <= 0.0F || !target.isAlive()) return false;
+		// 快照只围住本段 hurt，排除前后的主击。吸收或卓越盾实扣也算生效。
+		float health = target.getHealth(), absorption = target.getAbsorptionAmount();
+		double shield = EximusShield.isActive(target) ? EximusShield.current(target) : 0;
 		extraDepth++;
 		// 记录主命中留下的受击帧：若追加段被其它模组在 Attack 层取消，
 		// hurt() 不会写回新帧；结算后取较大值，避免目标被后续每 tick 连击。
@@ -633,6 +648,8 @@ public final class AbilityEffects {
 				target.setDeltaMovement(velocity);
 				target.hurtMarked = true;
 			}
+			return target.getHealth() < health || target.getAbsorptionAmount() < absorption
+					|| (shield > 0 && EximusShield.current(target) < shield);
 		} finally {
 			target.invulnerableTime = Math.max(target.invulnerableTime, previousInvulnerableTime);
 			extraDepth--;

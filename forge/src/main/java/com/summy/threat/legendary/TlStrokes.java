@@ -10,15 +10,19 @@ import static com.summy.threat.legendary.MotionRenderer.Kind.*;
 import static java.lang.Math.*;
 
 /** tl-lab-v1：地裂留在世界坐标，肩焰跟随身体，折镜只用消失或重现的快照。 */
-final class TlStrokes extends MotionBrush {
+class TlStrokes extends MotionBrush {
     private static final int PURPLE=0x8551cf, ORCHID=0xd07aff, LILAC=0xf1d6ff, PLUM=0x230e37,
             IRIS=0x6f56fc, SKY=0x5aa4ff, FROST=0xa4eeff, RUBY=0xe02438, EMBER=0xff492f, FLAME=0xffb259;
     private static final Vec3 Y=new Vec3(0,1,0);
     private static final double[][] FACETS={{0,.25,1.46,1.95,.24},{0,.25,.72,1.46,.14},
             {.25,.49,1.19,1.45,.59},{.012,.24,.025,.72,.15}};
-    private final boolean dark;
+    final boolean dark;
     private final Vec3 xAxis,zAxis;
-    private final double sx,sy,alpha;
+    private final double sx,sy;
+    final double alpha;
+    static TlStrokes brush(MotionRenderer.Part part,VertexConsumer buffer,Matrix4f matrix,boolean dark){
+        return part.result!=null?new ResultStrokes(part,buffer,matrix,dark):new TlStrokes(part,buffer,matrix,dark);
+    }
     TlStrokes(MotionRenderer.Part p,VertexConsumer b,Matrix4f m,boolean dark){
         super(p,b,m);this.dark=dark;
         double yaw=p.status.yaw();xAxis=dir(yaw);zAxis=new Vec3(-sin(yaw),0,cos(yaw));
@@ -37,19 +41,19 @@ final class TlStrokes extends MotionBrush {
         }
     }
     // 预乘烟底与加色层共一条轴。不同种子的流噪沿根到尖采样，避免雾片横向游泳。
-    private void wisp(Vec3 p,Vec3 drift,double w,int color,double gain,int seed,int shade){
+    final void wisp(Vec3 p,Vec3 drift,double w,int color,double gain,int seed,int shade){
         if(gain<.002)return;
         Vec3 end=p.add(drift),side=drift.cross(f.eye.subtract(p)).normalize();
         if(side==Vec3.ZERO)side=right;
         side=side.scale(w*(dark?1.31:1));
         if(fallback!=null){ribbon(p,side.scale(.23),end,side.scale(.03),color,gain*.85,0);return;}
         timed(p.subtract(side),end.subtract(side),end.add(side),p.add(side),dark?shade:color,
-                alpha*gain*(dark?.84:1),(dark?240:220)+Math.floorMod(seed,17),(t+(part.kind==FURY?10:8))%4096);
+                alpha*gain*(dark?.84:1),(dark?240:220)+Math.floorMod(seed,17),(t+(part.kind==FURY?10:part.kind==RESULT?6:8))%4096);
     }
-    private void fleck(Vec3 p,Vec3 d,double w,int core,int edge,double a){
+    final void fleck(Vec3 p,Vec3 d,double w,int core,int edge,double a){
         if(a>.007)silk(p,p.add(d),.15*w,w,core,edge,.1*a,a);
     }
-    private void thread(DoubleFunction<Vec3> path,int steps,double width,int c,int edge,double a){
+    final void thread(DoubleFunction<Vec3> path,int steps,double width,int c,int edge,double a){
         Vec3 prev=path.apply(0);double amp=.12;
         for(int i=1;i<=steps;i++){
             double v=(double)i/steps,q=.12+.88*pow(sin(v*PI),.64);Vec3 next=path.apply(v);

@@ -1,6 +1,7 @@
 package com.summy.threat.combat;
 
 import com.summy.threat.Config;
+import com.summy.threat.network.TlResult;
 import com.summy.threat.equipment.ArmorAffixEffects;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -48,9 +49,46 @@ public final class ArmorShred {
 				Config.CORROSION_DURATION_SECONDS.get() * 20);
 	}
 
+	public record CorrosionChange(int stacks, boolean renewed) {
+		private static final CorrosionChange NONE = new CorrosionChange(0, false);
+	}
+
+	/** 仅 TL 击中入口要反馈。先排除过期层；等量替换必须真的把最早到期时间往后推。 */
+	public static CorrosionChange applyCorrosionHit(LivingEntity victim) {
+		if (victim.level().isClientSide || !Config.SPEC.isLoaded()) return CorrosionChange.NONE;
+		long now = victim.level().getGameTime();
+		tick(victim);
+		var armor = victim.getAttribute(Attributes.ARMOR);
+		double before = armor == null ? 0 : armor.getValue();
+		var layers = corrosion(victim);
+		int count = layers.size();
+		Stack oldest = null;
+		for (var layer : layers) {
+			if (oldest == null || oldest.expiresAt() > layer.expiresAt()) oldest = layer;
+		}
+		int index = oldest == null ? -1 : layers.indexOf(oldest);
+		applyCorrosion(victim);
+		var after = corrosion(victim);
+		if (after.isEmpty() || before <= 0 || armor == null) return CorrosionChange.NONE;
+		if (armor.getValue() < before) return new CorrosionChange(after.size(), false);
+		if (oldest != null && count == after.size() && index >= 0) {
+			var replacement = after.get(index);
+			if (oldest.expiresAt() > now && replacement.expiresAt() > oldest.expiresAt()
+					&& replacement.percent() == oldest.percent()) return new CorrosionChange(count, true);
+		}
+		return CorrosionChange.NONE;
+	}
+
+	private static List<Stack> corrosion(LivingEntity victim) {
+		var sources = SHREDS.get(victim.getUUID());
+		return sources == null ? List.of() : sources.getOrDefault(SOURCE_CORROSION, List.of());
+	}
+
 	/** 清除腐蚀层；其它削甲来源不受影响。 */
 	public static void clearCorrosion(LivingEntity victim) {
+		boolean hadLayers = !corrosion(victim).isEmpty();
 		clearSource(victim, SOURCE_CORROSION);
+		if (hadLayers) TlResult.send(victim, victim, TlResult.CLEAR, 0);
 	}
 
 	/** 每 tick 清理过期层并刷新属性 modifier。 */

@@ -98,12 +98,13 @@ public final class TlVisuals {
         var level=Minecraft.getInstance().level;
         if(level==null){clear();return;}
         long now=level.getGameTime();
+        TlResults.tick(now);
         arrivals.removeIf(a->!a.dimension().equals(level.dimension().location()) || now-a.tick()>=20);
         states.entrySet().removeIf(e->advance(e.getKey(),e.getValue(),now));
     }
     @SubscribeEvent public static void unload(LevelEvent.Unload e){if(e.getLevel().isClientSide())clear();}
-    private static void clear(){states.clear();arrivals.clear();}
-    static boolean pending(){return !states.isEmpty() || !arrivals.isEmpty();}
+    private static void clear(){TlResults.clear();states.clear();arrivals.clear();}
+    static boolean pending(){return TlResults.pending() || !states.isEmpty() || !arrivals.isEmpty();}
 
     record Paint(double age,double yaw,double width,double height,int seed,double hot,double strength,double tail){
         double gain(MotionRenderer.Kind kind){return switch(kind){
@@ -141,12 +142,13 @@ public final class TlVisuals {
             double strength=s.active?(s.resume==NEVER?.55+.45*sm(0,2,rise):sm(0,4,now-s.resume)):cut(0,4,tail);
             submit(event,view,FURY,m.getPosition(partial),m,rise,Mth.rotLerp(partial,m.yBodyRotO,m.yBodyRot),0,hot,strength,tail);
         }
+        TlResults.collect(event,view,now);
         if(MotionRenderer.frames.size()==first)return false;
         if(RayRenderer.inkReady())return true;
         // 与实体回退相同的深测材质。此处已经减过相机坐标，只传旋转矩阵。
         var local=MotionRenderer.frames.subList(first,MotionRenderer.frames.size());
         var type=RenderType.lightning();var buf=buffers.getBuffer(type);
-        for(var p:local){p.quality=2;new TlStrokes(p,buf,rotation,false).draw();}
+        for(var p:local){p.quality=2;TlStrokes.brush(p,buf,rotation,false).draw();}
         buffers.endBatch(type);local.clear();return false;
     }
     private static void submit(RenderLevelStageEvent event,VfxViewport view,MotionRenderer.Kind kind,Vec3 at,

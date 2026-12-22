@@ -26,9 +26,9 @@ final class MotionRenderer {
     static final List<Part> frames=new ArrayList<>();
     enum Kind { MARK, EXIT, ARRIVE, DASH, BODY, REVENGE, ARMOR, RING,
         GALE, HALO, SKY, HEAD, WARN, PRESS, FEAR, HEART,
-        AID, SOUL, FOLD, REVEAL, FURY,
+        AID, SOUL, FOLD, REVEAL, FURY, RESULT,
         VEIL, SCAR, CROWN, PLATE, MOUTH, INTAKE, PLUME, COAL, SPENT;
-        boolean status(){return ordinal()>=AID.ordinal() && ordinal()<=FURY.ordinal();}
+        boolean status(){return ordinal()>=AID.ordinal() && ordinal()<=RESULT.ordinal();}
         boolean defense(){return ordinal()>=VEIL.ordinal();}
         boolean dragon(){return switch(this){case GALE,HALO,SKY,HEAD,WARN,PRESS,FEAR,HEART -> true;default -> false;};}
     }
@@ -56,7 +56,7 @@ final class MotionRenderer {
                 case REVENGE,RING -> .38*u*u;
                 default -> 0;
             };
-            if(p.kind.status())gain=p.status.gain(p.kind);
+            if(p.kind.status())gain=p.result!=null?p.result.gain():p.status.gain(p.kind);
             if(p.kind.defense())gain=GuardFrame.gain(p);
             if(p.kind.dragon())gain=DragonFrame.gain(p);
             if(gain<.01 || p.kind==Kind.BODY || p.kind==Kind.EXIT)continue;
@@ -65,7 +65,8 @@ final class MotionRenderer {
             double reach=p.kind==Kind.REVENGE?6:p.kind==Kind.RING?min(f.r,9):3.8;
             if(p.kind.status()){
                 reach=p.kind==Kind.AID?1.7:p.kind==Kind.FURY?1.85:3.4;
-                world=p.status.light(p);
+                if(p.result!=null){world=p.result.light();reach=1.25;}
+                else world=p.status.light(p);
             }
             if(p.kind.dragon()){
                 reach=p.kind==Kind.HEART?8.9:6;
@@ -75,6 +76,7 @@ final class MotionRenderer {
             if(!box.visible())continue;
             Vec3 a=world.subtract(f.eye);int color=p.kind==Kind.ARRIVE?0x89cfff:p.kind==Kind.REVENGE?0xff4b31:p.kind==Kind.RING?0xff9324:0xffba35;
             if(p.kind.status())color=p.kind==Kind.AID?0xd07aff:p.kind==Kind.FURY?0xff492f:0x5aa4ff;
+            if(p.result!=null)color=p.result.color();
             if(p.kind.defense())color=GuardFrame.color(p);
             if(p.kind.dragon())color=p.kind==Kind.HEAD?0x8f5cff:p.kind==Kind.HEART?0xa24dff:0xb76cff;
             light.safeGetUniform("Point"+k).set((float)a.x,(float)a.y,(float)a.z,(float)gain);
@@ -130,7 +132,7 @@ final class MotionRenderer {
         for(var p:parts){p.quality=2;draw(p,buffer,matrix);}
     }
     private static void draw(Part p,VertexConsumer buffer,Matrix4f matrix){
-        if(p.kind.status())new TlStrokes(p,buffer,matrix,false).draw();
+        if(p.kind.status())TlStrokes.brush(p,buffer,matrix,false).draw();
         else if(p.kind.defense())new GuardStrokes(p,buffer,matrix,false).draw();
         else if(p.kind.dragon())new DragonStrokes(p,buffer,matrix).draw();
         else new MotionStrokes(p,buffer,matrix).draw();
@@ -142,6 +144,7 @@ final class MotionRenderer {
         final double distance;
         Entity subject;
         TlVisuals.Paint status;
+        TlResults.Pose result;
         int quality;
         Part(MotionRenderer f,Kind kind,Vec3 a,Vec3 b){
             this.f=f;this.kind=kind;this.a=a;this.b=b;

@@ -45,7 +45,7 @@ final class GuardFrame {
                 b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
                 started=true;
             }
-            if(p.kind.status())new TlStrokes(p,b,null,true).draw();
+            if(p.kind.status())TlStrokes.brush(p,b,null,true).draw();
             else new GuardStrokes(p,b,null,true).draw();
         }
         if(started){var mesh=b.endOrDiscardIfEmpty();if(mesh!=null)BufferUploader.drawWithShader(mesh);}
