@@ -94,13 +94,13 @@ public final class LeaderVisuals {
 	static void phaseWarning(LivingEntity owner, Vec3 start, Vec3 end, long elapsed, int windup, boolean clipped) {
 		var id = LeaderAbilityId.PHASE_LUNGE;
 		warning(owner, id, start, 1.0F, elapsed, windup, end.subtract(start));
-		SkillVisuals.motionPath(owner, id.id(), start, end, owner.level().getGameTime() - elapsed, windup, clipped, false);
+		SkillVisuals.motionPath(owner, id.id(), start, end, owner.level().getGameTime() - elapsed, windup, clipped, false, null);
 	}
 
-	static void phaseImpact(LivingEntity owner, Vec3 start, Vec3 end, long trigger, int windup, boolean clipped) {
+	static void phaseImpact(LivingEntity owner, Vec3 start, Vec3 end, long trigger, int windup, Vec3 contact) {
 		var id = LeaderAbilityId.PHASE_LUNGE;
 		show(owner, id, ThreatVisualEntity.IMPACT, start, 1, 1, 1, 0, end.subtract(start), 10);
-		SkillVisuals.motionPath(owner, id.id(), start, end, trigger - windup, windup, clipped, true);
+		SkillVisuals.motionPath(owner, id.id(), start, end, trigger - windup, windup, contact != null, true, contact);
 	}
 
 	static void ironGuard(LivingEntity owner, int hits, long remaining, int duration, int hitsRequired) {

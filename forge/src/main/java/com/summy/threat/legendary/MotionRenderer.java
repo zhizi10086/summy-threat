@@ -53,7 +53,8 @@ final class MotionRenderer {
             };
             if(p.kind.dragon())gain=DragonFrame.gain(p);
             if(gain<.01 || p.kind==Kind.BODY || p.kind==Kind.EXIT)continue;
-            Vec3 world=p.kind==Kind.DASH?new Vec3(p.b.x,f.tag.getDouble("foot"),p.b.z):p.a;
+            Vec3 world=p.a;
+            if(p.kind==Kind.DASH)world=f.tag.contains("wallX")?f.impactPoint(p):new Vec3(p.b.x,f.tag.getDouble("foot"),p.b.z);
             double reach=p.kind==Kind.REVENGE?6:p.kind==Kind.RING?min(f.r,9):3.8;
             if(p.kind.dragon()){
                 reach=p.kind==Kind.HEART?8.9:6;
@@ -161,6 +162,10 @@ final class MotionRenderer {
             out.add(new Part(this,k,a,b));
     }
     private void at(List<Part> out,Kind k,Vec3 a,double size){add(out,k,a,a,size);}
+    Vec3 impactPoint(Part p){
+        if(tag.contains("wallX"))return new Vec3(tag.getDouble("wallX"),tag.getDouble("wallY"),tag.getDouble("wallZ"));
+        return new Vec3(p.b.x,tag.getDouble("foot")+(tag.getBoolean("wall")?.93:.28),p.b.z);
+    }
     private void assemble(List<Part> out){
         var o=new Vec3(tag.getDouble("x"),tag.getDouble("y"),tag.getDouble("z"));
         var end=new Vec3(tag.getDouble("dx"),tag.getDouble("dy"),tag.getDouble("dz"));

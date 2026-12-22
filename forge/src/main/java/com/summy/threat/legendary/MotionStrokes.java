@@ -132,7 +132,14 @@ final class MotionStrokes extends MotionBrush {
             }
         }
         Vec3 foot=new Vec3(end.x,f.tag.getDouble("foot"),end.z);
-        boolean wall=f.tag.getBoolean("wall");star(foot.add(0,wall?.93:.28,0),1.46,GOLD,cut(.05,2.73,h));
+        boolean wall=f.tag.getBoolean("wall");
+        // 碰墙闪光取首次接触面，留在原位；仅短尘跟随回弹，不延长攻击轨迹。
+        Vec3 spark=f.impactPoint(part);
+        star(spark,1.46,GOLD,cut(.05,2.73,h));
+        if(wall && f.owner!=null && h<4){
+            Vec3 at=f.owner.getPosition(f.partial);
+            if(at.distanceToSqr(foot)<1.44)glow(at.add(0,.12,0),.92,.39,GOLD,.45*cut(.6,4,h),false);
+        }
         burst(foot,wall?1.76:2.48,h,7.8,GOLD,SUN,36,794);
     }
     // B09 体裂贴在面向相机的躯干切面，原点的六道地裂不取宿主朝向。

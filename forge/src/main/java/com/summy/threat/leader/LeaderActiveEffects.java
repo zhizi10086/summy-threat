@@ -15,7 +15,7 @@ import com.summy.threat.scaling.ScalingState;
 import com.summy.threat.scaling.ScriptedSkillParameters;
 import com.summy.threat.scaling.ScriptedSkillRules;
 
-import net.minecraft.core.BlockPos;
+import com.summy.threat.legendary.TargetedAction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -30,7 +30,6 @@ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -94,7 +93,10 @@ public final class LeaderActiveEffects {
 	}
 
 	private record PhaseCast(long triggerTick, Vec3 start, Vec3 end, Vec3 direction,
-			LivingEntity target, double damage, int windup, double range, boolean clipped) {
+			LivingEntity target, double damage, int windup, double range, boolean clipped, Vec3 intended) {
+	}
+
+	private record Recoil(long start, Vec3 last, Vec3 bounce) {
 	}
 
 	private record IronState(long endTick, int hits, double damage, int duration, double radius, double reduction, int hitsRequired) {
@@ -132,6 +134,7 @@ public final class LeaderActiveEffects {
 	private static final Map<UUID, RayCast> RAY = new HashMap<>();
 	private static final Map<UUID, GravityCast> GRAVITY = new HashMap<>();
 	private static final List<PullState> PULLS = new java.util.ArrayList<>();
+	private static final Map<UUID, Recoil> RECOIL = new HashMap<>();
 	private static final Map<UUID, PhaseCast> PHASE = new HashMap<>();
 	private static final Map<UUID, IronState> IRON = new HashMap<>();
 	private static final Map<UUID, IronState> IRON_PENDING = new HashMap<>();
@@ -154,6 +157,7 @@ public final class LeaderActiveEffects {
 		}
 		OWNER_LEVELS.put(owner.getUUID(), owner.level().dimension());
 		LeaderAbilityId active = activeAbility(owner);
+		if (active != LeaderAbilityId.PHASE_LUNGE) RECOIL.remove(owner.getUUID());
 		if (active == null) {
 			cleanupLeader(owner);
 			return;
@@ -277,6 +281,7 @@ public final class LeaderActiveEffects {
 		GRAVITY.clear();
 		PULLS.clear();
 		PHASE.clear();
+		RECOIL.clear();
 		IRON.clear();
 		IRON_PENDING.clear();
 		COLLAPSE.clear();
@@ -324,6 +329,7 @@ public final class LeaderActiveEffects {
 		RAY.remove(ownerId);
 		GRAVITY.remove(ownerId);
 		PHASE.remove(ownerId);
+		RECOIL.remove(ownerId);
 		IRON.remove(ownerId);
 		IRON_PENDING.remove(ownerId);
 		COLLAPSE.remove(ownerId);
@@ -503,6 +509,11 @@ public final class LeaderActiveEffects {
 	}
 
 	private static void tickPhase(LivingEntity owner, long now) {
+		Recoil state = RECOIL.get(owner.getUUID());
+		if (state != null) {
+			recoil(owner, state, now);
+			return;
+		}
 		PhaseCast cast = PHASE.get(owner.getUUID());
 		if (cast != null) {
 			long elapsed = now - (cast.triggerTick() - cast.windup());
@@ -695,44 +706,80 @@ public final class LeaderActiveEffects {
 	}
 
 	private static void resolvePhase(LivingEntity owner, PhaseCast cast) {
-		if (!(owner.level() instanceof ServerLevel level)) {
+		if (!(owner.level() instanceof ServerLevel level)) return;
+		// 锁向后新墙可以缩短预警，拆墙不能延长攻击线，更不能对空气反弹。
+		var stop = PhaseLungePath.trace(owner, cast.start(), cast.intended(), true);
+		if (stop != null && stop.end().distanceToSqr(cast.start()) > cast.end().distanceToSqr(cast.start()) + 1E-8) {
+			stop = PhaseLungePath.trace(owner, cast.start(), cast.end(), true);
+		}
+		Vec3 here = owner.position();
+		if (stop == null || !owner.isAlive() || owner.isPassenger() || TargetedAction.bound(owner)
+				|| here.distanceToSqr(cast.start()) > 16 || Math.abs(stop.feet().y - here.y) > 1.0001) {
+			LeaderVisuals.finish(owner, LeaderAbilityId.PHASE_LUNGE);
 			return;
 		}
-		Set<UUID> hit = new HashSet<>();
-		for (LivingEntity target : lineTargets(owner, cast.start(), cast.end(), 1.0D)) {
-			hit.add(target.getUUID());
-			target.invulnerableTime = 0;
-			boolean landed = skillHurt(owner, target, owner.damageSources().mobAttack(owner),
-					skillDamage(owner, target, cast.damage()));
-			if (landed) {
-				control(target, "leader_phase_lunge:" + owner.getUUID() + ":"
-						+ cast.triggerTick(),
-						cast.triggerTick() + 20L,
-						cast.direction().x * 0.8D, cast.direction().z * 0.8D, 0.25D);
+		// 锁定后仍可能被推离。只有实际所在位置也能安全抵达时才执行原来的攻击线。
+		if (here.distanceToSqr(cast.start()) > 1E-8) {
+			var route = PhaseLungePath.trace(owner, here, stop.feet(), true);
+			if (route == null || route.blocked() || route.feet().y > stop.feet().y + 1E-6) {
+				LeaderVisuals.finish(owner, LeaderAbilityId.PHASE_LUNGE);
+				return;
 			}
 		}
-		LivingEntity locked = cast.target();
-		if (locked != null && locked.isAlive() && !hit.contains(locked.getUUID())
-				&& locked.distanceToSqr(cast.end()) <= 2.25D) {
-			locked.invulnerableTime = 0;
-			boolean landed = skillHurt(owner, locked, owner.damageSources().mobAttack(owner),
-					skillDamage(owner, locked, cast.damage()));
-			if (landed) {
-				control(locked, "leader_phase_lunge:" + owner.getUUID() + ":"
-						+ cast.triggerTick(),
-						cast.triggerTick() + 20L,
-						cast.direction().x * 0.8D, cast.direction().z * 0.8D, 0.25D);
-			}
-		}
-		BlockPos endPos = BlockPos.containing(cast.end());
-		int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
-				endPos.getX(), endPos.getZ());
-		double y = Math.max(cast.start().y, Math.min(cast.start().y + 1.0D, ground));
-		owner.moveTo(cast.end().x, y, cast.end().z, owner.getYRot(), owner.getXRot());
-		// 伤害线留在原高度；仅落地闪光使用高度图修正后的脚点。
-		LeaderVisuals.phaseImpact(owner, cast.start(), cast.end(), cast.triggerTick(), cast.windup(), cast.clipped());
+		Vec3 end = stop.end(), feet = stop.feet();
+		owner.moveTo(feet.x, feet.y, feet.z, owner.getYRot(), owner.getXRot());
+		LeaderVisuals.phaseImpact(owner, cast.start(), end, cast.triggerTick(), cast.windup(), stop.contact());
 		LeaderVisuals.play(level, cast.start(), SoundEvents.TRIDENT_RIPTIDE_3, 1.0F, 0.9F);
 		LeaderVisuals.play(level, cast.start(), SoundEvents.ENDER_DRAGON_FLAP, 0.8F, 1.0F);
+		if (stop.blocked()) {
+			if (owner instanceof Mob mob) mob.getNavigation().stop();
+			owner.setDeltaMovement(owner.getDeltaMovement().multiply(0, 1, 0));
+			Vec3 d = cast.direction();
+			Vec3 bounce = PhaseLungePath.reflection(d, stop.normal(), end.distanceTo(cast.start()));
+			if (bounce.lengthSqr() > 0) {
+				var free = PhaseLungePath.trace(owner, feet, feet.add(bounce), false);
+				if (free != null && free.blocked() && free.end().distanceTo(feet) < .15) {
+					bounce = d.scale(-bounce.length());
+				}
+				RECOIL.put(owner.getUUID(), new Recoil(cast.triggerTick(), feet, bounce));
+			}
+		}
+		// 原目标仍有一次 1.5 格补查；两条入口共用通视、敌我与去重，墙后的目标不清帧。
+		var targets = lineTargets(owner, cast.start(), end, 1.0D);
+		LivingEntity locked = cast.target();
+		if (canTrack(owner, locked) && !targets.contains(locked) && locked.distanceToSqr(end) <= 2.25D) targets.add(locked);
+		for (LivingEntity target : targets) {
+			if (!owner.isAlive() || owner.level() != level || owner.position().distanceToSqr(feet) > 1E-6) break;
+			Vec3 center = target.getBoundingBox().getCenter();
+			double along = Math.max(0, Math.min(end.distanceTo(cast.start()), center.subtract(cast.start()).dot(cast.direction())));
+			// 在台阶上从实际脚高向外查通视，避免腰线落入方块。末端直接复用落点。
+			Vec3 projected = cast.start().add(cast.direction().scale(along));
+			var sample = projected.distanceToSqr(end) < 1E-8 ? stop : PhaseLungePath.trace(owner, cast.start(), projected, true);
+			if (sample == null) continue;
+			Vec3 from = sample.feet().add(0, owner.getBbHeight() * .5, 0);
+			if (!canTrack(owner, target) || level.clip(new ClipContext(from, center,
+					ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner)).getType() != HitResult.Type.MISS) continue;
+			target.invulnerableTime = 0;
+			if (skillHurt(owner, target, owner.damageSources().mobAttack(owner), skillDamage(owner, target, cast.damage()))) {
+				control(target, "leader_phase_lunge:" + owner.getUUID() + ":" + cast.triggerTick(),
+						cast.triggerTick() + 20L, cast.direction().x * .8, cast.direction().z * .8, .25);
+			}
+		}
+	}
+
+	// 三刻只退离，逐段检查新增阻挡；死亡、外部移位或控制接管后不再写入后续位置。
+	private static void recoil(LivingEntity owner, Recoil state, long now) {
+		long age = now - state.start();
+		if (age == 0) return;
+		RECOIL.remove(owner.getUUID());
+		Vec3 pos = owner.position();
+		if (age < 1 || age > 3 || !owner.isAlive() || owner.isPassenger() || TargetedAction.bound(owner)
+				|| pos.distanceToSqr(state.last()) > .25) return;
+		Vec3 step = state.bounce().scale(age == 1 ? .55 : age == 2 ? .30 : .15);
+		var stop = PhaseLungePath.trace(owner, pos, pos.add(step), false);
+		if (stop == null) return;
+		owner.setPos(stop.feet());
+		if (!stop.blocked() && age < 3) RECOIL.put(owner.getUUID(), new Recoil(state.start(), owner.position(), state.bounce()));
 	}
 
 	private static void resolveIronCounter(LivingEntity owner, IronState state) {
@@ -970,8 +1017,9 @@ public final class LeaderActiveEffects {
 		double distance = Math.max(0.0D, Math.min(range, diff.length() - 1.0D));
 		Vec3 direction = diff.normalize();
 		Vec3 intended = start.add(direction.scale(distance));
-		Vec3 end = clipEndpoint(owner, start, intended);
-		return new PhaseCast(triggerTick, start, end, direction, target, damage, windup, range, !end.equals(intended));
+		var stop = PhaseLungePath.trace(owner, start, intended, true);
+		return stop == null ? null : new PhaseCast(triggerTick, start, stop.end(), direction, target, damage, windup,
+				range, stop.blocked(), intended);
 	}
 
 	// 预警沿用与猎杀射线命中检测相同的方块裁剪。
@@ -979,20 +1027,6 @@ public final class LeaderActiveEffects {
 		Vec3 end = origin.add(direction.scale(range));
 		return owner.level().clip(new ClipContext(origin, end,
 				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner));
-	}
-
-	private static Vec3 clipEndpoint(LivingEntity owner, Vec3 start, Vec3 end) {
-		if (!(owner.level() instanceof ServerLevel level)) {
-			return end;
-		}
-		Vec3 offset = new Vec3(0.0D, 1.0D, 0.0D);
-		BlockHitResult hit = level.clip(new ClipContext(start.add(offset), end.add(offset),
-				ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, owner));
-		if (hit.getType() == HitResult.Type.MISS) {
-			return end;
-		}
-		Vec3 direction = end.subtract(start);
-		return hit.getLocation().subtract(offset).subtract(direction.normalize().scale(0.35D));
 	}
 
 	private static float skillDamage(LivingEntity owner, LivingEntity target, double base) {

@@ -203,7 +203,7 @@ public final class SkillVisuals {
 
 	/** 同步成对坐标：客户端不能把新方向接到上一帧尚未追上的起点。 */
 	public static void motionPath(LivingEntity owner, String id, Vec3 from, Vec3 to, long start,
-			int wind, boolean clipped, boolean landed) {
+			int wind, boolean clipped, boolean landed, Vec3 contact) {
 		var owned = OWNED.get(owner);
 		var v = owned == null ? null : owned.get(new Slot(id, "main"));
 		if (v == null) return;
@@ -216,6 +216,11 @@ public final class SkillVisuals {
 		data.putDouble("dz", to.z);
 		data.putBoolean("wall", clipped);
 		if (landed) data.putDouble("foot", owner.getY());
+		if (contact != null) {
+			data.putDouble("wallX", contact.x);
+			data.putDouble("wallY", contact.y);
+			data.putDouble("wallZ", contact.z);
+		}
 		v.controlData(data);
 	}
 
