@@ -77,7 +77,7 @@ final class StormBolt {
         double front=sm(-.92,0,h),strike=pre?0:cut(.08,.76,h),after=pre?0:cut(.24,2.88,h),echo=sm(.54,.86,h)*cut(.86,1.46,h);
         double power=fork.strength*(s.f.near?.44:1),delay=.16*(fork.strength-.5)+.042*sin(seed+fork.points.get(0).y*18.9);
         Vec3 last=null,normal=null,offset=null;
-        double carry=0,old=0;int tier=fork.tier;
+        double carry=0,old=0,oldFlash=0;int tier=fork.tier;
         for(int i=0;i<fork.points.size();i++) {
             Vec3 p=fork.points.get(i),world=s.a.add(p);
             double f=1-p.y/12.8,r=(double)i/(fork.points.size()-1),d=s.f.eye.distanceTo(world);
@@ -91,20 +91,29 @@ final class StormBolt {
             Vec3 next=i==fork.points.size()-1?normal:fork.points.get(i+1).subtract(p).cross(s.f.eye.subtract(world)).normalize();
             Vec3 dir=normal==null?next:normal.add(next).normalize();
             Vec3 side=dir.scale(w*(s.fallback==null?1:.3)/max(.68,dir.dot(next)));
-            if(last!=null && (gain+old)>.002 && (!pre || p.y>.05)) {
-                double alpha=(gain+old)*.5;
-                s.quad(last.subtract(offset),last.add(offset),world.add(side),world.subtract(side),tier==0?s.hot:s.c,alpha*(tier==2?1.09:1.23),10);
-                if(tier==0 && !pre)s.line(last,world,w*.46,0xffffff,(ret+.64*strike+.36*echo)*power*clip);
+            // 与原稿 boltStrip 相同：先导没有白芯；回击和回亮沿同一对斜切边插值。
+            double flash=pre?0:(ret+.64*strike+.36*echo)*power*clip;
+            if(last!=null && (!pre || p.y>.05)) {
+                double body=tier==2?1.09:1.23;
+                s.ribbon(last,offset,world,side,tier==0?s.hot:s.c,old*body,gain*body);
+                if(tier==0 && max(oldFlash,flash)>.002)
+                    s.ribbon(last,offset.scale(.46),world,side.scale(.46),mix(s.hot,0xffffff,.84),oldFlash,flash);
                 if(!s.cheap && tier==0) {
+                    // 沿主干累计距离，暗段也推进采样相位；近眼保留原曝光。
                     double length=last.distanceTo(world);
                     for(;carry<length;carry+=.098) {
-                        double u=carry/length,e=old+(gain-old)*u;Vec3 q=last.lerp(world,u);
+                        double e=(old+(gain-old)*carry/length)*(s.f.near?1:1.2);
+                        if(e<.003)continue;
+                        Vec3 q=last.lerp(world,carry/length);
                         s.halo(q,.75,s.edge,e*.031);s.halo(q,.251,s.c,e*.088);
                     }
                     carry-=length;
-                } else if(!s.cheap && tier==1)s.line(last,world,w*1.58,s.edge,alpha*.29);
+                } else if(!s.cheap && tier==1 && max(old,gain)>.008) {
+                    double rim=s.f.near?.29:.38;
+                    s.ribbon(last,offset.scale(1.58),world,side.scale(1.58),s.edge,old*rim,gain*rim);
+                }
             }
-            last=world;normal=next;offset=side;old=gain;
+            last=world;normal=next;offset=side;old=gain;oldFlash=flash;
         }
     }
 }

@@ -52,11 +52,17 @@ final class ArcRenderer {
         frames.sort(Comparator.comparingDouble(a->a.distance));
         boolean low=mc.options.particles().get()==net.minecraft.client.ParticleStatus.MINIMAL;
         int n=0,k=0;
+        boolean peripheral=mc.options.getCameraType().isFirstPerson();
         var rect=VfxViewport.Rect.EMPTY;
         for(var a:frames) {
             a.quality=low || n>=6 || a.distance>48?2:n>=3 || a.distance>30?1:0;
             n++;
             if(a.flash<=.002 || k>=12 || a.distance>48)continue;
+            // 只允许最近的一处已落雷点提供贴脸侧光，重叠电场不叠屏。
+            if(peripheral && a.near && a.quality==0) {
+                a.peripheral=true;
+                peripheral=false;
+            }
             var p=a.o.subtract(a.eye);
             light.safeGetUniform("Bolt"+k++).set((float)p.x,(float)p.y,(float)p.z,(float)a.flash);
             rect=rect.union(a.area);

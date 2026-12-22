@@ -48,7 +48,28 @@ final class StormStrokes {
         s.glow(lift(a,.15),.68,.53,hot,.96*face*cut(.34,2.7,h),false,false);
         s.glow(lift(a,.08),1.76,.091,hot,.69*flash,false,false);
         s.sparks(lift(a,.05),seed,h,2.8,.96,19);
+        if(f.peripheral)peripheral(seed,h);
         scars(seed,h);
+    }
+    // 近眼主干仍裁切。按实际投影把短弧放在两侧下方，保留世界深测与中央视野。
+    private void peripheral(int seed,double h) {
+        double gain=cut(1.72,2.3,f.distance)*(.86*cut(.1,.83,h)+.39*sm(.54,.86,h)*cut(.86,1.46,h));
+        if(gain<.003)return;
+        var scene=net.minecraft.client.Minecraft.getInstance().getMainRenderTarget();
+        double depth=.64,unit=f.pixel*depth/1.85;
+        Vec3 center=f.eye.add(f.forward.scale(depth)),x=f.right.scale(unit*scene.width),y=f.up.scale(unit*scene.height);
+        for(int side:new int[]{-1,1}) {
+            int k=seed+side*67;
+            Vec3 p=center.add(x.scale(side*.91)).subtract(y.scale(.14+.18*rand(k)));
+            for(int i=1;i<=9;i++) {
+                double u=i/9.,alpha=gain*sin(PI*(i-.5)/9);
+                Vec3 q=center.add(x.scale(side*(.91-.37*u+.09*(rand(k+i)-.5))))
+                        .subtract(y.scale(.24+.57*u+.19*(rand(k+31*i)-.5)));
+                s.line(p,q,unit*16,edge,.53*alpha);
+                s.line(p,q,unit*4.5,c,alpha);
+                p=q;
+            }
+        }
     }
     private void scars(int seed,double h) {
         double heat=cut(.26,3.6,h);int tint=mix(c,hot,heat*.78);

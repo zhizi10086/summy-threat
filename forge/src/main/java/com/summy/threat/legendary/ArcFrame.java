@@ -16,6 +16,7 @@ final class ArcFrame {
     final Vec3 o, end, foot, eye, up, forward, right, anchor;
     final VfxViewport.Rect area;
     int quality;
+    boolean peripheral;
 
     ArcFrame(ThreatVisualEntity v,Camera camera,float partial,VfxViewport view,double pixel) {
         this.v=v; this.pixel=pixel; id=v.visualId();

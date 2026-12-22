@@ -31,6 +31,16 @@ abstract class WorldStrokeBrush {
         vertex(p,c,alpha,0,kind+.25f); vertex(q,c,alpha,0,kind+.75f);
         vertex(r,c,alpha,1,kind+.75f); vertex(s,c,alpha,1,kind+.25f);
     }
+    // 连续带：同一个折点的两侧共用端点亮度。基础材质反绕序时，颜色仍跟着原顶点。
+    final void ribbon(Vec3 from,Vec3 left,Vec3 to,Vec3 right,int color,double start,double end) {
+        if(max(start,end)<.003)return;
+        double scale=fallback==null?127.5:255;
+        int a=min(255,(int)round(start*scale)),b=min(255,(int)round(end*scale));
+        Vec3 p=from.subtract(left),q=from.add(left),r=to.add(right),s=to.subtract(right);
+        boolean reverse=fallback!=null && left.cross(r.subtract(p)).dot(eye.subtract(p))<0;
+        vertex(p,color,a,0,10.25f); vertex(reverse?s:q,color,reverse?b:a,0,10.75f);
+        vertex(r,color,b,1,10.75f); vertex(reverse?q:s,color,reverse?a:b,1,10.25f);
+    }
     // 预览的屏幕笔刷换成带真实深度的相机朝向四边形。近平面只裁靠眼的一头。
     final void stroke(Vec3 p,Vec3 q,double width,int c,double gain,int kind) {
         if(gain<.003)return;
