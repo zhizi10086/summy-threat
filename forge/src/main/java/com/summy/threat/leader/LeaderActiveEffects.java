@@ -774,11 +774,18 @@ public final class LeaderActiveEffects {
 		RECOIL.remove(owner.getUUID());
 		Vec3 pos = owner.position();
 		if (age < 1 || age > 3 || !owner.isAlive() || owner.isPassenger() || TargetedAction.bound(owner)
-				|| pos.distanceToSqr(state.last()) > .25) return;
+				|| pos.distanceToSqr(state.last()) > .25) {
+			SkillVisuals.recoilStep(owner, state.start(), -1);
+			return;
+		}
 		Vec3 step = state.bounce().scale(age == 1 ? .55 : age == 2 ? .30 : .15);
 		var stop = PhaseLungePath.trace(owner, pos, pos.add(step), false);
-		if (stop == null) return;
+		if (stop == null) {
+			SkillVisuals.recoilStep(owner, state.start(), -1);
+			return;
+		}
 		owner.setPos(stop.feet());
+		SkillVisuals.recoilStep(owner, state.start(), (int) age);
 		if (!stop.blocked() && age < 3) RECOIL.put(owner.getUUID(), new Recoil(state.start(), owner.position(), state.bounce()));
 	}
 

@@ -25,11 +25,14 @@ import static java.lang.Math.*;
 final class MotionRenderer {
     static final List<Part> frames=new ArrayList<>();
     enum Kind { MARK, EXIT, ARRIVE, DASH, BODY, REVENGE, ARMOR, RING,
-        GALE, HALO, SKY, HEAD, WARN, PRESS, FEAR, HEART;
+        GALE, HALO, SKY, HEAD, WARN, PRESS, FEAR, HEART,
+        VEIL, SCAR, CROWN, PLATE, MOUTH, INTAKE, PLUME, COAL, SPENT;
+        boolean defense(){return ordinal()>=VEIL.ordinal();}
         boolean dragon(){return switch(this){case GALE,HALO,SKY,HEAD,WARN,PRESS,FEAR,HEART -> true;default -> false;};}
     }
     private static ShaderInstance light;
     static void register(RegisterShadersEvent event) {
+        GuardFrame.register(event);
         light=null;
         try {
             event.registerShader(new ShaderInstance(event.getResourceProvider(),ResourceLocation.fromNamespaceAndPath(
@@ -51,9 +54,10 @@ final class MotionRenderer {
                 case REVENGE,RING -> .38*u*u;
                 default -> 0;
             };
+            if(p.kind.defense())gain=GuardFrame.gain(p);
             if(p.kind.dragon())gain=DragonFrame.gain(p);
             if(gain<.01 || p.kind==Kind.BODY || p.kind==Kind.EXIT)continue;
-            Vec3 world=p.a;
+            Vec3 world=p.kind.defense()?GuardFrame.light(p):p.a;
             if(p.kind==Kind.DASH)world=f.tag.contains("wallX")?f.impactPoint(p):new Vec3(p.b.x,f.tag.getDouble("foot"),p.b.z);
             double reach=p.kind==Kind.REVENGE?6:p.kind==Kind.RING?min(f.r,9):3.8;
             if(p.kind.dragon()){
@@ -63,6 +67,7 @@ final class MotionRenderer {
             var box=f.view.box(world,reach,reach+1,reach);
             if(!box.visible())continue;
             Vec3 a=world.subtract(f.eye);int color=p.kind==Kind.ARRIVE?0x89cfff:p.kind==Kind.REVENGE?0xff4b31:p.kind==Kind.RING?0xff9324:0xffba35;
+            if(p.kind.defense())color=GuardFrame.color(p);
             if(p.kind.dragon())color=p.kind==Kind.HEAD?0x8f5cff:p.kind==Kind.HEART?0xa24dff:0xb76cff;
             light.safeGetUniform("Point"+k).set((float)a.x,(float)a.y,(float)a.z,(float)gain);
             light.safeGetUniform("Tint"+k++).set((color>>16)/255f,((color>>8)&255)/255f,(color&255)/255f,(float)reach);
@@ -78,6 +83,7 @@ final class MotionRenderer {
         RayRenderer.quad(b,rect);
     }
     static boolean handles(ThreatVisualEntity v) {
+        if(GuardFrame.handles(v))return true;
         if(v.category()==BOSS && v.visualId().equals("dragonheart_ignition"))return v.role()==AURA;
         if(v.category()==LEGENDARY && v.visualId().equals("frightful_presence"))return v.role()==PRIMARY || v.role()==MARKER;
         if(v.role()!=PRIMARY)return false;
@@ -89,7 +95,7 @@ final class MotionRenderer {
         };
     }
     static boolean pending(){return !frames.isEmpty();}
-    static void begin(){frames.clear();}
+    static void begin(){frames.clear();GuardFrame.begin();}
     static boolean collect(ThreatVisualEntity v,RenderLevelStageEvent event,VfxViewport view){
         if(!RayRenderer.inkReady() || !v.controlData().contains("start"))return false;
         double pixel=1.85/abs(event.getProjectionMatrix().m11())/Minecraft.getInstance().getMainRenderTarget().height;
@@ -97,14 +103,17 @@ final class MotionRenderer {
         new MotionRenderer(v,event.getCamera(),event.getPartialTick(),view,pixel).assemble(frames);
         return frames.size()!=before;
     }
-    static void strokes(VertexConsumer buffer,Minecraft mc){
+    static void prepare(Minecraft mc){
         if(light==null)frames.sort(Comparator.comparingDouble(p->p.distance));
         int n=mc.options.particles().get()==net.minecraft.client.ParticleStatus.MINIMAL?7:0;
         for(var p:frames){
             p.quality=n>=7 || p.distance>44?2:n>=4 || p.distance>27?1:0;
-            draw(p,buffer,null);
+
             n++;
         }
+    }
+    static void strokes(VertexConsumer buffer,Minecraft mc){
+        for(var p:frames)draw(p,buffer,null);
     }
     static void fallback(ThreatVisualEntity v,float partial,VertexConsumer buffer,Matrix4f matrix){
         if(!v.controlData().contains("start"))return;
@@ -113,7 +122,8 @@ final class MotionRenderer {
         for(var p:parts){p.quality=2;draw(p,buffer,matrix);}
     }
     private static void draw(Part p,VertexConsumer buffer,Matrix4f matrix){
-        if(p.kind.dragon())new DragonStrokes(p,buffer,matrix).draw();
+        if(p.kind.defense())new GuardStrokes(p,buffer,matrix,false).draw();
+        else if(p.kind.dragon())new DragonStrokes(p,buffer,matrix).draw();
         else new MotionStrokes(p,buffer,matrix).draw();
     }
     static final class Part {
@@ -156,12 +166,12 @@ final class MotionRenderer {
         };
         h=fired?max(0,t-wind-(tag.contains("outer")?duration:0)):-1;
     }
-    private void add(List<Part> out,Kind k,Vec3 a,Vec3 b,double size){
+    void add(List<Part> out,Kind k,Vec3 a,Vec3 b,double size){
         Vec3 half=b.subtract(a).scale(.5);
         if(view==null || view.box(a.add(half),abs(half.x)+size,abs(half.y)+height+2,abs(half.z)+size).visible())
             out.add(new Part(this,k,a,b));
     }
-    private void at(List<Part> out,Kind k,Vec3 a,double size){add(out,k,a,a,size);}
+    void at(List<Part> out,Kind k,Vec3 a,double size){add(out,k,a,a,size);}
     Vec3 impactPoint(Part p){
         if(tag.contains("wallX"))return new Vec3(tag.getDouble("wallX"),tag.getDouble("wallY"),tag.getDouble("wallZ"));
         return new Vec3(p.b.x,tag.getDouble("foot")+(tag.getBoolean("wall")?.93:.28),p.b.z);
@@ -169,6 +179,7 @@ final class MotionRenderer {
     private void assemble(List<Part> out){
         var o=new Vec3(tag.getDouble("x"),tag.getDouble("y"),tag.getDouble("z"));
         var end=new Vec3(tag.getDouble("dx"),tag.getDouble("dy"),tag.getDouble("dz"));
+        if(GuardFrame.assemble(this,out,o))return;
         if(DragonFrame.assemble(this,out,o))return;
         if(h>=9)return;
         if(v.phase()==FADING && !fired && !v.visualId().equals("iron_guard"))return;

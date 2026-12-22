@@ -15,7 +15,6 @@ import com.summy.threat.legendary.SkillVisuals;
 import com.summy.threat.legendary.ThreatVisualEntity;
 import com.summy.threat.scaling.MonsterScaler;
 import com.summy.threat.scaling.ScalingState;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
@@ -261,12 +260,12 @@ public final class BossResistanceUpgrades {
 		Vec3 ground = LegendaryActionCombat.groundProjection(owner, 16);
 		visual(owner, PHOENIX, "rune", ThreatVisualEntity.MARKER, ThreatVisualEntity.IMPACT, ground,
 				Math.max(2.4F, owner.getBbWidth()), 0, 1, CONSUMED, Vec3.ZERO, 20);
+		// 抗死只有一次；身体随动、地印冻结，临时减伤依然只读 guard 的状态位。
+		SkillVisuals.defense(owner, PHOENIX, "hit", now, 0, 12);
+		SkillVisuals.defense(owner, PHOENIX, "rune", now, 0, 20);
 		if (owner.level() instanceof ServerLevel level) {
 			level.playSound(null, owner.getX(), owner.getY(), owner.getZ(),
 					SoundEvents.TOTEM_USE, SoundSource.HOSTILE, 0.9F, 0.55F);
-			level.sendParticles(ParticleTypes.FLAME, owner.getX(), owner.getY() + owner.getBbHeight() * 0.45D,
-					owner.getZ(), 16, owner.getBbWidth() * 0.35D, owner.getBbHeight() * 0.3D,
-					owner.getBbWidth() * 0.35D, 0.04D);
 		}
 		return true;
 	}
@@ -349,6 +348,7 @@ public final class BossResistanceUpgrades {
 					shell(owner, id, "guard", ThreatVisualEntity.ACTIVE, 0.31F + 0.2F * Math.min(3, count),
 							levels(Math.min(3, count)) | REDUCING, 2);
 				}
+				SkillVisuals.crown(owner, id, count);
 			}
 			case RESONANCE -> {
 				long[] hits = state.getLongArray("hits");
@@ -399,6 +399,7 @@ public final class BossResistanceUpgrades {
 				if (state.getBoolean("used")) {
 					shell(owner, id, "guard", ThreatVisualEntity.ACTIVE, active ? 0.9F : 0.21F,
 							CONSUMED | (active ? ACTIVE | REDUCING : 0), 2);
+					SkillVisuals.defense(owner, id, "guard", -1, 0, 0);
 				}
 			}
 			case BLADEBREAK -> restoreSlows(owner, id, state, now, bladebreak.slow().get());

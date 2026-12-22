@@ -185,6 +185,10 @@ public final class ThreatVisualEntity extends Entity {
 	@Override
 	public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
 		super.onSyncedDataUpdated(key);
+		if (key == DETAILS && level().isClientSide()) {
+			if (firstSnapshot == Long.MIN_VALUE) firstSnapshot = level().getGameTime();
+			if (controlData().contains("wallX") && "phase_lunge".equals(visualId())) LungePose.receive(this);
+		}
 		if (key == PHASE && level().isClientSide()) {
 			if (phase() == FADING) {
 				clientFadeStart = tickCount;
@@ -304,6 +308,8 @@ public final class ThreatVisualEntity extends Entity {
 	}
 
 	// 点名动作的冻结点、有效输入和短时弹迹与代理同寿命，旁观者中途加入也能取得当前快照。
+	// 首次追踪的时间用于过滤晚到的历史闪光，不能用最近一次续租代替。
+	long firstSnapshot = Long.MIN_VALUE;
 	CompoundTag controlData() { return entityData.get(DETAILS); }
 	// 只给毒雾代理留二十刻出生位置；瞬移清代，离开视野不积累粒子对象。
 	private Vec3[] trail;

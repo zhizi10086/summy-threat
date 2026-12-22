@@ -20,7 +20,22 @@ vec3 emberTongue(){
  tint=mix(tint,mix(vec3(1.05,.72,.19),vec3(.96,.74,1.),step(rgba.r,rgba.b)),hot);
  return tint*flame*(.39+.56*edge+hot*.68);
 }
+// 幕障沿肩根至下摆采样；暗底与加色层使用相同的流噪轮廓。
+vec4 veil(){
+ float seed=(mod(kind-190.,10.)+17.)*.715,u=(coord.x*2.-1.),v=.5+.5*coord.y;
+ float f=emberFlow(vec2(3.*u+seed+sin(5.*v-waveTick*.225)*.3,v*2.8-waveTick*.138));
+ float warp=u+.14*sin(7.*v-waveTick*.243+seed)+.44*(f-.5);
+ float fine=emberFlow(vec2(warp*7.+seed,3.47*v-waveTick*.21));
+ float mass=(.93-abs(warp)*1.08)*(1.-.76*v)+.77*(f-.55)+.61*(fine-.45);
+ float veins=pow(max(.0,cos(warp*14.+f*4.+seed)),7.);
+ float mask=cut(.71,.99,abs(u))*smoothstep(.0,.14,v)*cut(.64,1.,v)*smoothstep(-.17,.3,mass);
+ float edge=bell((mass-.17)*6.5);
+ vec3 tint=rgba.rgb*(.62+edge*1.1+veins*.55+fine*.45);
+ float a=rgba.a*mask*(.36+.41*f+.35*veins); return vec4(tint*a,kind>=200.?a:0.);
+}
 void main(){
+ if(kind==210.){col=vec4(rgba.rgb*rgba.a,rgba.a);return;}
+ if(kind>=190. && kind<207.){col=veil();return;}
  vec3 light=(kind>=32. && kind<189.)?emberTongue():rgba.rgb*inkShape();
  col=vec4(light*rgba.a,0.);
 }

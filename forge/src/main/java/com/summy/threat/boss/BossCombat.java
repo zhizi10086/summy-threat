@@ -187,6 +187,7 @@ public final class BossCombat {
 		if (selected.contains(BossAbilityId.SPELL_EATER)) {
 			showShell(owner, "spell_eater", "idle", BossAbilityId.SPELL_EATER.color,
 					ThreatVisualEntity.ACTIVE, 0.22F, 0, 2);
+			SkillVisuals.defense(owner, "spell_eater", "idle", -1, 0, 0);
 		}
 		long now = level.getGameTime();
 		tickTether(owner, level, now);
@@ -403,6 +404,7 @@ public final class BossCombat {
 		float progress = (float) (now - cast.start) / Math.max(1L, cast.impact - cast.start);
 		if (cast.ability.exclusiveGuard()) {
 			showExclusiveGuard(owner, cast.ability, phase, Math.min(1.0F, progress));
+			if (cast.ability == BossAbilityId.WITHERING_SHROUD) defenseClock(owner, cast);
 			return;
 		}
 		if (cast.ability == BossAbilityId.SKULL_BARRAGE) {
@@ -419,6 +421,7 @@ public final class BossCombat {
 		}
 		if (cast.ability == BossAbilityId.REACTIVE_CARAPACE) {
 			showShell(owner, cast.ability.id, "cast", cast.ability.color, phase, Math.min(1.0F, progress), 0, 2);
+			defenseClock(owner, cast);
 			return;
 		}
 		if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT) {
@@ -448,6 +451,11 @@ public final class BossCombat {
 		}
 	}
 
+	// 零前摇直接进入生效分支；后续每刻只更新位置和强度。
+	private static void defenseClock(LivingEntity owner, Cast cast) {
+		SkillVisuals.defense(owner, cast.ability.id, "cast", cast.start, (int) (cast.impact - cast.start), cast.duration);
+	}
+
 	private static void resolveCast(LivingEntity owner, ServerLevel level, Cast cast) {
 		try {
 			resolve(owner, level, cast);
@@ -467,6 +475,9 @@ public final class BossCombat {
 			if (duration > 0) {
 				EXCLUSIVE_GUARDS.put(owner, new ExclusiveGuard(cast.ability, cast.impact + duration, cast.reach));
 				showExclusiveGuard(owner, cast.ability, ThreatVisualEntity.ACTIVE, 1);
+				if (cast.ability == BossAbilityId.WITHERING_SHROUD) defenseClock(owner, cast);
+			} else if (cast.ability == BossAbilityId.WITHERING_SHROUD) {
+				SkillVisuals.clear(owner, cast.ability.id, "cast");
 			}
 			return;
 		}
@@ -478,6 +489,7 @@ public final class BossCombat {
 			if (cast.duration <= 0) return;
 			CARAPACES.put(owner, new Carapace(cast.impact + cast.duration, cast.duration));
 			showShell(owner, cast.ability.id, "cast", cast.ability.color, ThreatVisualEntity.ACTIVE, 1, 0, 2);
+			defenseClock(owner, cast);
 			return;
 		}
 		if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT) {
@@ -762,12 +774,16 @@ public final class BossCombat {
 			return;
 		}
 		showShell(owner, guard.ability.id, "hit", guard.ability.color, ThreatVisualEntity.IMPACT, 1, 0, 8);
+		if (guard.ability == BossAbilityId.WITHERING_SHROUD) {
+			SkillVisuals.defense(owner, guard.ability.id, "hit", owner.level().getGameTime(), 0, 8);
+		}
 		if (guard.ability == BossAbilityId.WITHERING_SHROUD && source.getEntity() instanceof LivingEntity attacker
 				&& Config.BOSS_SHROUD_WITHER_DURATION.get() > 0 && attacker.addEffect(
 						new MobEffectInstance(MobEffects.WITHER, Config.BOSS_SHROUD_WITHER_DURATION.get(), 0), owner)) {
 			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, guard.ability.id, guard.ability.color,
 					"rebound_" + attacker.getId(), ThreatVisualEntity.MARKER, ThreatVisualEntity.IMPACT,
 					LegendaryActionCombat.groundProjection(attacker, 8), 0.85F, 1, 1, 0, Vec3.ZERO, 8);
+			SkillVisuals.defense(owner, guard.ability.id, "rebound_" + attacker.getId(), owner.level().getGameTime(), 0, 8);
 		}
 	}
 
@@ -895,6 +911,7 @@ public final class BossCombat {
 		}
 		if (spell && abilitiesEnabled()) {
 			showShell(entity, "spell_eater", "hit", BossAbilityId.SPELL_EATER.color, ThreatVisualEntity.IMPACT, 1, 0, 8);
+			SkillVisuals.defense(entity, "spell_eater", "hit", entity.level().getGameTime(), 0, 8);
 		}
 		if (fracture && upgradesEnabled(entity) && FRACTURE.equals(entity.getPersistentData().getString(RESISTANCE))) {
 			showShell(entity, FRACTURE, "hit", 0xFFB15A, ThreatVisualEntity.IMPACT, 1, 0, 8);

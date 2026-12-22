@@ -137,7 +137,7 @@ final class MotionStrokes extends MotionBrush {
         Vec3 spark=f.impactPoint(part);
         star(spark,1.46,GOLD,cut(.05,2.73,h));
         if(wall && f.owner!=null && h<4){
-            Vec3 at=f.owner.getPosition(f.partial);
+            Vec3 at=LungePose.position(f.owner,f.partial);
             if(at.distanceToSqr(foot)<1.44)glow(at.add(0,.12,0),.92,.39,GOLD,.45*cut(.6,4,h),false);
         }
         burst(foot,wall?1.76:2.48,h,7.8,GOLD,SUN,36,794);

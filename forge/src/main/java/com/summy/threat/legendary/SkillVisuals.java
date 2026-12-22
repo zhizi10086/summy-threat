@@ -201,6 +201,68 @@ public final class SkillVisuals {
 		visual.controlData(data);
 	}
 
+	/** 贴身防护：续租不重置时钟。事件保留最近两次不同刻，供吞噬衔接前一股余光。 */
+	public static void defense(LivingEntity owner, String id, String slot, long start, int wind, int duration) {
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot(id, slot));
+		if (v == null) return;
+		var old = v.controlData();
+		if (old.contains("start") && (start < 0 || old.getLong("start") == start)) return;
+		long now = owner.level().getGameTime();
+		var tag = waveData(owner, start < 0 ? now : start, wind, duration);
+		if (slot.equals("hit")) {
+			tag.putBoolean("pulse", true);
+			if (old.contains("start")) tag.putLong("previous", old.getLong("start"));
+			if (id.equals("phoenix_ember")) {
+				var rune = owned.get(new Slot(id, "rune"));
+				if (rune != null) {
+					tag.putDouble("x", rune.getX());
+					tag.putDouble("y", rune.getY());
+					tag.putDouble("z", rune.getZ());
+				}
+			}
+		}
+		if (v.role() == ThreatVisualEntity.MARKER) {
+			tag.putDouble("x", v.getX());
+			tag.putDouble("y", v.getY());
+			tag.putDouble("z", v.getZ());
+		}
+		v.controlData(tag);
+	}
+
+	/** 人数变档只更新变化的尖；归零明确发撤场时间，不再续租。 */
+	public static void crown(LivingEntity owner, String id, int count) {
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot(id, "guard"));
+		if (v == null) return;
+		var old = v.controlData();
+		int before = old.getInt("points"), after = Math.min(3, count);
+		if (before == after) return;
+		long now = owner.level().getGameTime();
+		var tag = old.contains("start") ? old.copy() : waveData(owner, now, 0, 0);
+		for (int i = Math.min(before, after); i < Math.max(before, after); i++) tag.putLong("tip" + i, now);
+		tag.putInt("points", after);
+		v.controlData(tag);
+		if (after == 0) finish(owner, id, "guard");
+	}
+
+	/** 只同步本次确实走过的退段。首个包就是撞点，后面最多三次更新，同步中断不预测。 */
+	public static void recoilStep(LivingEntity owner, long impact, int step) {
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot("phase_lunge", "main"));
+		if (v == null || v.isRemoved()) return;
+		var old = v.controlData();
+		if (!old.contains("wallX") || old.getLong("start") + old.getInt("wind") != impact) return;
+		var data = old.copy();
+		data.putInt("step", step);
+		if (step > 0) {
+			data.putDouble("rx" + step, owner.getX());
+			data.putDouble("ry" + step, owner.getY());
+			data.putDouble("rz" + step, owner.getZ());
+		}
+		v.controlData(data);
+	}
+
 	/** 同步成对坐标：客户端不能把新方向接到上一帧尚未追上的起点。 */
 	public static void motionPath(LivingEntity owner, String id, Vec3 from, Vec3 to, long start,
 			int wind, boolean clipped, boolean landed, Vec3 contact) {
