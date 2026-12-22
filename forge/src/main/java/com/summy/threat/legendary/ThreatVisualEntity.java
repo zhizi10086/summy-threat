@@ -456,6 +456,13 @@ public final class ThreatVisualEntity extends Entity {
 		if (role() == BEAM || role() == PRIMARY && (visualId().equals("hunt_ray") || visualId().equals("verdict_ray") || visualId().equals("sculk_sonic"))) {
 			range += offset().length() + 6;
 		}
+		if (role() == PRIMARY && (visualId().equals("dragonfall_edict") || visualId().equals("echo_sentence"))) {
+			// 已跟踪的名单和爆点可远离原点，按实际包围盒保守扩距。
+			if (distanceSquared >= range * range) {
+				var box = getBoundingBoxForCulling();
+				range += position().distanceTo(box.getCenter()) + box.getSize() * 1.5;
+			}
+		}
 		return distanceSquared < range * range;
 	}
 
@@ -560,6 +567,11 @@ public final class ThreatVisualEntity extends Entity {
 				if (target != null) {
 					bounds = bounds.minmax(target.getBoundingBox().inflate(4.0D).expandTowards(0, 5, 0));
 				}
+			}
+			for (Tag tag : controlData().getList("crowns", Tag.TAG_COMPOUND)) {
+				var crown = (CompoundTag) tag;
+				Vec3 top = EchoSentenceAction.echoPosition(crown).add(0, Math.max(4.4, crown.getFloat("height") + 1), 0);
+				bounds = bounds.minmax(new AABB(top, top).inflate(3));
 			}
 			for (Tag tag : echoes()) {
 				Vec3 point = EchoSentenceAction.echoPosition((CompoundTag) tag);

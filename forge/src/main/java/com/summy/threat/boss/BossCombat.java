@@ -204,6 +204,9 @@ public final class BossCombat {
 		if (roarEnd != null && now < roarEnd) {
 			showShell(owner, BossAbilityId.DOMINION_ROAR.id, "guard", BossAbilityId.DOMINION_ROAR.color,
 					ThreatVisualEntity.ACTIVE, 0.78F, 0, 2);
+			// 护体槽只需要绝对截止刻，续租不会重放外推。
+			SkillVisuals.waveClock(owner, BossAbilityId.DOMINION_ROAR.id, "guard", roarEnd, 0,
+					Config.BOSS_ROAR_REDUCTION.get() > 0 ? 1 : 0, -1, 0, null);
 		} else if (roarEnd != null) {
 			ROARS.remove(owner);
 			SkillVisuals.finish(owner, BossAbilityId.DOMINION_ROAR.id, "guard");
@@ -431,7 +434,10 @@ public final class BossCombat {
 				ThreatVisualEntity.PRIMARY, phase, visualOrigin, (float) cast.reach,
 				Math.min(1.0F, progress), 1.0F, 0, cast.ability == BossAbilityId.WING_GALE ? cast.direction : offset,
 				phase == ThreatVisualEntity.IMPACT ? 8 : 2);
-		if (cast.ability == BossAbilityId.GRAVITY_TETHER) {
+		if (cast.ability == BossAbilityId.DOMINION_ROAR) {
+			SkillVisuals.waveClock(owner, cast.ability.id, "cast", cast.start, (int) (cast.impact - cast.start),
+					cast.duration, -1, 0, null);
+		} else if (cast.ability == BossAbilityId.GRAVITY_TETHER) {
 			SkillVisuals.arcClock(owner, cast.ability.id, "cast", cast.start,
 					(int) (cast.impact - cast.start), 0, 0, 1, 0, -1);
 		}

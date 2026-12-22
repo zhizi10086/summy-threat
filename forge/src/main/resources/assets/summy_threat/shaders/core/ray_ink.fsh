@@ -2,6 +2,9 @@
 in vec4 rgba;
 in vec2 coord;
 flat in float kind;
+flat in float waveTick;
+in vec3 relativePoint;
+uniform vec3 FogEye;
 out vec4 col;
 float hash(vec2 p){vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
 float bell(float x){return exp(-x*x);}
@@ -35,5 +38,17 @@ void main(){
  if(kind==10.){float e=abs(coord.y);g=.78*cut(.015,.28,e)+.31*bell(2.75*e)+.085*cut(.33,1.,e);}
  if(kind==11.){float s=length(vec2(coord.x*2.-1.,coord.y));g=bell(2.55*s)*cut(.73,1.,s);}
  if(kind==12.)g=cut(.01,1.,abs(coord.x*2.-1.)+abs(coord.y));
+ // 引力原稿：上宽下尖的幕面取纵向波头，相邻雾片按世界格采样。
+ if(kind==13.){
+  float u=coord.y,v=coord.x,flow=fract(waveTick*.104-v+rgba.r*.18);
+  float band=bell((flow-.53)*6.),core=bell(5.*(u-.18*sin(6.*v+waveTick*.13)));
+  float rib=pow(.5+.5*cos(19.*u+v*4.-waveTick*.19),5.);
+  g=(.25+core*.49+rib*.22+band*(.68+rib*.45))*cut(.42,1.,abs(u))*cut(.67,1.,v)*smoothstep(0.,.042,v);
+ }else if(kind==14.){
+  vec3 p=relativePoint+FogEye;
+  float x=coord.x*2.-1.,fog=hash(mod(floor(p.xz*9.+p.y*4.),256.));
+  g=bell(2.6*coord.y)*cut(.4,1.,abs(x))*(.48+.45*fog+.25*cos(x*13.-waveTick*.7));
+ }else if(kind==15.)g=cut(.34,1.,abs(coord.y))*(.85-.15*coord.y);
+ else if(kind==16.)g=cut(.71,1.,abs(coord.y));
  col=vec4(rgba.rgb*rgba.a*g,0.);
 }

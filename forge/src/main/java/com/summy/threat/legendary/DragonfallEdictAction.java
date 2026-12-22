@@ -84,7 +84,10 @@ final class DragonfallEdictAction implements LegendaryActionHandler {
 				visual.update(warning ? ThreatVisualEntity.WARNING : ThreatVisualEntity.ACTIVE,
 						warning ? age / (float) warningTicks : activeAge / (float) duration,
 						(float) radius, 0.0F, flash, 0, Vec3.ZERO);
-				visual.updateDetails(airborneIds.stream().mapToInt(Integer::intValue).sorted().toArray(), new ListTag());
+				var data = SkillVisuals.waveData(context.owner(), level.getGameTime() - age, warningTicks, duration);
+				data.putInt("interval", interval);
+				data.putIntArray("targets", airborneIds.stream().mapToInt(Integer::intValue).sorted().toArray());
+				visual.controlData(data);
 			}
 			return true;
 		}
@@ -92,6 +95,25 @@ final class DragonfallEdictAction implements LegendaryActionHandler {
 		@Override
 		public void stop(LegendaryActionContext context, StopReason reason) {
 			if (visual != null) {
+				// 正常收尾只保留最后一帧的冠环，离列者不补画，打断仍立即撤除。
+				if (reason == StopReason.COMPLETED) {
+					var data = visual.controlData().copy();
+					var crowns = new ListTag();
+					for (int id : visual.targetIds()) {
+						var target = context.level().getEntity(id);
+						if (target == null || !target.isAlive()) continue;
+						var crown = new net.minecraft.nbt.CompoundTag();
+						crown.putInt("id", id);
+						crown.putDouble("x", target.getX());
+						crown.putDouble("y", target.getY());
+						crown.putDouble("z", target.getZ());
+						crown.putFloat("height", target.getBbHeight());
+						crowns.add(crown);
+					}
+					data.remove("targets");
+					data.put("crowns", crowns);
+					visual.controlData(data);
+				}
 				visual.finish(reason);
 			}
 		}

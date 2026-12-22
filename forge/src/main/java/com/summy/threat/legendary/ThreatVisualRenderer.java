@@ -65,6 +65,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	@Override
 	public void render(ThreatVisualEntity entity, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int packedLight) {
+		if (WaveRenderer.handles(entity)) {
+			if (!RayRenderer.inkReady()) WaveRenderer.fallback(entity, partialTick,
+					buffers.getBuffer(RenderType.lightning()), pose.last().pose());
+			return;
+		}
 		if (ArcRenderer.handles(entity)) {
 			if (!ArcRenderer.ready()) ArcRenderer.fallback(entity, partialTick,
 					buffers.getBuffer(RenderType.lightning()), pose.last().pose());

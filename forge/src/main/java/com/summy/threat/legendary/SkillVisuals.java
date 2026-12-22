@@ -179,6 +179,28 @@ public final class SkillVisuals {
 		v.controlData(data);
 	}
 
+	// 一次写入时钟与名单，避免独立刷新 DETAILS 时覆盖另一半数据。
+	static net.minecraft.nbt.CompoundTag waveData(LivingEntity owner, long start, int wind, int duration) {
+		var data = new net.minecraft.nbt.CompoundTag();
+		data.putInt("owner", owner.getId());
+		data.putLong("start", start);
+		data.putInt("wind", wind);
+		data.putInt("duration", duration);
+		return data;
+	}
+
+	public static void waveClock(LivingEntity owner, String id, String slot, long start, int wind, int duration,
+			int target, int need, long[] hits) {
+		var owned = OWNED.get(owner);
+		var visual = owned == null ? null : owned.get(new Slot(id, slot));
+		if (visual == null) return;
+		var data = waveData(owner, start, wind, duration);
+		if (target >= 0) data.putInt("victim", target);
+		if (need > 0) data.putInt("need", need);
+		if (hits != null && hits.length > 0) data.putLongArray("hits", hits);
+		visual.controlData(data);
+	}
+
 	public static void finish(LivingEntity owner, String id, String slot) {
 		var owned = OWNED.get(owner);
 		var visual = owned == null ? null : owned.get(new Slot(id, slot));

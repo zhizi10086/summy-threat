@@ -62,7 +62,7 @@ final class RayRenderer {
         BufferUploader.drawWithShader(b.end());
     }
     static void render(Minecraft mc,RenderLevelStageEvent event,Matrix4f rotation) {
-        if (frames.isEmpty() && !FieldRenderer.pending() && !GroundRenderer.pending() && !ArcRenderer.pending()) return;
+        if (frames.isEmpty() && !FieldRenderer.pending() && !GroundRenderer.pending() && !ArcRenderer.pending() && !WaveRenderer.pending()) return;
         var scene=mc.getMainRenderTarget();
         var depth=JadeVfxRenderer.frameDepth(mc);
         var prev=RenderSystem.getShader();
@@ -118,10 +118,13 @@ final class RayRenderer {
                 GroundRenderer.burstSmoke(b,clip);
                 RenderSystem.setShader(()->ink);
                 ink.safeGetUniform("ClipMatrix").set(clip);
+                var eye=event.getCamera().getPosition();
+                ink.safeGetUniform("FogEye").set((float)(eye.x%256),(float)(eye.y%256),(float)(eye.z%256));
                 b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
                 FieldRenderer.strokes(b);
                 GroundRenderer.strokes(b);
                 ArcRenderer.strokes(b);
+                WaveRenderer.strokes(b,mc);
                 // 只对本帧可见的附属笔触限预算。每束的轴芯、截点、受光和判伤保持独立。
                 int detailed = frames.size() <= 2 ? 2 : 1;
                 if (frames.size() > 2) frames.sort(PRIORITY);

@@ -69,23 +69,26 @@ public final class LeaderVisuals {
 
 	static void gravityWarning(LivingEntity owner, long elapsed, int windup, double radius) {
 		warning(owner, LeaderAbilityId.GRAVITY_PULSE, owner.position(), (float) radius, elapsed, windup, Vec3.ZERO);
+		SkillVisuals.waveClock(owner, LeaderAbilityId.GRAVITY_PULSE.id(), "main", owner.level().getGameTime() - elapsed,
+				windup, 0, -1, 0, null);
 	}
 
-	static void gravityImpact(LivingEntity owner, double radius) {
+	static void gravityImpact(LivingEntity owner, double radius, long now, int windup) {
+		// 内扫尘流由客户端按实际结算点生成，不再同时发龙息粒子。
 		impact(owner, LeaderAbilityId.GRAVITY_PULSE, owner.position(), (float) radius, 0, Vec3.ZERO);
-		if (owner.level() instanceof ServerLevel level) {
-			level.sendParticles(ParticleTypes.DRAGON_BREATH,
-					owner.getX(), owner.getY() + 0.5D, owner.getZ(), 12, 2.5D, 0.5D, 2.5D, 0.03D);
-		}
+		SkillVisuals.waveClock(owner, LeaderAbilityId.GRAVITY_PULSE.id(), "main", now - windup,
+				windup, 0, -1, 0, null);
 	}
 
-	static void gravityPull(LivingEntity owner, LivingEntity target) {
+	static void gravityPull(LivingEntity owner, LivingEntity target, long begin, long until) {
 		LeaderAbilityId id = LeaderAbilityId.GRAVITY_PULSE;
 		Vec3 start = target.getBoundingBox().getCenter();
 		Vec3 end = owner.getBoundingBox().getCenter();
 		SkillVisuals.show(owner, ThreatVisualEntity.LEADER, id.id(), id.color(),
 				"pull:" + target.getUUID(), ThreatVisualEntity.BEAM, ThreatVisualEntity.ACTIVE,
 				start, 0.18F, 1.0F, 1.0F, 0, end.subtract(start), 2);
+		SkillVisuals.waveClock(owner, id.id(), "pull:" + target.getUUID(), begin, 0, (int) (until - begin),
+				target.getId(), 0, null);
 	}
 
 	static void phaseWarning(LivingEntity owner, Vec3 start, Vec3 end, long elapsed, int windup) {

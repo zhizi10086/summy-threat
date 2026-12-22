@@ -31,6 +31,14 @@ abstract class WorldStrokeBrush {
         vertex(p,c,alpha,0,kind+.25f); vertex(q,c,alpha,0,kind+.75f);
         vertex(r,c,alpha,1,kind+.75f); vertex(s,c,alpha,1,kind+.25f);
     }
+    // 时间编码进 UV 的整数部分，顶点阶段拆开，同批不同动作无需逐个刷新 uniform。
+    final void timed(Vec3 p,Vec3 q,Vec3 r,Vec3 s,int color,double gain,int kind,double tick) {
+        if(fallback!=null || gain<.003)return;
+        float u=2*round((float)(tick*64));
+        int a=min(255,(int)round(gain*127.5));
+        vertex(p,color,a,u,kind+.25f);vertex(q,color,a,u,kind+.75f);
+        vertex(r,color,a,u+1,kind+.75f);vertex(s,color,a,u+1,kind+.25f);
+    }
     // 连续带：同一个折点的两侧共用端点亮度。基础材质反绕序时，颜色仍跟着原顶点。
     final void ribbon(Vec3 from,Vec3 left,Vec3 to,Vec3 right,int color,double start,double end) {
         if(max(start,end)<.003)return;

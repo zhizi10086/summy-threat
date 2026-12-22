@@ -90,7 +90,7 @@ public final class LeaderActiveEffects {
 	private record GravityCast(long triggerTick, double damage, int windup, double radius, int pullDuration) {
 	}
 
-	private record PullState(LivingEntity target, UUID owner, long until, String movementId) {
+	private record PullState(LivingEntity target, UUID owner, long start, long until, String movementId) {
 	}
 
 	private record PhaseCast(long triggerTick, Vec3 start, Vec3 end, Vec3 direction,
@@ -210,7 +210,11 @@ public final class LeaderActiveEffects {
 				return false;
 			}
 			Entity source = level.getEntity(pull.owner());
-			if (!(source instanceof LivingEntity owner) || !owner.isAlive() || !LeaderTargeting.isTarget(owner, pull.target())) {
+			if (source instanceof LivingEntity caster && (!caster.isAlive() || !LeaderTargeting.isTarget(caster, pull.target()))) {
+				SkillVisuals.finish(caster, LeaderAbilityId.GRAVITY_PULSE.id(), "pull:" + pull.target().getUUID());
+				return true;
+			}
+			if (!(source instanceof LivingEntity owner)) {
 				return true;
 			}
 			Vec3 diff = owner.position().subtract(pull.target().position());
@@ -221,7 +225,9 @@ public final class LeaderActiveEffects {
 				Vec3 direction = flat.normalize().scale(strength);
 				control(pull.target(), pull.movementId(), pull.until(),
 						direction.x, direction.z, 0.0D);
-				LeaderVisuals.gravityPull(owner, pull.target());
+				LeaderVisuals.gravityPull(owner, pull.target(), pull.start(), pull.until());
+			} else {
+				SkillVisuals.finish(owner, LeaderAbilityId.GRAVITY_PULSE.id(), "pull:" + pull.target().getUUID());
 			}
 			return false;
 		});
@@ -678,10 +684,10 @@ public final class LeaderActiveEffects {
 					&& MonsterScaler.kindOf(target) != MonsterScaler.Kind.LEADER) {
 				String movementId = "leader_gravity_pulse:" + owner.getUUID() + ":" + now
 						+ ":" + target.getUUID();
-				PULLS.add(new PullState(target, owner.getUUID(), now + cast.pullDuration(), movementId));
+				PULLS.add(new PullState(target, owner.getUUID(), now, now + cast.pullDuration(), movementId));
 			}
 		}
-		LeaderVisuals.gravityImpact(owner, cast.radius());
+		LeaderVisuals.gravityImpact(owner, cast.radius(), now, cast.windup());
 		LeaderVisuals.play(level, owner.position(), SoundEvents.AMETHYST_BLOCK_CHIME,
 				0.9F, 1.15F);
 		LeaderVisuals.play(level, owner.position(), SoundEvents.BEACON_DEACTIVATE,

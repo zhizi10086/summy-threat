@@ -359,9 +359,16 @@ public final class BossResistanceUpgrades {
 					float intensity = active ? 1 : 0.35F + 0.55F * hits.length / Math.max(1, resonance.stacks().get());
 					shell(owner, id, "guard", ThreatVisualEntity.ACTIVE, Math.min(1.0F, intensity),
 							active ? ACTIVE | REDUCING : levels(hits.length), 2);
+					// 旧 flags 只有四位层数。直接传有效命中刻，保留高层配置及逐层过期。
+					SkillVisuals.waveClock(owner, id, "guard", active ? state.getLong(ACTIVE_UNTIL) : 0,
+							resonance.window().get(), active && resonance.reduction().get() > 0 ? 1 : 0,
+							-1, resonance.stacks().get(), hits);
 				}
 				if (restoreSlows(owner, id, state, now, resonance.slow().get())) {
 					ring(owner, id, "domain", ThreatVisualEntity.ACTIVE, (float) NEAR, 0.58F, 2);
+					var slows = state.getCompound("slows");
+					long until = slows.getAllKeys().stream().mapToLong(slows::getLong).max().orElse(now);
+					SkillVisuals.waveClock(owner, id, "domain", until, 0, resonance.slow().get() < 1 ? 1 : 0, -1, 0, null);
 				}
 			}
 			case SCALES -> {
@@ -625,6 +632,8 @@ public final class BossResistanceUpgrades {
 		saveState(owner, RESONANCE, state);
 		ring(owner, RESONANCE, "pulse", ThreatVisualEntity.IMPACT, (float) NEAR, 1, 14);
 		shell(owner, RESONANCE, "hit", ThreatVisualEntity.IMPACT, 1, ACTIVE | REDUCING, 8);
+		SkillVisuals.waveClock(owner, RESONANCE, "pulse", now, 0, 14, -1, 0, null);
+		SkillVisuals.waveClock(owner, RESONANCE, "hit", now, 0, 8, -1, 0, null);
 	}
 
 	private static long[] currentResonanceHits(long[] hits, long now) {

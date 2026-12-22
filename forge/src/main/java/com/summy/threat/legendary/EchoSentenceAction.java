@@ -150,7 +150,12 @@ final class EchoSentenceAction implements LegendaryActionHandler {
 			ListTag points = new ListTag();
 			pending.values().forEach(echo -> points.add(echo.toVisual(false)));
 			impacts.forEach(echo -> points.add(echo.toVisual(true)));
-			visual.updateDetails(listeners, points);
+			// 监听名单可以为空；登记关闭与最后一枚回响消失是不同的时刻。
+			var data = SkillVisuals.waveData(context.owner(), now - age, warning, acceptEnd - warning);
+			data.putBoolean("accepting", age >= warning && age < acceptEnd);
+			data.putIntArray("targets", listeners);
+			data.put("echoes", points);
+			visual.controlData(data);
 		}
 
 		@Override

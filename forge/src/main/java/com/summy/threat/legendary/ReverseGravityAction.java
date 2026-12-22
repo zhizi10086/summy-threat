@@ -97,6 +97,9 @@ final class ReverseGravityAction implements LegendaryActionHandler {
 			if (visual == null || visual.isRemoved()) {
 				return;
 			}
+			var data = SkillVisuals.waveData(context.owner(), context.level().getGameTime() - age, warning, lift);
+			data.putBoolean("rising", liftSpeed > 0);
+			visual.controlData(data);
 			LivingEntity tracked = context.target();
 			boolean visible = LegendaryActionCombat.canAffect(context, tracked);
 			Vec3 offset = visible ? tracked.position().subtract(center) : Vec3.ZERO;

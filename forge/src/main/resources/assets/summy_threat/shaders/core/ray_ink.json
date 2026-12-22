@@ -8,6 +8,7 @@
   ],
   "samplers": [],
   "uniforms": [
+    {"name":"FogEye","type":"float","count":3,"values":[0,0,0]},
     {
       "name": "ClipMatrix",
       "type": "matrix4x4",
