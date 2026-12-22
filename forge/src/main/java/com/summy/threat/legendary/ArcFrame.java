@@ -43,7 +43,9 @@ final class ArcFrame {
                 if(source!=null)b=source.getPosition(partial).add(0,source.getBbHeight()*factor,0);
             }
         } else if(!beam) {
-            if(target!=null && (sprint || guardian || v.phase()==WARNING && id.equals("storm")))a=target.getPosition(partial);
+            // 冲刺电弧和 LevelRenderer 的实体使用同一组插值起点。
+            if(sprint && target!=null)a=new Vec3(target.xOld,target.yOld,target.zOld).lerp(target.position(),partial);
+            else if(target!=null && (guardian || v.phase()==WARNING && id.equals("storm")))a=target.getPosition(partial);
             else if(v.phase()==WARNING && !id.equals("storm"))a=anchor;
             b=a;
         }
@@ -57,7 +59,7 @@ final class ArcFrame {
         var rect=view==null?VfxViewport.Rect.FULL:view.box(a.add(half).add(0,bolt?4.5:0,0),
                 abs(half.x)+pad,abs(half.y)+(bolt?9:3.5),abs(half.z)+pad);
         if(view!=null && sprint && v.stormTrail()!=null)for(var f:v.stormTrail().fragments())
-            rect=rect.union(view.box(f.center(),2,2,2));
+            rect=rect.union(view.box(f.center().add(0,v.stormTrail().height*.4,0),3,1.6+v.stormTrail().height*.5,3));
         area=rect;
     }
     boolean visible() {

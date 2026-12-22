@@ -8,14 +8,24 @@ import java.util.List;
 /** 只保存客户端看见的三维位移，生成后每段留在原来的世界坐标。 */
 final class StormSprintTrail {
 	static final int LIFETIME = 5;
-	static final double BODY_HEIGHT = 0.43D;
-	static final double UPPER_LIFT = 0.26D;
+	// 直接采脚点，身体高度和脚下晕不再共用人形的固定偏移。
+	double height = 1.8D;
+	double width = 0.6D;
+	boolean grounded;
 	private static final int BUDGET = 10;
 	private static final double MIN_STEP_SQR = 0.035D * 0.035D;
 	private static final double MAX_STEP_SQR = 3.0D * 3.0D;
 	private static final double MERGE_RADIUS_SQR = 0.24D * 0.24D;
 
-	record Fragment(Vec3 start, Vec3 end, int born, int expires) {
+	record Fragment(Vec3 start, Vec3 end, int born, int expires, int part, boolean onGround) {
+		// 当前刻的两段只显示身体已经走过的部分；旧段始终冻结在原地。
+		Vec3 visibleEnd(int now, Vec3 foot) {
+			if (born != now) return end;
+			Vec3 delta = end.subtract(start);
+			double u = foot.subtract(start).dot(delta) / delta.lengthSqr();
+			return u <= 0 ? start : u >= 1 ? end : start.lerp(end, u);
+		}
+
 		Vec3 center() {
 			return start.lerp(end, 0.5D);
 		}
@@ -24,6 +34,10 @@ final class StormSprintTrail {
 	private final List<Fragment> fragments = new ArrayList<>(BUDGET);
 	private Vec3 previous;
 	private Vec3 direction;
+
+	Vec3 heading() {
+		return direction == null ? new Vec3(0, 0, 1) : new Vec3(direction.x, 0, direction.z).normalize();
+	}
 
 	List<Fragment> fragments() {
 		return fragments;
@@ -57,7 +71,7 @@ final class StormSprintTrail {
 		if (step.horizontalDistanceSqr() >= MIN_STEP_SQR) {
 			if (direction != null && step.x * direction.x + step.z * direction.z <= 0.0D) {
 				fragments.replaceAll(fragment -> new Fragment(fragment.start(), fragment.end(),
-						fragment.born(), Math.min(fragment.expires(), now + 2)));
+						fragment.born(), Math.min(fragment.expires(), now + 2), fragment.part(), fragment.onGround()));
 			}
 			direction = step;
 		}
@@ -67,7 +81,7 @@ final class StormSprintTrail {
 			// 每段留一点间隔，急转时不会出现横跨转角的连续亮带。
 			Vec3 from = start.lerp(position, (i + 0.12D) / count);
 			Vec3 to = start.lerp(position, (i + 0.90D) / count);
-			Fragment next = new Fragment(from, to, now, now + LIFETIME);
+			Fragment next = new Fragment(from, to, now, now + LIFETIME, i, grounded);
 			Vec3 center = next.center();
 			fragments.removeIf(fragment -> fragment.born() < now
 					&& fragment.center().distanceToSqr(center) < MERGE_RADIUS_SQR);

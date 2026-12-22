@@ -349,11 +349,6 @@ public final class ThreatVisualEntity extends Entity {
 		return stormTrail;
 	}
 
-	double stormTrailUpperLift() {
-		Entity runner = level().getEntity(skillTargetId());
-		return (runner == null ? 1.8D : runner.getBbHeight()) * StormSprintTrail.UPPER_LIFT;
-	}
-
 	ListTag echoes() {
 		return entityData.get(DETAILS).getList("echoes", Tag.TAG_COMPOUND);
 	}
@@ -432,9 +427,13 @@ public final class ThreatVisualEntity extends Entity {
 			stormTrail = new StormSprintTrail();
 		}
 		Entity runner = level().getEntity(skillTargetId());
-		Vec3 sample = runner == null || !runner.isAlive() ? null
-				: runner.position().add(0.0D, runner.getBbHeight() * StormSprintTrail.BODY_HEIGHT, 0.0D);
-		stormTrail.tick(tickCount, sample, phase() == ACTIVE);
+		boolean active = runner != null && runner.isAlive() && phase() == ACTIVE;
+		if (active) {
+			stormTrail.height = Math.min(4.0D, runner.getBbHeight());
+			stormTrail.width = Math.min(2.4D, runner.getBbWidth());
+			stormTrail.grounded = runner.onGround();
+		}
+		stormTrail.tick(tickCount, active ? runner.position() : null, active);
 	}
 
 	@Override
@@ -545,9 +544,9 @@ public final class ThreatVisualEntity extends Entity {
 		AABB bounds = new AABB(position(), beam).inflate(horizontal, 1.0D, horizontal)
 				.expandTowards(0.0D, height, 0.0D);
 		if (stormTrail != null) {
-			double lift = stormTrailUpperLift();
+			double lift = stormTrail.height;
 			for (StormSprintTrail.Fragment fragment : stormTrail.fragments()) {
-				bounds = bounds.minmax(new AABB(fragment.start(), fragment.end()).inflate(0.22D)
+				bounds = bounds.minmax(new AABB(fragment.start(), fragment.end()).inflate(1.0D + stormTrail.width * 0.5D)
 						.expandTowards(0.0D, lift, 0.0D));
 			}
 		}

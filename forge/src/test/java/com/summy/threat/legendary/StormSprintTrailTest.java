@@ -39,6 +39,20 @@ class StormSprintTrailTest {
     }
 
     @Test
+    void splitStepNeverDrawsAheadOfTheRenderedFeet() {
+        StormSprintTrail trail = new StormSprintTrail();
+        trail.tick(0, Vec3.ZERO, true);
+        trail.tick(1, new Vec3(1, .5, 0), true);
+        var first = trail.fragments().get(0);
+        var second = trail.fragments().get(1);
+        Vec3 foot = new Vec3(.25, .125, 0);
+        assertEquals(0, first.visibleEnd(1, foot).distanceTo(foot), 1e-8);
+        assertEquals(second.start(), second.visibleEnd(1, foot));
+        assertEquals(second.end(), second.visibleEnd(2, Vec3.ZERO));
+        assertNotEquals(first.part(), second.part());
+    }
+
+    @Test
     void standingStillExpiresAndPositionJumpClearsTheTrail() {
         StormSprintTrail trail = new StormSprintTrail();
         Vec3 stopped = new Vec3(1.0D, 0.4D, 0.0D);

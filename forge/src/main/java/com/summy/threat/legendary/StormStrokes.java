@@ -16,7 +16,11 @@ final class StormStrokes {
         this.s=s;f=s.f;a=s.a;c=s.c;hot=s.hot;edge=s.edge;t=f.t;id=f.index*8563+10+f.seed;
     }
     void draw() {
-        if(f.sprint){sprint();return;}
+        if(f.sprint){
+            var trail=f.v.stormTrail();
+            if(trail!=null)new StormSprintStrokes(s,trail).draw();
+            return;
+        }
         if(f.v.phase()==ThreatVisualEntity.WARNING){track();return;}
         double h=f.age,r=f.radius;
         int next=f.wind+f.fired*f.interval;
@@ -100,25 +104,5 @@ final class StormStrokes {
             crack(p,q,attached?.069:.041,c,alpha*1.3,seed,.142,7,false);s.halo(p,.52,c,.36*alpha);s.sparks(p,seed,h,2.5,.34,4);
         }
         if(!attached)for(int i=0;i<3;i++)s.ring(a,.35,.056,c,.58,t*.066+i*TAU/3,1.19);
-    }
-    private void sprint() {
-        var trail=f.v.stormTrail();
-        if(trail!=null)for(var frag:trail.fragments()) {
-            double h=f.local-frag.born(),alpha=cut(0,frag.expires()-frag.born(),h);
-            for(int i=0;i<(s.cheap?1:3);i++) {
-                int seed=frag.born()*881+i;
-                Vec3 shift=new Vec3((rand(seed)-.5)*.18,i==0?0:f.v.stormTrailUpperLift()*(i==1?1:-.85),(rand(seed+7)-.5)*.21);
-                Vec3 p=frag.start().add(shift),q=frag.end().add(shift);
-                crack(p,q,i==0?.089:.054,i==0?hot:c,alpha*(i==0?1.14:.92),seed,.066,4,false);
-                if(i==0){s.halo(p,.49,c,alpha*.38);s.ground(lift(p,-.793),.84,edge,alpha*.32);s.sparks(q,seed,h,4,.35,2);}
-            }
-        }
-        if(!f.ended && !f.near) {
-            for(int i=0;i<3;i++) {
-                Vec3 p=a.add(rad(i*2.09+t*.37,.53));
-                crack(lift(p,.24),lift(p,1.48),.058,c,.94,i+(int)t*89,.19,8,false);
-            }
-            s.ground(a,1.48,c,.45);
-        }
     }
 }
