@@ -102,7 +102,7 @@ public final class BossCombat {
 
 	private record ChainRules(double jumpRange, int maxTargets, int interval, double decay) { }
 
-	private record Tether(Map<LivingEntity, String> targets, long end, double reach, double pull) {
+	private record Tether(Map<LivingEntity, String> targets, long start, long end, double reach, double pull) {
 	}
 
 	private BossCombat() {
@@ -420,6 +420,8 @@ public final class BossCombat {
 		}
 		if (cast.ability == BossAbilityId.CHAIN_PUNISHMENT) {
 			showChainMarker(owner, cast.target, CHAIN_AIM, phase, progress);
+			SkillVisuals.arcClock(owner, cast.ability.id, CHAIN_AIM, cast.start,
+					(int) (cast.impact - cast.start), cast.chainRules.interval, 0, 1, 0, cast.target.getId());
 			return;
 		}
 		Vec3 visualOrigin = (cast.ability == BossAbilityId.GRAVITY_TETHER || cast.ability == BossAbilityId.DOMINION_ROAR)
@@ -429,6 +431,10 @@ public final class BossCombat {
 				ThreatVisualEntity.PRIMARY, phase, visualOrigin, (float) cast.reach,
 				Math.min(1.0F, progress), 1.0F, 0, cast.ability == BossAbilityId.WING_GALE ? cast.direction : offset,
 				phase == ThreatVisualEntity.IMPACT ? 8 : 2);
+		if (cast.ability == BossAbilityId.GRAVITY_TETHER) {
+			SkillVisuals.arcClock(owner, cast.ability.id, "cast", cast.start,
+					(int) (cast.impact - cast.start), 0, 0, 1, 0, -1);
+		}
 	}
 
 	private static void resolveCast(LivingEntity owner, ServerLevel level, Cast cast) {
@@ -516,7 +522,7 @@ public final class BossCombat {
 		}
 		if (shot != null && castActive(owner, cast)) shot.fire();
 		if (!pulled.isEmpty() && castActive(owner, cast)) {
-			TETHERS.put(owner, new Tether(pulled, cast.impact + Config.BOSS_TETHER_DURATION.get(), cast.reach, Config.BOSS_TETHER_PULL.get()));
+			TETHERS.put(owner, new Tether(pulled, cast.impact, cast.impact + Config.BOSS_TETHER_DURATION.get(), cast.reach, Config.BOSS_TETHER_PULL.get()));
 			tickTether(owner, level, cast.impact);
 		}
 	}
@@ -589,13 +595,16 @@ public final class BossCombat {
 		showChainMarker(owner, target, "marker_" + step, ThreatVisualEntity.IMPACT, 1);
 		SkillVisuals.show(owner, ThreatVisualEntity.BOSS, ability.id, ability.color, slot, ThreatVisualEntity.BEAM,
 				ThreatVisualEntity.IMPACT, from, 0.26F, 1, 1, 0, to.subtract(from), 10);
-		LegendaryActionCombat.hitBossAbility(owner, target, ability.id,
-				LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, damage);
-		// 已选中的一跳即消耗，即使伤害被拦截也继续以上一目标为起点。
+		// 只给本次已选中的跳点发送时钟，无论本笔伤害是否随后被吸收。
+		SkillVisuals.arcClock(owner, ability.id, slot, now, 0, rules.interval, step, rules.maxTargets, 1, -1);
+		SkillVisuals.arcClock(owner, ability.id, "marker_" + step, now, 0, rules.interval, step, rules.maxTargets, 1, -1);
+		// 先登记下一跳。伤害回调若清技能，会连同待执行跳一起清掉；仅拒伤仍消费该跳并续传。
 		if (step + 1 < rules.maxTargets && owner.isAlive() && abilitiesEnabled() && CHAINS.get(owner) == null) {
 			CHAINS.put(owner, new Chain(target, to, used, step + 1,
 					now + rules.interval, damage * rules.decay, rules));
 		}
+		LegendaryActionCombat.hitBossAbility(owner, target, ability.id,
+				LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, damage);
 	}
 
 	private static void tickChain(LivingEntity owner, ServerLevel level, long now) {
@@ -639,10 +648,18 @@ public final class BossCombat {
 				SkillVisuals.finish(owner, ability.id, entry.getValue());
 				return true;
 			}
+			// 免控和水平重合时没有实际牵引，保留原会话，但本路不能继续显示受力。
+			if (com.summy.threat.legendary.TargetedAction.bound(target) || tether.pull <= 0
+					|| owner.position().subtract(target.position()).horizontalDistanceSqr() < 1.0E-6D) {
+				SkillVisuals.finish(owner, ability.id, entry.getValue());
+				return false;
+			}
 			LegendaryActionCombat.pull(target, owner.position(), tether.pull, ability.id, tether.end, false);
 			SkillVisuals.show(owner, ThreatVisualEntity.BOSS, ability.id, ability.color, entry.getValue(),
 					ThreatVisualEntity.BEAM, ThreatVisualEntity.ACTIVE, origin, 0.24F, 1, 1, 0,
 					target.getBoundingBox().getCenter().subtract(origin), 2);
+			SkillVisuals.arcClock(owner, ability.id, entry.getValue(), tether.start, 0,
+					(int) (tether.end - tether.start), target.getId(), 1, 1, target.getId());
 			return false;
 		});
 		if (tether.targets.isEmpty()) {

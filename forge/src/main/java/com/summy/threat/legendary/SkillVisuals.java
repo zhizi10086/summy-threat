@@ -110,6 +110,47 @@ public final class SkillVisuals {
 		slotClock(owner, id, slot, point, start, wind, duration, interval, charge, 0);
 	}
 
+	/** 弧线只同步事件时钟。沿用代理已有的目标列表，不能用起手刻覆盖跟踪目标。 */
+	public static void arcClock(LivingEntity owner, String id, String slot, long start, int wind,
+			int interval, int index, int count, int fired, int target) {
+		var owned = OWNED.get(owner);
+		var v = owned == null ? null : owned.get(new Slot(id, slot));
+		if (v == null) return;
+		var old = v.controlData();
+		if (old.contains("start") && old.getLong("start") == start && old.getInt("fired") == fired
+				&& old.getInt("victim") == target) return;
+		var data = old.copy();
+		data.putInt("owner", owner.getId());
+		data.putInt("victim", target);
+		data.putLong("start", start);
+		data.putInt("wind", wind);
+		data.putInt("interval", interval);
+		data.putInt("index", index);
+		data.putInt("count", count);
+		data.putInt("fired", fired);
+		// 守护同一路七刻内只重启亮节；重新建立的弧才换种子。
+		boolean refresh = id.equals("guardian") && old.contains("start") && start - old.getLong("start") < 7
+				&& old.getInt("victim") == target;
+		data.putLong("born", refresh ? old.getLong("born") : start);
+		if (id.equals("gravity_tether") && v.role() == ThreatVisualEntity.BEAM) {
+			data.putInt("links", new Vec3(v.offset()).length() > 6.7 ? 15 : 14);
+		}
+		v.controlData(data);
+	}
+
+	/** 只清除已失去支援资格的短连线，不遍历周围生物或尝试重分配伤害。 */
+	public static void pruneTransfers(LivingEntity owner, java.util.function.Predicate<LivingEntity> keep) {
+		var owned = OWNED.get(owner);
+		if (owned == null) return;
+		for (var v : owned.values()) {
+			if (!v.visualId().equals("guardian") || v.role() != ThreatVisualEntity.BEAM || v.phase() == ThreatVisualEntity.FADING) continue;
+			var entity = owner.level().getEntity(v.controlData().getInt("victim"));
+			if (!(entity instanceof LivingEntity victim) || !victim.isAlive() || !keep.test(victim)) {
+				v.finish(LegendaryActionInstance.StopReason.COMPLETED);
+			}
+		}
+	}
+
 	/** 三个落点保留各自的标记槽，只共享起手和命中时刻。 */
 	public static void slotClock(LivingEntity owner, String id, String slot, Vec3 point, long start,
 			int wind, int duration, int interval, int charge, int index) {

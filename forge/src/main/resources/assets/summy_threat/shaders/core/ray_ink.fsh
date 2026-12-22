@@ -31,5 +31,9 @@ void main(){
   float face=q.y>abs(q.x)*.49-.27?1.24:q.x<0.?.37:.68;
   g=(.73+.36*hash(floor(q*4.)))*face;
  }
+ // 弧线原稿 air：窄芯、柔光与菱形亮节，线段接缝不削亮。
+ if(kind==10.){float e=abs(coord.y);g=.78*cut(.015,.28,e)+.31*bell(2.75*e)+.085*cut(.33,1.,e);}
+ if(kind==11.){float s=length(vec2(coord.x*2.-1.,coord.y));g=bell(2.55*s)*cut(.73,1.,s);}
+ if(kind==12.)g=cut(.01,1.,abs(coord.x*2.-1.)+abs(coord.y));
  col=vec4(rgba.rgb*rgba.a*g,0.);
 }

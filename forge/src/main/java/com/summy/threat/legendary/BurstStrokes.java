@@ -39,7 +39,10 @@ final class BurstStrokes extends WorldStrokeBrush {
         for(int j=1;j<=n;j++) {
             double theta=a+(end-a)*j/n;
             Vec3 u=center.add(rad(theta,radius-w)),v=center.add(rad(theta,radius+w));
-            quad(p,q,v,u,color,power+(tail-power)*(j-.5)/n,8);
+            // 原版闪电材质剔除背面。正向增角时反转绕序，让地面弧从上方可见。
+            double gain=power+(tail-power)*(j-.5)/n;
+            if(fallback!=null && end>a)quad(q,p,u,v,color,gain,8);
+            else quad(p,q,v,u,color,gain,8);
             p=u;q=v;
         }
     }

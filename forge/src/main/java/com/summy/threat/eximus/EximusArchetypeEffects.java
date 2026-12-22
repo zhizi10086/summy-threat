@@ -844,7 +844,7 @@ public final class EximusArchetypeEffects {
 		applyStormWaypoint(owner, state, sprinting);
 		if (sprinting) {
 			showStorm(owner, "sprint", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
-					owner.position(), 0.0F, 0.0F, 2, owner.getId());
+					owner.position(), 0.0F, 0.0F, 2, owner.getId(), 0);
 		} else {
 			SkillVisuals.finish(owner, EximusArchetype.STORM.id(), "sprint");
 		}
@@ -887,10 +887,8 @@ public final class EximusArchetypeEffects {
 								&& level.getEntity(slot.targetId) instanceof LivingEntity living ? living : null;
 						showStorm(owner, "strike_" + index, ThreatVisualEntity.MARKER, ThreatVisualEntity.WARNING,
 								slot.point, (float) state.strikeRadius, elapsed / (float) state.trackTicks, 2,
-								target == null ? -1 : target.getId());
-						if (elapsed % 4L == 0L) {
-							stormTrackingSparks(level, slot.point, target, elapsed / 4L);
-						}
+								target == null ? -1 : target.getId(), state.trackTicks);
+						stormClock(owner, state, index, target == null ? -1 : target.getId());
 					}
 				}
 				return;
@@ -902,9 +900,9 @@ public final class EximusArchetypeEffects {
 			if (state.waves < state.waveCount && elapsed >= waveAt) {
 				state.waves++;
 				var points = state.points;
-				int flash = state.waves == state.waveCount ? STORM_FINAL_FLASH_TICKS : STORM_FLASH_TICKS;
+				// 留足八刻雷痕；后续预警只更新相位，不删除上一波痕迹。
 				for (int index = 0; index < points.size(); index++) {
-					showStormPoint(owner, state, index, points.get(index), ThreatVisualEntity.IMPACT, 1.0F, flash);
+					showStormPoint(owner, state, index, points.get(index), ThreatVisualEntity.IMPACT, 1.0F, 8);
 				}
 				strikeStormWave(owner, state, points);
 			} else if (state.waves < state.waveCount) {
@@ -928,29 +926,21 @@ public final class EximusArchetypeEffects {
 	private static void showStormPoint(LivingEntity owner, StormState state, int index, Vec3 point, byte phase,
 			float progress, int lifetime) {
 		showStorm(owner, "strike_" + index, ThreatVisualEntity.MARKER, phase,
-				point, (float) state.strikeRadius, progress, lifetime, -1);
+				point, (float) state.strikeRadius, progress, lifetime, -1, state.trackTicks);
+		stormClock(owner, state, index, -1);
 	}
 
 	private static void showStorm(LivingEntity owner, String slot, byte role, byte phase,
-			Vec3 origin, float radius, float progress, int lifetime, int targetId) {
+			Vec3 origin, float radius, float progress, int lifetime, int targetId, int trackTicks) {
 		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, EximusArchetype.STORM.id(),
 				EximusArchetype.STORM.color(), slot, role, phase, origin, radius, progress, 1.0F,
-				0, Vec3.ZERO, lifetime, targetId);
+				trackTicks, Vec3.ZERO, lifetime, targetId);
 	}
 
-	private static void stormTrackingSparks(ServerLevel level, Vec3 ground, LivingEntity target, long pulse) {
-		Vec3 point = ground.add(0.0D, 0.35D, 0.0D);
-		if (target != null) {
-			// 左右交替从视线侧下方出火花，给第一人称留出中间视野。
-			Vec3 view = target.getViewVector(0.0F);
-			Vec3 side = new Vec3(-view.z, 0.0D, view.x).normalize();
-			Vec3 front = new Vec3(view.x, 0.0D, view.z).normalize();
-			double width = Math.max(0.41D, target.getBbWidth() * 0.62D);
-			point = target.position().add(0.0D, target.getEyeHeight() - 0.32D, 0.0D)
-					.add(side.scale((pulse % 2L == 0L ? -1.0D : 1.0D) * width)).add(front.scale(0.32D));
-		}
-		level.sendParticles(ParticleTypes.ELECTRIC_SPARK, point.x, point.y, point.z,
-				4, 0.19D, 0.19D, 0.19D, 0.08D);
+	private static void stormClock(LivingEntity owner, StormState state, int index, int target) {
+		// 落点不变也要同步已结算波数。客户端可预画先导，但不能预先触地。
+		SkillVisuals.arcClock(owner, EximusArchetype.STORM.id(), "strike_" + index, state.castStart,
+				state.firstWaveAt, state.waveInterval, index, state.waveCount, state.waves, target);
 	}
 
 	private static void stormStartFx(LivingEntity owner) {
@@ -1006,13 +996,13 @@ public final class EximusArchetypeEffects {
 		}
 		// 同一波可覆盖多个落点，但圈重叠时每个活体只承受一次。
 		Set<LivingEntity> hit = new java.util.LinkedHashSet<>();
-		for (Vec3 point : points) {
-			var bolt = EntityType.LIGHTNING_BOLT.create(level);
-			if (bolt != null) {
-				bolt.moveTo(point.x, point.y, point.z);
-				bolt.setVisualOnly(true);
-				level.addFreshEntity(bolt);
-			}
+		for (int i = 0; i < points.size(); i++) {
+			Vec3 point = points.get(i);
+			// 只替换本技能的视觉雷，不生成额外闪天和原版雷柱。每波只播一次低雷。
+			if (i == 0) level.playSound(null, point.x, point.y, point.z,
+					SoundEvents.LIGHTNING_BOLT_THUNDER, SoundSource.HOSTILE, 1.5F, 1.0F);
+			level.playSound(null, point.x, point.y, point.z, SoundEvents.LIGHTNING_BOLT_IMPACT,
+					SoundSource.HOSTILE, 0.8F, 0.9F);
 			hit.addAll(SkillHostility.enabled() ? targetsAt(owner, point, state.strikeRadius)
 					: allTargetsAtExcept(owner, point, state.strikeRadius));
 		}
@@ -1368,8 +1358,11 @@ public final class EximusArchetypeEffects {
 	}
 
 	private static void tickGuardianVisual(LivingEntity owner) {
-		show(owner, EximusArchetype.GUARDIAN, "field", ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE,
-				owner.position(), number(EximusArchetype.GUARDIAN, RADIUS), 0.0F, 1.0F, Vec3.ZERO, 2);
+		double radius = number(EximusArchetype.GUARDIAN, RADIUS);
+		SkillVisuals.pruneTransfers(owner, victim -> owner.distanceToSqr(victim) <= radius * radius && isSupportTarget(owner, victim));
+		SkillVisuals.show(owner, ThreatVisualEntity.EXIMUS, "guardian", EximusArchetype.GUARDIAN.color(), "field",
+				ThreatVisualEntity.PRIMARY, ThreatVisualEntity.ACTIVE, owner.position(), (float) radius,
+				0, 1, 0, Vec3.ZERO, 2, owner.getId());
 	}
 
 	// LOW：在坚韧/冰盾（NORMAL）之后、卓越护盾（LOWEST）之前结算守护转移。
@@ -1402,7 +1395,10 @@ public final class EximusArchetypeEffects {
 		guardian.hurt(guardian.damageSources().generic(), original * (float) transfer);
 		if (original > 0.0F) {
 			// 同一目标再次分伤时刷新自己的连线，同刻分伤的几个目标互不覆盖。
-			showLink(guardian, EximusArchetype.GUARDIAN, "transfer_" + victim.getUUID(), chest(victim), chest(guardian), 7);
+			String slot = "transfer_" + victim.getUUID();
+			showLink(guardian, EximusArchetype.GUARDIAN, slot, chest(victim), chest(guardian), 7);
+			SkillVisuals.arcClock(guardian, "guardian", slot, guardian.level().getGameTime(),
+					0, 7, victim.getId(), 1, 1, victim.getId());
 		}
 	}
 

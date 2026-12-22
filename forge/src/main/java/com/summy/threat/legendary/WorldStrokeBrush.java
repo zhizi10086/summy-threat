@@ -24,6 +24,10 @@ abstract class WorldStrokeBrush {
     final void quad(Vec3 p,Vec3 q,Vec3 r,Vec3 s,int c,double gain,int kind) {
         if(gain<.003)return;
         int alpha=min(255,(int)round(gain*(fallback==null?127.5:255)));
+        // 闪电材质开启剔除，斜扣、竖线和贴地环都按实际视点确定朝向。
+        if (fallback!=null && kind>=10 && q.subtract(p).cross(r.subtract(p)).dot(eye.subtract(p))<0) {
+            Vec3 swap=q; q=s; s=swap;
+        }
         vertex(p,c,alpha,0,kind+.25f); vertex(q,c,alpha,0,kind+.75f);
         vertex(r,c,alpha,1,kind+.75f); vertex(s,c,alpha,1,kind+.25f);
     }

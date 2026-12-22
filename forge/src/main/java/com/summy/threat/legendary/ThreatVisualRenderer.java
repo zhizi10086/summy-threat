@@ -65,6 +65,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	@Override
 	public void render(ThreatVisualEntity entity, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int packedLight) {
+		if (ArcRenderer.handles(entity)) {
+			if (!ArcRenderer.ready()) ArcRenderer.fallback(entity, partialTick,
+					buffers.getBuffer(RenderType.lightning()), pose.last().pose());
+			return;
+		}
 		if (GroundRenderer.handles(entity)) {
 			if (!GroundRenderer.ready() && entity.controlData().contains("start")) {
 				var camera = Minecraft.getInstance().gameRenderer.getMainCamera();
@@ -184,24 +189,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 				drawAuraRim(pose, buffers, radius, 0.045F, time, 0, color, fade * 0.90F);
 				float wave = warning ? Mth.lerp(entity.progress(), 0.38F, 0.94F) : 0.98F;
 				drawRing(pose, buffers, radius * wave, warning ? color : 0xFFF0C7, fade * 0.82F);
-			}
-			case "gravity_tether" -> {
-				if (entity.role() == ThreatVisualEntity.BEAM) {
-					drawLink(pose, buffers, offset, entity.radius(), color, fade * 0.95F, time);
-				} else {
-					float radius = entity.radius();
-					drawAuraRim(pose, buffers, radius, 0.04F, time, 0, color, fade * 0.84F);
-					drawRing(pose, buffers, radius * (warning ? Mth.lerp(entity.progress(), 0.90F, 0.45F) : 0.98F),
-							warning ? color : 0xECD5FF, fade * 0.76F);
-				}
-			}
-			case "chain_punishment" -> {
-				if (entity.role() == ThreatVisualEntity.BEAM) {
-					drawLink(pose, buffers, offset, entity.radius(), color, fade, time);
-				} else {
-					drawGround(pose, buffers, RUNE, entity.radius(), 0.035F,
-							warning ? color : 0xFFF0AD, fade * (warning ? 0.65F : 0.9F));
-				}
 			}
 			case "wing_gale" -> drawWingGale(pose, buffers, entity.radius(), offset, color, fade, warning,
 					entity.progress(), entity.phaseTime(partialTick));
@@ -1264,24 +1251,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 					drawGround(pose, buffers, RUNE, radius * 0.65F, 0.03F, 0xC4F5FF, fade * 0.78F);
 				}
 			}
-			case "storm" -> {
-				if (entity.role() == ThreatVisualEntity.PRIMARY) {
-					drawStormSprint(entity, pose, buffers, partialTick, color, fade);
-				} else if (warning) {
-					drawStormTracking(entity, pose, buffers, partialTick, time, progress, color, fade);
-				} else {
-					drawAuraRim(pose, buffers, radius, 0.047F, time, 0, impact ? 0xFFF4BD : color,
-							fade * (impact ? 0.97F : 0.78F + progress * 0.20F));
-					if (impact) {
-						drawGround(pose, buffers, BRANCHED_GROUND_CRACK, radius * 0.79F, 0.071F, 0xFFF4BD, fade);
-					} else if (phase == ThreatVisualEntity.ACTIVE) {
-						// 外圈标示危险范围，浅金内圈每波重新收缩，标示下次落雷。
-						drawAuraRim(pose, buffers, radius * Mth.lerp(progress, 0.88F, 0.16F),
-								0.065F, time, 0, 0xFFF2AC, fade * 0.90F);
-					}
-				}
-			}
-			case "guardian" -> drawAuraRim(pose, buffers, radius, 0.036F, time, 8, color, fade * 0.67F);
 			default -> { }
 		}
 	}
@@ -1289,105 +1258,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static float flameLatitudeFade(float height) {
 		float distance = Math.abs(height);
 		return 1.0F - distance * distance * (3.0F - 2.0F * distance);
-	}
-
-	private static void drawStormTracking(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
-			float partialTick, float time, float progress, int color, float fade) {
-		Entity target = entity.level().getEntity(entity.skillTargetId());
-		Minecraft client = Minecraft.getInstance();
-		if (target != null && target == client.getCameraEntity() && client.options.getCameraType().isFirstPerson()) {
-			// 第一人称由视野两侧的原版电火花提示。
-			return;
-		}
-		boolean attached = target != null && target.isAlive();
-		pose.pushPose();
-		if (attached) {
-			Vec3 shift = target.getPosition(partialTick).subtract(entity.getPosition(partialTick));
-			pose.translate(shift.x, shift.y, shift.z);
-			pose.mulPose(Axis.YP.rotationDegrees(-target.getViewYRot(partialTick)));
-		}
-		var buffer = buffers.getBuffer(RenderType.debugQuads());
-		int count = !attached ? 1 : progress >= 0.70F ? 4 : progress >= 0.35F ? 3 : 2;
-		for (int side = 0; side < count; side++) {
-			float clock = time + 2.5F * (side % 2) + 1.25F * (side / 2);
-			int pulse = Mth.floor(clock / 5.0F);
-			float age = clock - pulse * 5.0F;
-			if (age >= 2.5F) {
-				continue;
-			}
-			// 每次熄灭后再换形状与起点，避免折线在目标身上持续滑动。
-			long seed = entity.getId() * 151L + pulse * 523L + side * 239L;
-			double sign = side % 2 == 0 ? -1.0D : 1.0D;
-			double edge = attached ? target.getBbWidth() * 0.52D : 0.21D;
-			// 后段新增的电弧从腰腿起闪，给肩胸的电弧留出空间。
-			double height = attached ? target.getBbHeight() * ((side < 2 ? 0.44D : 0.15D)
-					+ 0.31D * ThreatFieldMotes.unit(seed, 1))
-					: 0.13D;
-			Vec3 root = new Vec3(sign * edge, height, (ThreatFieldMotes.unit(seed, 2) - 0.5D) * 0.43D);
-			double rise = (ThreatFieldMotes.unit(seed, 3) - 0.38D) * 0.95D;
-			Vec3 bend = root.add(sign * 0.28D, rise * 0.28D + 0.11D, 0.15D);
-			Vec3 elbow = root.add(sign * 0.43D, rise * 0.66D - 0.07D, -0.12D);
-			Vec3 end = root.add(sign * (0.53D + 0.19D * ThreatFieldMotes.unit(seed, 4)), rise, 0.09D);
-			float alpha = fade * Mth.clamp(age * 3.0F, 0.0F, 1.0F) * (1.0F - age * 0.34F);
-			drawSolidBeam(buffer, pose.last(), root, bend, 0.025D, color, alpha);
-			drawSolidBeam(buffer, pose.last(), bend, elbow, 0.020D, 0xECFAFF, alpha);
-			drawSolidBeam(buffer, pose.last(), elbow, end, 0.014D, 0xECFAFF, alpha);
-			if (ThreatFieldMotes.unit(seed, 5) > 0.36D) {
-				Vec3 branch = bend.add(sign * 0.31D, 0.18D - rise, 0.15D);
-				drawSolidBeam(buffer, pose.last(), bend, branch, 0.012D, color, alpha * 0.68F);
-			}
-		}
-		pose.popPose();
-	}
-
-	private static void drawStormSprint(ThreatVisualEntity entity, PoseStack pose, MultiBufferSource buffers,
-			float partialTick, int color, float fade) {
-		StormSprintTrail trail = entity.stormTrail();
-		if (trail == null || trail.fragments().isEmpty()) {
-			return;
-		}
-		Vec3 origin = entity.getPosition(partialTick);
-		Entity runner = entity.level().getEntity(entity.skillTargetId());
-		Vec3 head = runner == null ? null
-				: runner.getPosition(partialTick).add(0.0D, runner.getBbHeight() * StormSprintTrail.BODY_HEIGHT, 0.0D);
-		double upperLift = entity.stormTrailUpperLift();
-		var buffer = buffers.getBuffer(RenderType.debugQuads());
-		for (StormSprintTrail.Fragment fragment : trail.fragments()) {
-			float remaining = (fragment.expires() - entity.tickCount - partialTick) / StormSprintTrail.LIFETIME;
-			float alpha = fade * Mth.clamp(remaining, 0.0F, 1.0F);
-			Vec3 start = fragment.start();
-			Vec3 end = fragment.end();
-			if (head != null && fragment.born() == entity.tickCount) {
-				// 刚生成的一截只显露到这一帧模型所在的位置。
-				Vec3 step = end.subtract(start);
-				double visible = Mth.clamp(head.subtract(start).dot(step) / step.lengthSqr(), 0.0D, 1.0D);
-				if (visible <= 0.0D) {
-					continue;
-				}
-				end = start.lerp(end, visible);
-			}
-			Vec3 localStart = start.subtract(origin);
-			Vec3 localEnd = end.subtract(origin);
-			boolean recent = fragment.born() >= entity.tickCount - 2;
-			// 急转缩短寿命的旧段不再提亮，让当前冲刺方向更容易辨认。
-			boolean vivid = recent && fragment.expires() - fragment.born() == StormSprintTrail.LIFETIME;
-			float trailAlpha = vivid ? Math.min(fade, alpha * 1.28F) : alpha;
-			double width = 1.4D * (0.013D + 0.024D * alpha);
-			Vec3 bend = localStart.lerp(localEnd, 0.45D).add(0.0D, width * 2.6D, 0.0D);
-			drawSolidBeam(buffer, pose.last(), localStart, bend, width, vivid ? 0x268FFF : color, trailAlpha);
-			drawSolidBeam(buffer, pose.last(), bend, localEnd, width * 0.7D, vivid ? 0x86DFFF : 0xBFEFFF, trailAlpha);
-			if (recent) {
-				// 上层碎电取自同一段真实轨迹，随急转和停步一同淡出。
-				Vec3 direction = localEnd.subtract(localStart);
-				Vec3 shift = new Vec3(-direction.z, 0.0D, direction.x).normalize().scale(0.11D)
-						.add(0.0D, upperLift, 0.0D);
-				Vec3 sparkStart = localStart.lerp(localEnd, 0.12D).add(shift);
-				Vec3 sparkBend = localStart.lerp(localEnd, 0.47D).add(shift).add(0.0D, 0.08D, 0.0D);
-				Vec3 sparkEnd = localStart.lerp(localEnd, 0.88D).add(shift);
-				drawSolidBeam(buffer, pose.last(), sparkStart, sparkBend, width * 0.76D, 0xBFEFFF, trailAlpha * 0.89F);
-				drawSolidBeam(buffer, pose.last(), sparkBend, sparkEnd, width * 0.63D, 0xECFAFF, trailAlpha * 0.78F);
-			}
-		}
 	}
 
 	private static void drawSolidBeam(VertexConsumer buffer, PoseStack.Pose matrix, Vec3 start, Vec3 end,
