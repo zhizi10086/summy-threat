@@ -155,6 +155,11 @@ public final class JadeSurfaceLight {
 			var item = JadeVfxView.collect(visual, event.getCamera(), event.getPartialTick(), view, baseline);
 			if (item != null) visible.add(item);
 		}
+		if (TlVisuals.pending()) {
+			var scene = client.getMainRenderTarget();
+			if (view == null) view = new VfxViewport(eye, viewRotation(), event.getProjectionMatrix(), scene.width, scene.height);
+			needsDepth |= TlVisuals.collect(event, view, viewRotation(), BUFFERS);
+		}
 		if (visible.size() > MAX_LIGHTS) {
 			visible.sort(Comparator.comparingInt(JadeVfxView::priority)
 					.thenComparingDouble(item -> item.entity().distanceToSqr(eye)));

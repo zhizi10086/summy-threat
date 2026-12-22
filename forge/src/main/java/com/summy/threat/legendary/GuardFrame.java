@@ -38,14 +38,15 @@ final class GuardFrame {
         if(shadow==null)return;
         boolean started=false;
         for(var p:frames){
-            if(p.quality>=2 || p.kind!=PLATE && p.kind!=CROWN && p.kind!=VEIL)continue;
+            if(p.quality>=2 || !p.kind.status() && p.kind!=PLATE && p.kind!=CROWN && p.kind!=VEIL)continue;
             if(!started){
                 RenderSystem.setShader(()->shadow);
                 shadow.safeGetUniform("ClipMatrix").set(clip);
                 b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
                 started=true;
             }
-            new GuardStrokes(p,b,null,true).draw();
+            if(p.kind.status())new TlStrokes(p,b,null,true).draw();
+            else new GuardStrokes(p,b,null,true).draw();
         }
         if(started){var mesh=b.endOrDiscardIfEmpty();if(mesh!=null)BufferUploader.drawWithShader(mesh);}
     }

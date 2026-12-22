@@ -3,6 +3,12 @@ package com.summy.threat.ability;
 import com.summy.threat.combat.SkillHostility;
 
 import com.summy.threat.Config;
+import com.summy.threat.pcf.SpawnRegion;
+import com.summy.threat.network.TlSignal;
+import net.minecraftforge.event.entity.living.ZombieEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.Event;
+import net.minecraft.server.level.ServerPlayer;
 import com.summy.threat.api.event.ThreatAbilityChangedEvent;
 import com.summy.threat.combat.ArmorShred;
 import com.summy.threat.equipment.ThreatCategory;
@@ -156,6 +162,11 @@ public final class AbilityEffects {
 			else writeAbilities(entity, tl, explicitCsv);
 			return;
 		}
+		// 旧存档可能已经抽到对侧增援。只撤这一项，不重掷其余技能。
+		String previous = data.getString(MonsterScaler.TAG_ABILITIES);
+		if (previous.contains(AbilityId.NECRO_REINFORCEMENT.id()) && reinforcement(entity)) {
+			writeAbilities(entity, tl, withoutNecro(previous));
+		}
 		boolean manual = hasExplicitSelection(entity);
 		boolean necroEligible = (allowNecro || data.getString(MonsterScaler.TAG_ABILITIES).contains(AbilityId.NECRO_REINFORCEMENT.id()))
 				&& necroEligible(entity);
@@ -201,7 +212,7 @@ public final class AbilityEffects {
 		} else if (rollMissing && enabled() && !data.contains(MonsterScaler.TAG_ABILITIES)) {
 			int extra = kind == MonsterScaler.Kind.EXIMUS ? 1 : 0;
 			writeAbilities(entity, tl, roll(tl, extra, entity.getRandom(),
-					allowNecro && entity.getMobType() == net.minecraft.world.entity.MobType.UNDEAD));
+					necroEligible));
 		} else {
 			refreshStaticModifiers(entity, tl);
 		}
@@ -216,6 +227,7 @@ public final class AbilityEffects {
 	}
 
 	private static void writeAbilities(LivingEntity entity, int tl, String csv) {
+		if (csv != null && reinforcement(entity)) csv = withoutNecro(csv);
 		String old = entity.getPersistentData().getString(MonsterScaler.TAG_ABILITIES);
 		entity.getPersistentData().putString(MonsterScaler.TAG_ABILITIES, csv);
 		refreshStaticModifiers(entity, tl);
@@ -282,11 +294,13 @@ public final class AbilityEffects {
 		if (speed != null) {
 			speed.removeModifier(ID_SWIFT);
 		}
+		boolean hadFrenzy = attack != null && attack.getModifier(ID_FRENZY) != null;
 		if (attack != null) {
 			attack.removeModifier(ID_STRENGTH);
 			attack.removeModifier(ID_FRENZY);
 		}
 		if (!enabled()) {
+			if (hadFrenzy) TlSignal.frenzy(entity, false);
 			return;
 		}
 		List<AbilityId> ids = abilities(entity);
@@ -298,11 +312,11 @@ public final class AbilityEffects {
 			attack.addTransientModifier(new AttributeModifier(ID_STRENGTH, MODIFIER_NAME + "/strength",
 					number(TlSkillConfig.STRENGTH_ATTACK_BONUS) + number(TlSkillConfig.STRENGTH_ATTACK_BONUS_PER_TL) * tl, AttributeModifier.Operation.MULTIPLY_TOTAL));
 		}
-		updateFrenzy(entity);
+		updateFrenzy(entity, hadFrenzy);
 	}
 
 	/** 狂怒：低于配置的生命线时提高攻击（乘算）；不满足则移除。 */
-	private static void updateFrenzy(LivingEntity entity) {
+	private static void updateFrenzy(LivingEntity entity, boolean previouslyActive) {
 		AttributeInstance attack = entity.getAttribute(Attributes.ATTACK_DAMAGE);
 		if (attack == null) {
 			return;
@@ -317,6 +331,19 @@ public final class AbilityEffects {
 		} else if (!active && present) {
 			attack.removeModifier(ID_FRENZY);
 		}
+		// 刷新属性会先移除再写回；只按最终修正的真实边沿发消息。
+		if (active != previouslyActive) TlSignal.frenzy(entity, active);
+	}
+
+	private static boolean frenzied(LivingEntity mob) {
+		var attack = mob.getAttribute(Attributes.ATTACK_DAMAGE);
+		return attack != null && attack.getModifier(ID_FRENZY) != null;
+	}
+
+	@SubscribeEvent
+	public static void onTracking(PlayerEvent.StartTracking event) {
+		if (event.getEntity() instanceof ServerPlayer player && event.getTarget() instanceof LivingEntity mob
+				&& frenzied(mob)) TlSignal.resume(player, mob);
 	}
 
 	/**
@@ -478,11 +505,29 @@ public final class AbilityEffects {
 
 	/** 亡灵增援只对普通/卓越者亡灵生效；Boss 与区域首领不参与。 */
 	private static boolean necroEligible(LivingEntity entity) {
-		if (entity.getMobType() != MobType.UNDEAD || entity.getPersistentData().getBoolean(REINFORCEMENT)) {
+		if (entity.getMobType() != MobType.UNDEAD || reinforcement(entity)) {
 			return false;
 		}
 		MonsterScaler.Kind kind = MonsterScaler.kindOf(entity);
 		return kind == MonsterScaler.Kind.NORMAL || kind == MonsterScaler.Kind.EXIMUS;
+	}
+
+	private static boolean reinforcement(LivingEntity mob) {
+		return mob.getPersistentData().getBoolean(REINFORCEMENT)
+				|| SpawnRegion.recordedSpawnType(mob) == MobSpawnType.REINFORCEMENT;
+	}
+
+	private static String withoutNecro(String csv) {
+		List<String> ids = splitAbilities(csv);
+		if (!ids.contains(AbilityId.NECRO_REINFORCEMENT.id())) return csv;
+		ids.removeIf(AbilityId.NECRO_REINFORCEMENT.id()::equals);
+		return String.join(",", ids);
+	}
+
+	/** 只拦 ST 召唤体调用原版增援。自然僵尸与原版的同源召援仍遵循原设。 */
+	@SubscribeEvent(priority = EventPriority.LOWEST)
+	public static void onZombieAid(ZombieEvent.SummonAidEvent event) {
+		if (event.getEntity().getPersistentData().getBoolean(REINFORCEMENT)) event.setResult(Event.Result.DENY);
 	}
 
 	@SubscribeEvent
@@ -521,7 +566,7 @@ public final class AbilityEffects {
 			entity.heal(regenerationAmount(entity));
 		}
 		if (ids.contains(AbilityId.FRENZY)) {
-			updateFrenzy(entity);
+			updateFrenzy(entity, frenzied(entity));
 		}
 		if (ids.contains(AbilityId.PHASE)) {
 			long now = entity.level().getGameTime();
@@ -529,7 +574,9 @@ public final class AbilityEffects {
 			int duration = number(TlSkillConfig.PHASE_DURATION_TICKS);
 			if (duration > 0 && entity.getHealth() < entity.getMaxHealth() * number(TlSkillConfig.PHASE_HEALTH_THRESHOLD)
 					&& now >= ready) {
-				entity.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, duration, 0, false, false, true));
+				boolean visible = !entity.isInvisible() && !entity.hasEffect(MobEffects.INVISIBILITY);
+				if (entity.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, duration, 0, false, false, true))
+						&& visible && entity.hasEffect(MobEffects.INVISIBILITY)) TlSignal.phase(entity);
 				PHASE_COOLDOWN.put(entity.getUUID(), now + number(TlSkillConfig.PHASE_COOLDOWN_TICKS));
 			}
 		}
@@ -633,8 +680,11 @@ public final class AbilityEffects {
 				? owner.getPersistentData().getInt(MonsterScaler.TAG_TL)
 				: Math.max(0, ScalingState.globalTl());
 		MonsterScaler.scaleNow(mob, ownerTl, MonsterScaler.Kind.NORMAL, false);
-		level.addFreshEntity(mob);
-		list.add(mob.getUUID());
+		// 只有实际进入本维度的援军才记账和绘制。入场回调可能取消或移动实体。
+		if (level.addFreshEntity(mob) && level.getEntity(mob.getUUID()) == mob && mob.isAlive()) {
+			list.add(mob.getUUID());
+			TlSignal.arrival(owner, mob);
+		}
 	}
 
 	/** 在召唤范围内抽取候选点，水平半径与服务端配置一致。 */

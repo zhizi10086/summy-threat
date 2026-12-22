@@ -33,7 +33,22 @@ vec4 veil(){
  vec3 tint=rgba.rgb*(.62+edge*1.1+veins*.55+fine*.45);
  float a=rgba.a*mask*(.36+.41*f+.35*veins); return vec4(tint*a,kind>=200.?a:0.);
 }
+// TL 魂火与肩焰：预乘暗底和加光层沿同一条流噪轴采样。
+vec4 tlWisp(){
+ float seed=(kind-(kind>=240.?240.:220.)+11.)*1.715;
+ float u=coord.x*2.-1.,v=.5+.5*coord.y;
+ float f=emberFlow(vec2(2.18*u+seed,v*2.1-waveTick*.192));
+ float x=u+.22*sin(5.*v-waveTick*.4+seed)*v+.69*(f-.5);
+ float fil=emberFlow(vec2(6.*x+seed,v*2.45-.23*waveTick));
+ float core=1.-abs(x)*1.41-v*.914+.85*(f-.48)+.81*(fil-.5);
+ float m=smoothstep(-.21,.23,core)*smoothstep(.0,.16,v)*cut(.64,1.,v)*cut(.73,1.,abs(u));
+ float edge=bell(7.4*(core-.14)),stream=bell(x*7.);
+ float a=rgba.a*m*(.48+.55*fil+.52*stream);
+ return vec4(rgba.rgb*(.61+.61*edge+.43*stream+.86*fil)*a,kind>=240.?a:0.);
+}
 void main(){
+ if(kind==211.){float s=length(vec2(coord.x*2.-1.,coord.y));float a=rgba.a*bell(2.55*s)*cut(.73,1.,s);col=vec4(rgba.rgb*a,a);return;}
+ if(kind>=220.&&kind<257.){col=tlWisp();return;}
  if(kind==210.){col=vec4(rgba.rgb*rgba.a,rgba.a);return;}
  if(kind>=190. && kind<207.){col=veil();return;}
  vec3 light=(kind>=32. && kind<189.)?emberTongue():rgba.rgb*inkShape();

@@ -10,7 +10,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** 本模组最小网络层：同步 KJS 展示元数据与装备客户端配置快照。 */
 public final class ModNetwork {
-	private static final String PROTOCOL = "6";
+	private static final String PROTOCOL = "7";
 	public static final SimpleChannel CHANNEL = NetworkRegistry.ChannelBuilder
 			.named(new ResourceLocation(SummyThreat.MOD_ID, "main"))
 			.networkProtocolVersion(() -> PROTOCOL)
@@ -35,8 +35,10 @@ public final class ModNetwork {
                 .add();
         CHANNEL.messageBuilder(SealState.class, id++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(SealState::encode).decoder(SealState::decode).consumerMainThread(SealState::handle).add();
-        CHANNEL.messageBuilder(SealPress.class, id, NetworkDirection.PLAY_TO_SERVER)
+        CHANNEL.messageBuilder(SealPress.class, id++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(SealPress::encode).decoder(SealPress::decode).consumerMainThread(SealPress::handle).add();
+        CHANNEL.messageBuilder(TlSignal.class, id, NetworkDirection.PLAY_TO_CLIENT)
+                .encoder(TlSignal::encode).decoder(TlSignal::decode).consumerMainThread(TlSignal::handle).add();
     }
 
     public static void binding(ServerPlayer player, long token, int remaining, int units, int side) {

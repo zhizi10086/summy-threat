@@ -30,7 +30,7 @@ abstract class MotionBrush extends WorldStrokeBrush {
         Vec3 side=b.subtract(a).cross(f.eye.subtract(a)).normalize();
         if(side==Vec3.ZERO)return;
         // 裂界近景保留原稿 0.003 格细尾，最小像素宽度仅用于远景和其他技能。
-        double minWidth=(part.kind==MotionRenderer.Kind.RING || part.kind.dragon() || part.kind.defense()) && !lite?0:min(.067,f.pixel*f.eye.distanceTo(a)*1.32);
+        double minWidth=(part.kind==MotionRenderer.Kind.RING || part.kind.dragon() || part.kind.defense() || part.kind.status()) && !lite?0:min(.067,f.pixel*f.eye.distanceTo(a)*1.32);
         if(!lite)ribbon(a,side.scale(w*4.5),b,side.scale(v*4.5),c,x*.19,y*.19);
         ribbon(a,side.scale(max(w,minWidth)),b,side.scale(max(v,minWidth)),k,x,y);
     }
