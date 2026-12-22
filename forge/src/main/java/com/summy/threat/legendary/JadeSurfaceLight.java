@@ -181,6 +181,16 @@ public final class JadeSurfaceLight {
 			devVisibleLights = visible.size();
 			devSkipReason = visible.isEmpty() ? "无可见贡献" : "正常";
 		}
+		try {
+			if (needsDepth) VfxBackdrop.capture(minecraft.getMainRenderTarget());
+			drawVisible(minecraft, event);
+		} finally {
+			if (needsDepth) VfxBackdrop.restore();
+		}
+	}
+
+	private static void drawVisible(Minecraft minecraft, RenderLevelStageEvent event) {
+		var level = minecraft.level;
 		ControlRenderer.render(minecraft, event, viewRotation());
 		RayRenderer.render(minecraft, event, viewRotation());
 		if (visible.isEmpty()) {

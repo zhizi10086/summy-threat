@@ -63,6 +63,7 @@ final class GroundRenderer {
         if(!pending())return;
         var scene=mc.getMainRenderTarget();
         RenderSystem.setShader(()->light);
+        VfxBackdrop.bind(light);
         light.setSampler("DepthSampler",depth);
         light.safeGetUniform("InvClip").set(new Matrix4f(clip).invert());
         light.safeGetUniform("size").set((float)scene.width,(float)scene.height);

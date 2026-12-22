@@ -124,8 +124,9 @@ final class JadeVfxRenderer {
 			RenderSystem.depthMask(false);
 			RenderSystem.disableCull();
 			RenderSystem.enableBlend();
-			RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE);
+			RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
 			RenderSystem.setShader(() -> shader);
+			VfxBackdrop.bind(shader);
 			shader.setSampler("DepthSampler", depthCopy.getDepthTextureId());
 			setMatrix("InvProjMat", inverseProjection);
 			setVector2("ScreenSize", scene.width, scene.height);

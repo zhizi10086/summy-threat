@@ -1,4 +1,5 @@
 #version 150
+#moj_import <summy_threat:vfx_background.glsl>
 uniform sampler2D DepthSampler,grain;
 uniform mat4 InvClip;
 uniform vec2 size;
@@ -103,7 +104,7 @@ void fracture(vec2 x,float dist){
  if(k==3.)color+=next*tint*.17*bell((r-.76)/.22)*(.63+.37*wave);
  if(k==1.)color*=vec3(.94,.85,.72);
  if(k==2.)color*=vec3(1.,.84,.76);
- color*=cut(1.005,1.265,r);pixel=vec4(1.-exp(-color*lift*1.39),occlusion);}
+ color*=cut(1.005,1.265,r);pixel=vfxGlow(1.-exp(-color*lift*1.39),occlusion);}
 float noise3(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.-2.*f);
  vec2 cell=i.xy+vec2(37.,17.)*i.z+f.xy;vec2 z=textureLod(grain,(cell+.5)/256.,0.).rg;return mix(z.r,z.g,f.z);}
 float clouds(vec3 p){float a=noise3(p);p=p.yzx*2.17+vec3(-3.1,1.7,4.9);float b=noise3(p);return .57*a+.289*b+.141*noise3(p.zxy*2.18);}
@@ -240,7 +241,7 @@ void main(){
   if(!surface||abs(norm.y)<.85||abs(d.y)<.09||abs(d.y)>=Shape.x)discard;
   float r=sqrt(max(0.,Shape.x*Shape.x-d.y*d.y));
   float power=Time.y<0.?.5:.23*cut(.6,6.,Time.y);
-  pixel=vec4(vec3(.58,.78,.49)*power*bell((length(d.xz)-r)/.043),0.);return;
+  pixel=vfxGlow(vec3(.58,.78,.49)*power*bell((length(d.xz)-r)/.043),0.);return;
  }
  // 尸爆只照亮可见表面，锚点和衰减对应 localLight；不复制场景颜色。
  if(Mode.x==5.){
@@ -282,5 +283,5 @@ void main(){
  if(surface)add+=honey*prep*.45*bell(length(world-origin-vec3(0,1.,0))/.97);
  vec3 lum=add*Heat.z*(1.-Scene.z*.41*cut(.0,.72,length(uv-.5)));
  lum=lum/(1.+.29*lum);lum=min(lum,vec3(.83))+.169*(1.-exp(-max(vec3(0),lum-.83)*5.92));
- pixel=vec4(lum,Heat.z*cover);
+ pixel=vfxGlow(lum,Heat.z*cover);
 }

@@ -1,4 +1,5 @@
 #version 150
+#moj_import <summy_threat:vfx_background.glsl>
 uniform vec4 Style;
 uniform vec3 Origin;
 uniform vec2 ScreenSize;
@@ -25,7 +26,7 @@ void main(){
  else a*=bell(1.6*e)*cut(.65,1.,e);
  if(guard>.01){float side=length((gl_FragCoord.xy-.5*size)/size.y);float v=mix(.16,1.,smoothstep(.07,.55,side));a*=mix(1.,(.06+.94*smoothstep(.36,1.8,d))*v,guard);}
 
- color=vec4(paint.rgb*a,0.);
+ color=vfxGlow(paint.rgb*a,0.);
  }else{
 float s=length(key.xy); float a=paint.a;
 if(key.z<.5){float e=abs(key.y);a*=.78*cut(.015,.28,e)+.31*bell(2.75*e)+.085*cut(.33,1.,e);}
@@ -59,6 +60,6 @@ else if(key.z>5.5 && key.z<6.5){
 }
 else a*=cut(.01,1.,abs(key.x)+abs(key.y));
 if(guard>.5)a*=.37+.63*smoothstep(.24,1.9,d);
- color=vec4(paint.rgb*a,0.);
+ color=vfxGlow(paint.rgb*a,0.);
  }
 }

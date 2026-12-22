@@ -1,4 +1,5 @@
 #version 150
+#moj_import <summy_threat:vfx_background.glsl>
 uniform sampler2D DepthSampler;
 uniform mat4 InvClip;
 uniform vec2 size;
@@ -102,5 +103,5 @@ void main(){
    L=L*(1.-layer.a)+layer.rgb; shade=shade*(1.-layer.a)+layer.a;
   }
  }
- fragColor=vec4(L,shade);
+ fragColor=vfxGlow(L,shade);
 }

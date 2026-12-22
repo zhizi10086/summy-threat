@@ -1,4 +1,5 @@
 #version 150
+#moj_import <summy_threat:vfx_background.glsl>
 in vec4 rgba;
 in vec2 coord;
 flat in float kind;
@@ -50,5 +51,5 @@ void main(){
   g=bell(2.6*coord.y)*cut(.4,1.,abs(x))*(.48+.45*fog+.25*cos(x*13.-waveTick*.7));
  }else if(kind==15.)g=cut(.34,1.,abs(coord.y))*(.85-.15*coord.y);
  else if(kind==16.)g=cut(.71,1.,abs(coord.y));
- col=vec4(rgba.rgb*rgba.a*g,0.);
+ col=vfxGlow(rgba.rgb*rgba.a*g,0.);
 }

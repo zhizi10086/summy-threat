@@ -117,6 +117,7 @@ final class RayRenderer {
                 // 原稿先铺预乘暗烟，再叠加白芯和环线。共用这一份世界深度，烟不写深度。
                 GroundRenderer.burstSmoke(b,clip);
                 RenderSystem.setShader(()->ink);
+                VfxBackdrop.bind(ink);
                 ink.safeGetUniform("ClipMatrix").set(clip);
                 var eye=event.getCamera().getPosition();
                 ink.safeGetUniform("FogEye").set((float)(eye.x%256),(float)(eye.y%256),(float)(eye.z%256));

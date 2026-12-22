@@ -56,6 +56,7 @@ final class FieldRenderer {
         if (!pending()) return;
         var scene=mc.getMainRenderTarget();
         RenderSystem.setShader(()->light);
+        VfxBackdrop.bind(light);
         light.setSampler("DepthSampler",depth);
         light.setSampler("grain",mc.getTextureManager().getTexture(NOISE).getId());
         light.safeGetUniform("InvClip").set(new Matrix4f(clip).invert());

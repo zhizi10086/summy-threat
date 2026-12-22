@@ -2,8 +2,9 @@
   "vertex": "summy_threat:jade_vfx",
   "fragment": "summy_threat:jade_vfx",
   "attributes": ["Position"],
-  "samplers": [{ "name": "DepthSampler" }],
+  "samplers": [{ "name": "DepthSampler" }, {"name":"VfxBackground"}],
   "uniforms": [
+    {"name":"VfxPixel","type":"float","count":2,"values":[0,0]},
     { "name": "InvProjMat", "type": "matrix4x4", "count": 16, "values": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] },
     { "name": "FootView", "type": "float", "count": 3, "values": [0,0,0] },
     { "name": "UpView", "type": "float", "count": 3, "values": [0,1,0] },
@@ -33,7 +34,7 @@
   "blend": {
     "func": "add",
     "srcrgb": "one",
-    "dstrgb": "one",
+    "dstrgb": "1-srcalpha",
     "srcalpha": "zero",
     "dstalpha": "one"
   }

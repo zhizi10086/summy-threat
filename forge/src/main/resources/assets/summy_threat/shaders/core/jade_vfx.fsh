@@ -1,4 +1,5 @@
 #version 150
+#moj_import <summy_threat:vfx_background.glsl>
 uniform sampler2D DepthSampler;
 uniform mat4 InvProjMat;
 uniform vec3 FootView;
@@ -209,5 +210,5 @@ void main() {
   light+=cut(0.,2.5,FadeElapsed)*jade*(.11*energy*close+.26*Impact+.06*pre)*(1.3-.3*Guard)*smoothstep(.24,.92,margin);
   light+=cut(0.,2.5,FadeElapsed)*cue*(.17*mint*fringe*throb+mix(mint,grass,.32)*sliver*(.61+.26*throb)*smoothstep(.48,.7,side));
  }
-    fragColor = vec4(light * Opacity, 0.0);
+    fragColor = vfxGlow(light * Opacity, 0.0);
 }
