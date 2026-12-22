@@ -98,6 +98,7 @@ public final class JadeSurfaceLight {
 		GroundRenderer.begin();
 		ArcRenderer.begin();
 		WaveRenderer.begin();
+		ZoneRenderer.begin();
 		if (CHECK) devCandidates = devSampled = devSurfaces = 0;
 		boolean baseline = CHECK && Boolean.getBoolean("summy_threat.jadeUnculled");
 		Vec3 eye = event.getCamera().getPosition();
@@ -110,11 +111,16 @@ public final class JadeSurfaceLight {
 			boolean ground = GroundRenderer.handles(visual);
 			boolean arc = ArcRenderer.handles(visual);
 			boolean wave = WaveRenderer.handles(visual);
-			if (!wave && !arc && !ground && !field && !ray && !ControlRenderer.handles(visual) && (!isBeam(visual) || visual.opacity(event.getPartialTick()) <= 0F)) continue;
+			boolean zone = ZoneRenderer.handles(visual);
+			if (!zone && !wave && !arc && !ground && !field && !ray && !ControlRenderer.handles(visual) && (!isBeam(visual) || visual.opacity(event.getPartialTick()) <= 0F)) continue;
 			if (CHECK) devCandidates++;
 			if (view == null) {
 				var scene = client.getMainRenderTarget();
 				view = new VfxViewport(eye, viewRotation(), event.getProjectionMatrix(), scene.width, scene.height);
+			}
+			if (zone) {
+				needsDepth |= ZoneRenderer.collect(visual, event, view);
+				continue;
 			}
 			if (wave) {
 				needsDepth |= WaveRenderer.collect(visual, event, view);
@@ -181,11 +187,12 @@ public final class JadeSurfaceLight {
 			devVisibleLights = visible.size();
 			devSkipReason = visible.isEmpty() ? "无可见贡献" : "正常";
 		}
+		boolean crown = RayRenderer.crownReady() && WaveRenderer.hasCrown();
 		try {
-			if (needsDepth) VfxBackdrop.capture(minecraft.getMainRenderTarget());
+			if (crown) VfxBackdrop.capture(minecraft.getMainRenderTarget());
 			drawVisible(minecraft, event);
 		} finally {
-			if (needsDepth) VfxBackdrop.restore();
+			if (crown) VfxBackdrop.restore();
 		}
 	}
 

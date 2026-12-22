@@ -6,9 +6,7 @@
     "UV0",
     "Color"
   ],
-  "samplers": [{"name":"VfxBackground"}],
   "uniforms": [
-    {"name":"VfxPixel","type":"float","count":2,"values":[0,0]},
     {
       "name": "ClipMatrix",
       "type": "matrix4x4",
@@ -66,7 +64,7 @@
   "blend": {
     "func": "add",
     "srcrgb": "one",
-    "dstrgb": "1-srcalpha",
+    "dstrgb": "one",
     "srcalpha": "zero",
     "dstalpha": "one"
   }

@@ -52,6 +52,8 @@ final class DecayTideAction implements LegendaryActionHandler {
 			}
 			ServerLevel level = context.level();
 			if (visual != null && !visual.isRemoved()) {
+				ZoneClock.start(visual, context, age, PATTERN.warningTicks, PATTERN.endAge(radius) - PATTERN.warningTicks,
+						PATTERN.interval, radius, 0, 0, 0, PATTERN);
 				byte phase = age < PATTERN.warningTicks ? ThreatVisualEntity.WARNING : ThreatVisualEntity.ACTIVE;
 				visual.update(phase, age / (float) PATTERN.endAge(radius), (float) radius,
 						0.0F, 0.0F, 0, Vec3.ZERO);
@@ -79,7 +81,7 @@ final class DecayTideAction implements LegendaryActionHandler {
 						continue;
 					}
 					double distance = horizontalDistance(target.position(), center);
-					if (distance >= inner && distance <= front) {
+					if (distance >= inner - 1e-9 && distance <= front + 1e-9) {
 						boolean landed = LegendaryActionCombat.hit(context, target,
 								LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, 70.0D);
 						if (landed) {

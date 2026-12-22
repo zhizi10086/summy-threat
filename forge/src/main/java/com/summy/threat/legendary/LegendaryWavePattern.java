@@ -2,20 +2,19 @@ package com.summy.threat.legendary;
 
 /** 判定与渲染共用波次的时序、半径和缺口。 */
 enum LegendaryWavePattern {
-	DRAGON(35, 5.0D, 2.5D, Math.toRadians(30.0D)),
-	DECAY(30, 3.0D, 1.2D, 0.0D);
+	DRAGON(65, 40, 0.4, 2, 5, 2.5, Math.PI / 4),
+	DECAY(30, 22, 2.0 / 3, 0, 3, 1.2, 0);
 
 	static final int COUNT = 4;
-	static final int INTERVAL = 15;
-	static final double SPEED = 0.6D;
-	static final double MAX_RADIUS = 18.0D;
+	static final double MAX_RADIUS = 18;
+	final int warningTicks, interval, hold;
+	final double speed, warningRadius, width, gapHalfWidth;
 
-	final int warningTicks;
-	final double warningRadius;
-	final double width;
-	final double gapHalfWidth;
-
-	LegendaryWavePattern(int warningTicks, double warningRadius, double width, double gapHalfWidth) {
+	LegendaryWavePattern(int warningTicks, int interval, double speed, int hold,
+			double warningRadius, double width, double gapHalfWidth) {
+		this.interval = interval;
+		this.speed = speed;
+		this.hold = hold;
 		this.warningTicks = warningTicks;
 		this.warningRadius = warningRadius;
 		this.width = width;
@@ -23,28 +22,32 @@ enum LegendaryWavePattern {
 	}
 
 	int waveAge(int age, int index) {
-		return age - warningTicks - index * INTERVAL;
+		return age - warningTicks - index * interval;
+	}
+
+	int lastHit(double radius) {
+		// 非整刻触边也判一次；潮汐不在边缘追加驻留判定。
+		return (int) Math.ceil(radius / speed - 1e-10) + hold;
 	}
 
 	int endAge(double maxRadius) {
-		return LegendaryActionMath.waveEndExclusiveAge(warningTicks + (COUNT - 1) * INTERVAL,
-				maxRadius, SPEED);
+		return warningTicks + (COUNT - 1) * interval + lastHit(maxRadius) + 1;
 	}
 
 	boolean isPresent(int waveAge, double maxRadius) {
-		return waveAge >= 0 && waveAge <= maxRadius / SPEED + 2;
+		return waveAge >= 0 && waveAge <= lastHit(maxRadius);
 	}
 
 	double radiusAt(double waveAge, double maxRadius) {
-		return Math.min(maxRadius, waveAge * SPEED);
+		return Math.min(maxRadius, waveAge * speed);
 	}
 
 	double gapCenter(double baseAngle, int index) {
-		return baseAngle + LegendaryActionMath.clockwiseSectorOffset(index);
+		return baseAngle + index * Math.PI / 4;
 	}
 
 	boolean inDangerAngle(double angle, double baseAngle, int index) {
 		return gapHalfWidth == 0.0D
-				|| LegendaryVisuals.angularDistance(angle, gapCenter(baseAngle, index)) > gapHalfWidth;
+				|| Math.abs(Math.IEEEremainder(angle - gapCenter(baseAngle, index), Math.PI)) > gapHalfWidth + 1e-10;
 	}
 }

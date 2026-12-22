@@ -2,10 +2,8 @@
   "vertex": "summy_threat:jade_strokes",
   "fragment": "summy_threat:jade_strokes",
   "attributes": ["Position", "UV0", "Color"],
-  "samplers": [{"name":"VfxBackground"}],
   "uniforms": [
-    {"name":"VfxPixel","type":"float","count":2,"values":[0,0]},
     { "name": "SceneProjection", "type": "matrix4x4", "count": 16, "values": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] }
   ],
-  "blend": { "func": "add", "srcrgb": "one", "dstrgb": "1-srcalpha", "srcalpha": "zero", "dstalpha": "one" }
+  "blend": { "func": "add", "srcrgb": "one", "dstrgb": "one", "srcalpha": "zero", "dstalpha": "one" }
 }

@@ -122,18 +122,23 @@ class LegendaryActionMathTest {
 	void waveGeometryKeepsTheLastWaveAndRotatesTheDragonGap() {
 		var dragon = LegendaryWavePattern.DRAGON;
 		var decay = LegendaryWavePattern.DECAY;
-		assertEquals(113, dragon.endAge(LegendaryWavePattern.MAX_RADIUS));
-		assertEquals(108, decay.endAge(LegendaryWavePattern.MAX_RADIUS));
-		assertEquals(32, dragon.waveAge(dragon.endAge(LegendaryWavePattern.MAX_RADIUS) - 1, 3));
+		assertEquals(233, dragon.endAge(LegendaryWavePattern.MAX_RADIUS));
+		assertEquals(124, decay.endAge(LegendaryWavePattern.MAX_RADIUS));
+		assertEquals(47, dragon.waveAge(dragon.endAge(LegendaryWavePattern.MAX_RADIUS) - 1, 3));
 		assertTrue(dragon.isPresent(dragon.waveAge(dragon.endAge(LegendaryWavePattern.MAX_RADIUS) - 1, 3), LegendaryWavePattern.MAX_RADIUS));
 		assertTrue(!dragon.isPresent(dragon.waveAge(dragon.endAge(LegendaryWavePattern.MAX_RADIUS), 3), LegendaryWavePattern.MAX_RADIUS));
-		assertEquals(7.2D, dragon.radiusAt(dragon.waveAge(62, 1), LegendaryWavePattern.MAX_RADIUS), 1.0E-9D);
+		assertEquals(7.2D, dragon.radiusAt(dragon.waveAge(123, 1), LegendaryWavePattern.MAX_RADIUS), 1.0E-9D);
 		assertEquals(1.2D, decay.width, 1.0E-9D);
 		double base = 2.8D;
 		double gap = dragon.gapCenter(base, 1);
 		assertTrue(!dragon.inDangerAngle(gap - 2.0D * Math.PI, base, 1));
-		assertTrue(!dragon.inDangerAngle(gap + Math.toRadians(29.9D), base, 1));
-		assertTrue(dragon.inDangerAngle(gap + Math.toRadians(30.1D), base, 1));
+		assertTrue(!dragon.inDangerAngle(gap + Math.toRadians(45.0D), base, 1));
+		assertTrue(dragon.inDangerAngle(gap + Math.toRadians(45.1D), base, 1));
+		assertTrue(!dragon.inDangerAngle(gap + Math.PI, base, 1));
+		assertEquals(27, decay.lastHit(18));
+		assertEquals(28, decay.lastHit(18.5));
+		assertEquals(5, dragon.lastHit(1));
+		assertEquals(122, dragon.lastHit(48));
 		assertTrue(decay.inDangerAngle(base, base, 0));
 	}
 

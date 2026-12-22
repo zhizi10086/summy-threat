@@ -54,6 +54,8 @@ final class DragonLairPulseAction implements LegendaryActionHandler {
 			}
 			ServerLevel level = context.level();
 			if (visual != null && !visual.isRemoved()) {
+				ZoneClock.start(visual, context, age, PATTERN.warningTicks, PATTERN.endAge(radius) - PATTERN.warningTicks,
+						PATTERN.interval, radius, baseAngle, 0, 0, PATTERN);
 				byte phase = age < PATTERN.warningTicks ? ThreatVisualEntity.WARNING : ThreatVisualEntity.ACTIVE;
 				visual.update(phase, age / (float) PATTERN.endAge(radius), (float) radius,
 						(float) baseAngle, 0.0F, 0, Vec3.ZERO);
@@ -83,7 +85,7 @@ final class DragonLairPulseAction implements LegendaryActionHandler {
 					double distance = horizontalDistance(target.position(), center);
 					double angle = Math.atan2(target.getZ() - center.z,
 							target.getX() - center.x);
-					if (distance >= inner && distance <= front
+					if (distance >= inner - 1e-9 && distance <= front + 1e-9
 							&& PATTERN.inDangerAngle(angle, baseAngle, wave.index)) {
 						if (LegendaryActionCombat.hit(context, target,
 								LegendaryActionCombat.DamageKind.INDIRECT_MAGIC, 70.0D)) {

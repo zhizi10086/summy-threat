@@ -36,6 +36,7 @@ final class CollapsingHorizonAction implements LegendaryActionHandler {
 
 		@Override
 		public boolean tick(LegendaryActionContext context, int age) {
+			ZoneClock.start(visual, context, age, warning, duration, interval, outer, 0, safeStart, safeEnd, null);
 			ServerLevel level = context.level();
 			if (age < warning) {
 				if (age % 7 == 0) {

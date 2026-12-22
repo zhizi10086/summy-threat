@@ -178,8 +178,8 @@ public final class LegendaryActionDevCheck {
 		} else if (action == LegendaryActionId.DOOM_CLOCK && phase == 20) {
 			player.teleportTo(level, baseX + 10.0D, baseY, baseZ, 0.0F, 0.0F);
 		} else if (action == LegendaryActionId.DRAGON_LAIR_PULSE && phase == 20) {
-			// 预警期就站到对角线，避开四波正交缺口，不在首波到达时传送。
-			player.teleportTo(level, baseX + 4.0D, baseY, baseZ - 4.0D, 0.0F, 0.0F);
+			// 首波对角线属于安全边，改站正侧六格。
+			player.teleportTo(level, baseX, baseY, baseZ - 6.0D, 0.0F, 0.0F);
 		} else if (action == LegendaryActionId.DRAGONFALL_EDICT && phase == 20) {
 			player.teleportTo(level, baseX, baseY + 11.0D, baseZ, 0.0F, 0.0F);
 			player.setNoGravity(true);
@@ -275,7 +275,7 @@ public final class LegendaryActionDevCheck {
 			case REVERSE_GRAVITY -> 55;
 			case LEGENDARY_RIPOSTE -> 21;
 			case FRIGHTFUL_PRESENCE -> 37;
-			case DRAGON_LAIR_PULSE -> 55;
+			case DRAGON_LAIR_PULSE -> 80;
 			case DRAGONFALL_EDICT -> 55;
 			case DECAY_TIDE -> 52;
 			case ECHO_SENTENCE -> 68;

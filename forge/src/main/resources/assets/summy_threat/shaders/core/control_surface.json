@@ -7,10 +7,9 @@
   "samplers": [
     {
       "name": "DepthSampler"
-    }, {"name":"VfxBackground"}
+    }
   ],
   "uniforms": [
-    {"name":"VfxPixel","type":"float","count":2,"values":[0,0]},
     {
       "name": "InvClip",
       "type": "matrix4x4",

@@ -1,5 +1,4 @@
 #version 150
-#moj_import <summy_threat:vfx_background.glsl>
 in vec2 strokeCoord;
 in vec4 tone;
 flat in int kind;
@@ -22,5 +21,5 @@ void main() {
         float facet = smoothstep(-.04, .02, y + .41*x - .18);
         g = smoothstep(-.08,.045,edge) * (.46 + .36*facet + .56*cut(0.0,.135,edge));
     }
-    fragColor = vfxGlow(tone.rgb * tone.a * (2.0 * g), 0.0);
+    fragColor = vec4(tone.rgb * tone.a * (2.0 * g), 1.0);
 }

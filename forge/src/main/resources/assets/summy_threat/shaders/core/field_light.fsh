@@ -1,5 +1,4 @@
 #version 150
-#moj_import <summy_threat:vfx_background.glsl>
 // 05：各场只读同一份世界深度，以预乘辐亮度和遮盖率合成，不采正在写入的颜色。
 uniform sampler2D DepthSampler, grain;
 uniform mat4 InvClip;
@@ -393,7 +392,7 @@ void main(){
   float lit=across*bell((h-(.29+1.03*Cue.x*(1.-settle)))/.57);
   c+=light*charge*near*(amber*.51+sun*.11)*lit;
  }
- result=vfxGlow(c*fade,cover);
+ result=vec4(c*fade,cover);
  return;
  }
  // 一团一次绘制，槽序控制旋臂相位。命中、回复与牵引另走有深度的真实事件笔触。
@@ -443,5 +442,5 @@ void main(){
  }
  // 叠加时柔和压缩峰值，近端不冲白。
  float v=fade*protectedView;vec3 lum=add*v;lum=lum/(1.+.29*lum);lum=min(lum,vec3(.83))+.169*(1.-exp(-max(vec3(0),lum-.83)*5.92));
- result=vfxGlow(lum,fade*cover);
+ result=vec4(lum,fade*cover);
 }

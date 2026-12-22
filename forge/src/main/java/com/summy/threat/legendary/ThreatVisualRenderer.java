@@ -26,8 +26,6 @@ import org.joml.Quaternionf;
 /** 客户端按视觉 ID 和角色绘制图元。 */
 public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntity> {
 	private static final ResourceLocation BEAM = texture("beam");
-	private static final ResourceLocation DRAGON_WAVE = texture("dragon_lair_wave");
-	private static final ResourceLocation DECAY_WAVE = texture("decay_tide_wave");
 	private static final ResourceLocation SHARD = texture("shard");
 	private static final ResourceLocation COLUMN = texture("column");
 	private static final ResourceLocation CLOUD = texture("cloud");
@@ -35,7 +33,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation CRACK = texture("crack");
 	private static final ResourceLocation BRANCHED_GROUND_CRACK = texture("ground_crack_c");
 	private static final ResourceLocation ARMOR_BREAKER_CHIP = texture("armor_breaker_chip");
-	private static final ResourceLocation SECTOR = texture("sector");
 	private static final ResourceLocation WING_GALE_STREAK = texture("wing_gale_streak");
 	private static final ResourceLocation WARD_PLATE = texture("ward_plate");
 	private static final ResourceLocation FROST_PLATE = texture("frost_shield");
@@ -43,7 +40,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	private static final ResourceLocation RING = texture("ring");
 	private static final ResourceLocation SHELL = texture("shell");
 	private static final float RING_OUTER_DIAMETER_UV = 0.942F;
-	private static final float SECTOR_OUTER_DIAMETER_UV = 0.930F;
 	// 原贴图的最后一行可见像素位于第 123 行，反转后宽端贴住天幕。
 	private static final float COLUMN_ROOT_V = 123.5F / 128.0F;
 	private static final int WHITE = 0xFFFFFF;
@@ -65,6 +61,11 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 	@Override
 	public void render(ThreatVisualEntity entity, float yaw, float partialTick, PoseStack pose,
 			MultiBufferSource buffers, int packedLight) {
+		if (ZoneRenderer.handles(entity)) {
+			if (!ZoneRenderer.ready() && entity.controlData().contains("start"))
+				ZoneRenderer.fallback(entity, partialTick, buffers.getBuffer(RenderType.lightning()), pose.last().pose());
+			return;
+		}
 		if (WaveRenderer.handles(entity)) {
 			if (!RayRenderer.inkReady()) WaveRenderer.fallback(entity, partialTick,
 					buffers.getBuffer(RenderType.lightning()), pose.last().pose());
@@ -111,22 +112,7 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			if (entity.visualId().equals("magnetic_field") || entity.visualId().equals("binding_seal")) {
                 if (!ControlRenderer.ready() && entity.phase()!=ThreatVisualEntity.FADING)
                     controlGuide(entity, pose, buffers, fade);
-            } else if (LegendaryActionId.COLLAPSING_HORIZON.id().equals(entity.visualId())) {
-				drawHorizon(entity, pose, buffers, color, fade);
-				drawMotes(entity, pose, buffers, ThreatFieldMotes.Band.ring(entity.radius(),
-						entity.angle()), 0, 24, partialTick, color, fade, 2.0F, false);
-			} else if (LegendaryActionId.DOOM_CLOCK.id().equals(entity.visualId())) {
-				drawClock(entity, pose, buffers, color, fade);
-				if (entity.intensity() > 0.0F) {
-					drawMotes(entity, pose, buffers, new ThreatFieldMotes.Band(0.0D, entity.radius(),
-							entity.angle() - Math.PI / 4.0D, Math.PI / 2.0D), 0, 14,
-							partialTick, color, fade * (0.65F + entity.intensity() * 0.35F), 2.0F, false);
-				}
-			} else if (LegendaryActionId.DRAGON_LAIR_PULSE.id().equals(entity.visualId())) {
-				drawWaveField(entity, LegendaryWavePattern.DRAGON, DRAGON_WAVE, pose, buffers, partialTick, color, fade);
-			} else if (LegendaryActionId.DECAY_TIDE.id().equals(entity.visualId())) {
-				drawWaveField(entity, LegendaryWavePattern.DECAY, DECAY_WAVE, pose, buffers, partialTick, color, fade);
-			} else if (LegendaryActionId.MIRROR_STEP.id().equals(entity.visualId())) {
+            } else if (LegendaryActionId.MIRROR_STEP.id().equals(entity.visualId())) {
 				drawMirrorStep(entity, pose, buffers, partialTick, color, fade);
 			} else if (LegendaryActionId.REVERSE_GRAVITY.id().equals(entity.visualId())) {
 				drawReverseGravity(entity, pose, buffers, partialTick, color, fade);
@@ -661,147 +647,6 @@ public final class ThreatVisualRenderer extends EntityRenderer<ThreatVisualEntit
 			}
 		}
 		return mesh;
-	}
-
-	private static void drawHorizon(ThreatVisualEntity entity, PoseStack pose,
-			MultiBufferSource buffers, int color, float fade) {
-		float flash = entity.intensity();
-		drawGround(pose, buffers, RING, entity.angle() / RING_OUTER_DIAMETER_UV,
-				0.025F, color, fade * (0.70F + flash * 0.25F));
-		drawGround(pose, buffers, RING, entity.radius() / RING_OUTER_DIAMETER_UV,
-				0.035F, 0xFFE099, fade * (0.78F + flash * 0.22F));
-	}
-
-	private static void drawClock(ThreatVisualEntity entity, PoseStack pose,
-			MultiBufferSource buffers, int color, float fade) {
-		float radius = entity.radius();
-		float tile = radius / SECTOR_OUTER_DIAMETER_UV;
-		boolean impact = entity.phase() == ThreatVisualEntity.IMPACT;
-		drawGround(pose, buffers, RING, radius / RING_OUTER_DIAMETER_UV, 0.021F, color, 0.55F * fade);
-		for (int sector = 0; sector < 4; sector++) {
-			pose.pushPose();
-			// 正角度朝 +Z，对齐服务端 atan2(dz, dx)。
-			pose.mulPose(Axis.YP.rotation(-entity.angle()
-					- (float) LegendaryActionMath.clockwiseSectorOffset(sector)));
-			float glow = sector == 0 ? entity.intensity() : 0.0F;
-			int tint = glow > 0.0F ? (impact ? 0xFFF2AF : 0xFFD579) : color;
-			drawGround(pose, buffers, SECTOR, tile, 0.028F, tint, fade * (0.36F + 0.64F * glow));
-			pose.popPose();
-		}
-	}
-
-	private void drawWaveField(ThreatVisualEntity entity, LegendaryWavePattern pattern, ResourceLocation texture,
-			PoseStack pose, MultiBufferSource buffers, float partialTick, int color, float fade) {
-		if (entity.phase() == ThreatVisualEntity.WARNING) {
-			drawGround(pose, buffers, RING, (float) pattern.warningRadius / RING_OUTER_DIAMETER_UV,
-					0.035F, color, fade * (0.42F + 0.40F * entity.progress() * pattern.endAge(entity.radius()) / pattern.warningTicks));
-			return;
-		}
-		int age = Math.round(entity.progress() * pattern.endAge(entity.radius()));
-		boolean fading = entity.phase() == ThreatVisualEntity.FADING;
-		float interpolation = fading ? 0.0F : partialTick;
-		int newest = Math.min(LegendaryWavePattern.COUNT - 1, (age - pattern.warningTicks) / LegendaryWavePattern.INTERVAL);
-		float blend = Math.min(1.0F, (pattern.waveAge(age, newest) + interpolation) / 4.0F);
-		boolean dragon = pattern == LegendaryWavePattern.DRAGON;
-		var buffer = buffers.getBuffer(RenderType.entityTranslucentEmissive(texture));
-		var matrix = pose.last();
-		for (int index = 0; index <= newest; index++) {
-			int waveAge = pattern.waveAge(age, index);
-			if (!pattern.isPresent(waveAge, entity.radius())) {
-				continue;
-			}
-			float radius = (float) pattern.radiusAt(waveAge + interpolation, entity.radius());
-			if (radius < 0.01F) {
-				continue;
-			}
-			float alpha = index == newest ? 0.90F * blend : 0.28F;
-			if (index == newest - 1) {
-				alpha = Mth.lerp(blend, 0.90F, alpha);
-			}
-			if (index < LegendaryWavePattern.COUNT - 1) {
-				alpha *= Mth.clamp(((float) (entity.radius() / LegendaryWavePattern.SPEED + 3.0D) - waveAge - interpolation) / 3.0F, 0.0F, 1.0F);
-			}
-			float inner = Math.max(0.0F, radius - (float) pattern.width);
-			double start = pattern.gapCenter(entity.angle(), index) + pattern.gapHalfWidth;
-			double span = 2.0D * Math.PI - 2.0D * pattern.gapHalfWidth;
-			// 凋亡潮汐保留暗色波身，仅让当前波前在暗地面上显形。
-			int edgeColor = dragon || index != newest ? color
-					: FastColor.ARGB32.lerp(0.56F * blend, color, 0xC8ED94);
-			drawWaveBand(buffer, matrix, start, span, inner, radius, dragon, color, edgeColor, alpha * fade);
-			if (!dragon) {
-				float front = index == newest ? 0.56F + 0.34F * blend : Math.max(0.40F, 0.8F * alpha);
-				int tint = FastColor.ARGB32.lerp(index == newest ? 0.68F : 0.43F, color, 0xC8ED94);
-				drawDecayFront(buffer, matrix, start, span, radius, tint, front * fade);
-			}
-		}
-		// 先提交所有波带顶点，再切换贴图绘制光点。
-		for (int index = 0; index <= newest; index++) {
-			int waveAge = pattern.waveAge(age, index);
-			if (!pattern.isPresent(waveAge, entity.radius())) {
-				continue;
-			}
-			double outer = pattern.radiusAt(waveAge + interpolation, entity.radius());
-			if (outer < 0.8D) {
-				continue;
-			}
-			double start = pattern.gapCenter(entity.angle(), index) + pattern.gapHalfWidth;
-			var band = new ThreatFieldMotes.Band(Math.max(0.0D, outer - pattern.width),
-					outer, start, ThreatFieldMotes.FULL_CIRCLE - 2 * pattern.gapHalfWidth);
-			float alpha = index == newest ? 0.90F * blend : 0.48F;
-			if (index < LegendaryWavePattern.COUNT - 1) {
-				alpha *= Mth.clamp(((float) (entity.radius() / LegendaryWavePattern.SPEED + 3.0D) - waveAge - interpolation) / 3.0F, 0.0F, 1.0F);
-			}
-			drawMotes(entity, pose, buffers, band, index * 6, 6, partialTick, color,
-					alpha * fade, dragon ? 1.35F : 1.05F, false);
-		}
-	}
-
-	private static void drawWaveBand(VertexConsumer buffer, PoseStack.Pose pose,
-			double start, double span, float inner, float outer, boolean dragon, int color, int edgeColor, float alpha) {
-		// 在真实伤害弧上分段铺纹理，缺口两侧在几何上截断。
-		int tiles = Math.max(1, (int) Math.ceil(span * outer / 9.0D));
-		int segments = tiles * 8;
-		float insideV = dragon ? 0.55F : 0.60F;
-		float frontHeight = dragon ? 0.18F : 0.08F;
-		for (int segment = 0; segment < segments; segment++) {
-			double a = start + span * segment / segments;
-			double b = start + span * (segment + 1) / segments;
-			float ax = (float) Math.cos(a), az = (float) Math.sin(a);
-			float bx = (float) Math.cos(b), bz = (float) Math.sin(b);
-			float u0 = (segment % 8) / 8.0F;
-			float u1 = u0 + 0.125F;
-			vertex(buffer, pose, ax * inner, 0.04F, az * inner, u0, insideV, color, alpha);
-			vertex(buffer, pose, bx * inner, 0.04F, bz * inner, u1, insideV, color, alpha);
-			vertex(buffer, pose, bx * outer, frontHeight, bz * outer, u1, 0.95F, edgeColor, alpha);
-			vertex(buffer, pose, ax * outer, frontHeight, az * outer, u0, 0.95F, edgeColor, alpha);
-		}
-	}
-
-	private static void drawDecayFront(VertexConsumer buffer, PoseStack.Pose pose,
-			double start, double span, float radius, int color, float alpha) {
-		// 从地面波带的外缘起弧；半径越大，保留的纬度越低。
-		float root = 0.08F;
-		double limit = Math.asin(Math.min(Math.sin(Math.toRadians(30.0D)), (DecayTideAction.ABOVE - root) / radius));
-		int segments = Math.max(1, (int) Math.ceil(span * radius / 9.0D)) * 8;
-		int bands = 3;
-		for (int row = 0; row < bands; row++) {
-			float t0 = row / (float) bands, t1 = (row + 1) / (float) bands;
-			float r0 = (float) Math.cos(t0 * limit) * radius, r1 = (float) Math.cos(t1 * limit) * radius;
-			float y0 = root + (float) Math.sin(t0 * limit) * radius;
-			float y1 = root + (float) Math.sin(t1 * limit) * radius;
-			float v0 = Mth.lerp(t0, 0.95F, 0.40F), v1 = Mth.lerp(t1, 0.95F, 0.40F);
-			float a0 = alpha * flameLatitudeFade(t0), a1 = alpha * flameLatitudeFade(t1);
-			for (int segment = 0; segment < segments; segment++) {
-				double a = start + span * segment / segments, b = start + span * (segment + 1) / segments;
-				float ax = (float) Math.cos(a), az = (float) Math.sin(a);
-				float bx = (float) Math.cos(b), bz = (float) Math.sin(b);
-				float u0 = (segment % 8) / 8.0F, u1 = u0 + 0.125F;
-				vertex(buffer, pose, ax * r0, y0, az * r0, u0, v0, color, a0);
-				vertex(buffer, pose, bx * r0, y0, bz * r0, u1, v0, color, a0);
-				vertex(buffer, pose, bx * r1, y1, bz * r1, u1, v1, color, a1);
-				vertex(buffer, pose, ax * r1, y1, az * r1, u0, v1, color, a1);
-			}
-		}
 	}
 
 	private void drawMirrorStep(ThreatVisualEntity entity, PoseStack pose,

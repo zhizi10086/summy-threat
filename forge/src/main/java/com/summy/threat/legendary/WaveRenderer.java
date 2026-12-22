@@ -39,12 +39,14 @@ final class WaveRenderer {
         new WaveRenderer(v,event.getCamera(),event.getPartialTick(),view,pixel).assemble(frames);
         return frames.size()!=before;
     }
-    static void strokes(VertexConsumer buffer,Minecraft mc){
+    static boolean hasCrown(){return frames.stream().anyMatch(p->p.kind==Kind.CROWN);}
+    static void strokes(VertexConsumer buffer,Minecraft mc,boolean crown){
         frames.sort(Comparator.comparingDouble(p->p.distance));
         int n=mc.options.particles().get()==net.minecraft.client.ParticleStatus.MINIMAL?6:0;
         for(var p:frames){
             p.quality=n>=6 || p.distance>48?2:n>=3 || p.distance>30?1:0;
-            new WaveStrokes(p,buffer,null).draw();n++;
+            if (crown == (RayRenderer.crownReady() && p.kind==Kind.CROWN)) new WaveStrokes(p,buffer,null).draw();
+            n++;
         }
     }
     static void fallback(ThreatVisualEntity v,float partial,VertexConsumer buffer,Matrix4f model){

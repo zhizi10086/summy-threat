@@ -532,6 +532,8 @@ public final class ThreatVisualEntity extends Entity {
 		} else if (role() == PRIMARY && LegendaryActionId.ECHO_SENTENCE.id().equals(visualId())) {
 			horizontal = Math.max(horizontal, 8.0F);
 		}
+		if (role() == PRIMARY && ("dragon_lair_pulse".equals(visualId()) || "decay_tide".equals(visualId())))
+			horizontal = Math.max(horizontal, 8);
 		double height = JADE_BEAM_HEIGHT;
 		if (category() == LEADER && role() == AURA) {
 			height = Math.max(1.0D, intensity());
@@ -543,8 +545,8 @@ public final class ThreatVisualEntity extends Entity {
 				case "lair_breach" -> 2.0D;
 				case "legendary_riposte" -> 2.55D;
 				case "reverse_gravity" -> ReverseGravityAction.MOTE_HEIGHT;
-				case "collapsing_horizon", "doom_clock" -> 2.2D;
-				case "dragon_lair_pulse", "decay_tide" -> 1.6D;
+				case "collapsing_horizon", "doom_clock" -> 3.0D;
+				case "dragon_lair_pulse", "decay_tide" -> 2.0D;
 				default -> 0.8D;
 			};
 		}

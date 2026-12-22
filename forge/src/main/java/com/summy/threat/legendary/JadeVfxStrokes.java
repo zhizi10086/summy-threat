@@ -82,9 +82,8 @@ final class JadeVfxStrokes {
             RenderSystem.depthMask(false);
             RenderSystem.disableCull();
             RenderSystem.enableBlend();
-            RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ZERO, GlStateManager.DestFactor.ONE);
+            RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE);
             RenderSystem.setShader(() -> shader);
-            VfxBackdrop.bind(shader);
             var uniform = shader.getUniform("SceneProjection");
             if (uniform != null) uniform.set(projection);
             BufferUploader.drawWithShader(mesh);

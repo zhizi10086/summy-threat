@@ -154,7 +154,9 @@ public final class LegendaryActionCombat {
 		var hit = owner.level().clip(new net.minecraft.world.level.ClipContext(start, end,
 				net.minecraft.world.level.ClipContext.Block.COLLIDER,
 				net.minecraft.world.level.ClipContext.Fluid.NONE, owner));
-		return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS
+		// 从恰好贴地的脚点向下射线会返回“已在碰撞体内”，此时命中点已前移千分之一射程。
+		// 保留真实脚高，避免 16 格投影让潮汐的起跳阈值少掉 0.016 格。
+		return hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS || hit.isInside()
 				? start : hit.getLocation();
 	}
 
@@ -226,7 +228,7 @@ public final class LegendaryActionCombat {
 		for (LivingEntity target : level.getEntitiesOfClass(LivingEntity.class, box)) {
 			Vec3 delta = target.position().subtract(center);
 			double distanceSquared = cylinder ? delta.horizontalDistanceSqr() : delta.lengthSqr();
-			if (!target.isAlive() || delta.y < -below || delta.y > above || distanceSquared > radius * radius
+			if (!target.isAlive() || target.getY() < center.y - below || target.getY() > center.y + above || distanceSquared > radius * radius
 					|| !predicate.test(target)) {
 				continue;
 			}

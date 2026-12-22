@@ -6,9 +6,8 @@
     "UV0",
     "Color"
   ],
-  "samplers": [{"name":"VfxBackground"}],
+  "samplers": [],
   "uniforms": [
-    {"name":"VfxPixel","type":"float","count":2,"values":[0,0]},
     {"name":"FogEye","type":"float","count":3,"values":[0,0,0]},
     {
       "name": "ClipMatrix",
@@ -37,7 +36,7 @@
   "blend": {
     "func": "add",
     "srcrgb": "one",
-    "dstrgb": "1-srcalpha",
+    "dstrgb": "one",
     "srcalpha": "zero",
     "dstalpha": "one"
   }

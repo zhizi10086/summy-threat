@@ -35,7 +35,7 @@ class ThreatFieldMotesTest {
 		for (int index = 0; index < LegendaryWavePattern.COUNT; index++) {
 			double gap = wave.gapCenter(base, index);
 			var band = new ThreatFieldMotes.Band(radius - wave.width, radius, gap + wave.gapHalfWidth,
-					2 * Math.PI - 2 * wave.gapHalfWidth);
+					Math.PI - 2 * wave.gapHalfWidth);
 			for (int i = 0; i < ThreatFieldMotes.BUDGET; i++) {
 				var point = band.sample(123, i, 8.0F);
 				assertTrue(point.horizontalDistance() > radius - wave.width && point.horizontalDistance() < radius);

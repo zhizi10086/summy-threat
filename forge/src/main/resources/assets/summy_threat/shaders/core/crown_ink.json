@@ -1,0 +1,44 @@
+{
+  "vertex": "summy_threat:ray_ink",
+  "fragment": "summy_threat:crown_ink",
+  "attributes": [
+    "Position",
+    "UV0",
+    "Color"
+  ],
+  "samplers": [{"name":"VfxBackground"}],
+  "uniforms": [
+    {"name":"VfxPixel","type":"float","count":2,"values":[0,0]},
+    {"name":"FogEye","type":"float","count":3,"values":[0,0,0]},
+    {
+      "name": "ClipMatrix",
+      "type": "matrix4x4",
+      "count": 16,
+      "values": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1
+      ]
+    }
+  ],
+  "blend": {
+    "func": "add",
+    "srcrgb": "one",
+    "dstrgb": "1-srcalpha",
+    "srcalpha": "zero",
+    "dstalpha": "one"
+  }
+}

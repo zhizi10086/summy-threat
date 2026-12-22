@@ -62,7 +62,6 @@ final class ControlRenderer {
             RenderSystem.disableDepthTest();
             RenderSystem.enableBlend();
             RenderSystem.setShader(()->surface);
-            VfxBackdrop.bind(surface);
             surface.setSampler("DepthSampler",depth.getDepthTextureId());
             surface.safeGetUniform("InvClip").set(new Matrix4f(clip).invert());
             surface.safeGetUniform("size").set((float)scene.width,(float)scene.height);
@@ -86,7 +85,6 @@ final class ControlRenderer {
             }
             RenderSystem.enableDepthTest();
             RenderSystem.setShader(()->strokes);
-            VfxBackdrop.bind(strokes);
             strokes.safeGetUniform("ClipMatrix").set(clip);
             strokes.safeGetUniform("ScreenSize").set((float)scene.width,(float)scene.height);
             depth.bindWrite(false);

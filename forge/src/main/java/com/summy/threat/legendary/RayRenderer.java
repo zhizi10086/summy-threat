@@ -17,7 +17,7 @@ import org.lwjgl.opengl.GL30;
 
 /** 04 独立材质。沿用翠玉的同帧深度，先有限束和表面受光，再画深测笔触，最后仅对本地命中做一次模糊。 */
 final class RayRenderer {
-    private static ShaderInstance light, ink, blur;
+    private static ShaderInstance light, ink, blur, crown;
     private static final ArrayList<RayFrame> frames = new ArrayList<>();
     private static final Comparator<RayFrame> PRIORITY = Comparator
             .comparingInt((RayFrame a) -> a.blur > 0 ? 0 : 1)
@@ -25,11 +25,12 @@ final class RayRenderer {
     private RayRenderer() {}
 
     static void register(RegisterShadersEvent event) {
-        light = ink = blur = null;
+        light = ink = blur = crown = null;
         try {
             event.registerShader(shader(event,"ray_light",DefaultVertexFormat.POSITION), s -> light = s);
             event.registerShader(shader(event,"ray_ink",DefaultVertexFormat.POSITION_TEX_COLOR), s -> ink = s);
             event.registerShader(shader(event,"ray_blur",DefaultVertexFormat.POSITION), s -> blur = s);
+            event.registerShader(shader(event,"crown_ink",DefaultVertexFormat.POSITION_TEX_COLOR), s -> crown = s);
         } catch (IOException ex) {
             SummyThreat.LOGGER.warn("射线材质缺失，保留可用的基础提示",ex);
         }
@@ -54,6 +55,7 @@ final class RayRenderer {
     private static void vector(String name,Vec3 p) {
         light.safeGetUniform(name).set((float)p.x,(float)p.y,(float)p.z);
     }
+    static boolean crownReady() { return crown!=null; }
     static boolean inkReady() { return ink!=null; }
     static void quad(BufferBuilder b,VfxViewport.Rect r) {
         b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION);
@@ -62,7 +64,7 @@ final class RayRenderer {
         BufferUploader.drawWithShader(b.end());
     }
     static void render(Minecraft mc,RenderLevelStageEvent event,Matrix4f rotation) {
-        if (frames.isEmpty() && !FieldRenderer.pending() && !GroundRenderer.pending() && !ArcRenderer.pending() && !WaveRenderer.pending()) return;
+        if (frames.isEmpty() && !FieldRenderer.pending() && !GroundRenderer.pending() && !ArcRenderer.pending() && !WaveRenderer.pending() && !ZoneRenderer.pending()) return;
         var scene=mc.getMainRenderTarget();
         var depth=JadeVfxRenderer.frameDepth(mc);
         var prev=RenderSystem.getShader();
@@ -86,6 +88,7 @@ final class RayRenderer {
             scene.bindWrite(true);
             RenderSystem.disableCull(); RenderSystem.depthMask(false);
             RenderSystem.disableDepthTest(); RenderSystem.enableBlend();
+            ZoneRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip);
             ArcRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip);
             GroundRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip,1/Math.abs(event.getProjectionMatrix().m11()));
             FieldRenderer.surfaces(mc,b,depth.getDepthTextureId(),clip,1/Math.abs(event.getProjectionMatrix().m11()));
@@ -117,7 +120,6 @@ final class RayRenderer {
                 // 原稿先铺预乘暗烟，再叠加白芯和环线。共用这一份世界深度，烟不写深度。
                 GroundRenderer.burstSmoke(b,clip);
                 RenderSystem.setShader(()->ink);
-                VfxBackdrop.bind(ink);
                 ink.safeGetUniform("ClipMatrix").set(clip);
                 var eye=event.getCamera().getPosition();
                 ink.safeGetUniform("FogEye").set((float)(eye.x%256),(float)(eye.y%256),(float)(eye.z%256));
@@ -125,7 +127,8 @@ final class RayRenderer {
                 FieldRenderer.strokes(b);
                 GroundRenderer.strokes(b);
                 ArcRenderer.strokes(b);
-                WaveRenderer.strokes(b,mc);
+                WaveRenderer.strokes(b,mc,false);
+                ZoneRenderer.strokes(b);
                 // 只对本帧可见的附属笔触限预算。每束的轴芯、截点、受光和判伤保持独立。
                 int detailed = frames.size() <= 2 ? 2 : 1;
                 if (frames.size() > 2) frames.sort(PRIORITY);
@@ -137,6 +140,17 @@ final class RayRenderer {
                 }
                 var mesh=b.endOrDiscardIfEmpty();
                 if (mesh!=null) BufferUploader.drawWithShader(mesh);
+                // 仅龙威冠环保留亮底保色。单独提交，其他发光笔触始终走原加色。
+                if (crownReady() && WaveRenderer.hasCrown()) {
+                    RenderSystem.setShader(()->crown);
+                    VfxBackdrop.bind(crown);
+                    crown.safeGetUniform("ClipMatrix").set(clip);
+                    crown.safeGetUniform("FogEye").set((float)(eye.x%256),(float)(eye.y%256),(float)(eye.z%256));
+                    b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION_TEX_COLOR);
+                    WaveRenderer.strokes(b,mc,true);
+                    var crowns=b.endOrDiscardIfEmpty();
+                    if (crowns!=null) BufferUploader.drawWithShader(crowns);
+                }
                 // 最后画岩面，只在私有深度副本内自遮挡，不改写世界深度。
                 GroundRenderer.rocks(b,clip);
             } finally {
