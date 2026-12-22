@@ -41,7 +41,8 @@ final class MotionStrokes extends WorldStrokeBrush {
         if(max(x,y)<.004)return;
         Vec3 side=b.subtract(a).cross(f.eye.subtract(a)).normalize();
         if(side==Vec3.ZERO)return;
-        double minWidth=min(.067,f.pixel*f.eye.distanceTo(a)*1.32);
+        // 裂界近景保留原稿 0.003 格细尾，最小像素宽度仅用于远景和其他技能。
+        double minWidth=part.kind==MotionRenderer.Kind.RING && !lite?0:min(.067,f.pixel*f.eye.distanceTo(a)*1.32);
         if(!lite)ribbon(a,side.scale(w*4.5),b,side.scale(v*4.5),c,x*.19,y*.19);
         ribbon(a,side.scale(max(w,minWidth)),b,side.scale(max(v,minWidth)),k,x,y);
     }
@@ -64,12 +65,16 @@ final class MotionStrokes extends WorldStrokeBrush {
             ribbon(p,last.scale(thick),q,next.scale(thick),c,alpha,alpha);last=next;
         }
     }
-    void wake(double d,double a,double height,int color,double amp,double span){
-        if(lite || height<.01 || amp<.003)return;
-        for(int j=0;j<14;j++){
-            double k=(j+.5)/14,x=a+span*(k-.5),s=sin(PI*k);
-            Vec3 p=pt(d,x,.05),q=pt(.986*d,x,.05+height*s),w=dir(x+PI/2).scale(d*span/10);
-            ribbon(p,w,q,w,color,amp*s,0);
+    // motion / ember 的 wake：十六片连成一整段，弧高与底边强度使用同一个正弦包络。
+    void wake(double d,double a,double y,double height,int color,double amp,double span){
+        if(lite || height<.01 || amp<.005)return;
+        Vec3 base=pt(d,a-span*.5,y),top=pt(.986*d,a-span*.5,y);
+        double last=0;
+        for(int j=1;j<=16;j++){
+            double angle=a+span*(j/16.-.5),weight=sin(PI*j/16);
+            Vec3 next=pt(d,angle,y),upper=pt(.986*d,angle,y+height*weight);
+            curtain(base,next,upper,top,color,amp*last,amp*weight);
+            base=next;top=upper;last=weight;
         }
     }
     void shard(Vec3 p,Vec3 axis,Vec3 side,double w,double v,double a,int c,int k,double turn){
@@ -145,7 +150,7 @@ final class MotionStrokes extends WorldStrokeBrush {
         for(int j=0;j<8;j++){
             double x=j*PI/4;
             shard(pt(r-.24,x,.07),dir(x),dir(x+PI/2),.104,.215,a,ICE,PEARL,j+t*.14);
-            if(hit)wake(r-.03,x,.9*cut(.1,4.6,h),ICE,.68*a,.53);
+            if(hit)wake(r-.03,x,.052,.9*cut(.1,4.6,h),ICE,.68*a,.53);
         }
         burst(o,r,h,8,ICE,PEARL,71,1237);
     }
@@ -217,7 +222,7 @@ final class MotionStrokes extends WorldStrokeBrush {
             double bias=i*TAU/6,base=bias+.28*fall,b=base+.08+.96*u,active=(.42+.52*u)*power*start;
             arc(r-.13,base+.025+fall*.62,b,.077,.084,BLUSH,active);
             if(!hit)star(pt(r-.13,b,.12),.42,BLUSH,.92*active);
-            wake(r-.065,b-.24,hit?1.34*cut(.41,6,h):.12+.44*sm(.58,1,u),RED,(hit?1.09:.33)*active,.54);
+            wake(r-.065,b-.24,.061,hit?1.34*cut(.41,6,h):.12+.44*sm(.58,1,u),RED,(hit?1.09:.33)*active,.54);
             Vec3 last=o.add(0,.08,0);
             for(int j=1;j<=10;j++){
                 double k=rnd(633+i*831+j*973),dist=r*(hit?.8+.18*rnd(i+13):.057+.16*u)*j/10;
@@ -273,52 +278,82 @@ final class MotionStrokes extends WorldStrokeBrush {
         }
         glow(o.add(0,.06,0),r,r,GOLD,.5*burn,true);star(o.add(0,.68,0),2.86,SUN,cut(.23,3.24,h));burst(o,r,h,8.22,GOLD,SUN,63,1771);
     }
+    // 与预览的 Math.imul 和无符号右移一致，保持每根锋线的起止半径、火舌与碎片寿命。
+    private static double emberRand(int seed){
+        int v=(seed+68123)*0x85ebca6b;
+        v=(v^(v>>>16))*0x7feb352d;
+        v=(v^(v>>>15))*0x846ca68b;
+        return Integer.toUnsignedLong(v^(v>>>16))/4294967296.;
+    }
+    private static final int EMBER_SUN=0xffdb75,EMBER_PALE=0xfff4ba;
+    private void fleck(Vec3 from,Vec3 to,double width,int hot,double alpha){
+        if(alpha<.007)return;
+        silk(from,to,width*.15,width,AMB,hot,.1*alpha,alpha);
+        if(!lite){
+            glow(to,3.45*width,3.45*width,AMB,.31*alpha,false);
+            glow(to,1.35*width,1.35*width,hot,.84*alpha,false);
+        }
+    }
+    // 根和尖固定在世界坐标；只把横轴转向相机，火焰轮廓交由局部流噪裁切。
+    private void tongue(Vec3 root,Vec3 tip,double width,double gain,int seed){
+        if(gain<=.005)return;
+        Vec3 n=tip.subtract(root).cross(f.eye.subtract(root));
+        Vec3 axis=(n.lengthSqr()<1e-8?right:n.normalize()).scale(width);
+        timed(root.subtract(axis),tip.subtract(axis),tip.add(axis),root.add(axis),AMB,gain,32+seed%157,t);
+    }
     // B14 十二断锋始终标示真外缘，内线只计时。碎金分布起飞，不画移动伤害墙。
     void ring(){
         if(h>=8)return;
         double k=hit?1.14*cut(0,4,h):.65+.32*u,lin=r*(.38+.62*(1-pow(1-u,1.32)));
-        arc(r,0,TAU,.032,.082,AMB,k);arc(r,0,TAU,.036,.026,0xfff4ba,k*.87);
-        if(!hit){arc(lin,0,TAU,.043,.051,0xffdb75,.48+.36*u);if(!lite)arc(lin-.102,0,TAU,.04,.022,AMB,.56*u);}
+        arc(r,0,TAU,.032,.082,AMB,k);arc(r,0,TAU,.036,.026,EMBER_PALE,k*.87);
+        if(!hit){arc(lin,0,TAU,.043,.051,EMBER_SUN,.48+.36*u);if(!lite)arc(lin-.102,0,TAU,.04,.022,AMB,.56*u);}
         for(int j=0;j<12;j++){
             double a=j*TAU/12,b=TAU/12,q=.059+.016*(j%2);
             arc(r-.16,a+.047,a+b-.047,.045,.039,AMB,k*.81);
             Vec3 p=pt(r-.525,a,.042);
             for(int sign=-1;sign<=1;sign+=2){
                 Vec3 edge=pt(r-.18,a+sign*q,.042),tip=pt(r-.07,a,.042),base=pt(r-.26,a,.042);
-                silk(p,edge,.034,.06,AMB,0xffdb75,.66*k,.9*k);silk(edge,tip,.042,.021,AMB,0xfff4ba,.68*k,.31*k);
+                silk(p,edge,.034,.06,AMB,EMBER_SUN,.66*k,.9*k);silk(edge,tip,.042,.021,AMB,EMBER_PALE,.68*k,.31*k);
                 quad(p,edge,base,base,AMB,.19*k,5);
             }
             glow(pt(r-.23,a,.042),.36,.36,AMB,k*.64,true);
-            if(!lite && !hit)for(int i=0;i<4;i++)arc(lin-.055*i,a+u*1.7,a+u*1.7+.105+i*.026,.046,.021,0xffdb75,(.94-.2*i)*u);
-            double open=sm(.35,1,u)*cut(0,4,h);wake(r-.066,a+PI/12,.25+.31*open,AMB,.4*open,.295);
+            if(!lite && !hit)for(int i=0;i<4;i++)arc(lin-.055*i,a+u*1.7,a+u*1.7+.105+i*.026,.046,.021,EMBER_SUN,(.94-.2*i)*u);
+            double open=sm(.35,1,u)*cut(0,4,h);wake(r-.066,a+PI/12,.027,.25+.31*open,AMB,.4*open,.295);
         }
         if(!hit){
             for(int j=0;j<(lite?16:90);j++){
-                double a=j*2.399+t*.026+rnd(6+j)*.4,b=(u*1.95+rnd(j+412))%1;
-                Vec3 p=pt(lin*(.96+.03*rnd(26+j)),a,.067+b*b*.76);
-                silk(p,p.add(.01,b*.078,.015),.023,.006,AMB,SUN,sin(b*PI)*(.41+.54*u),0);
+                double a=j*2.399+t*.026+emberRand(6+j)*.4,b=(u*1.95+emberRand(j+412))%1;
+                Vec3 p=pt(lin*(.96+.03*emberRand(26+j)),a,.067+b*b*.76);
+                fleck(p,p.add(.01,b*.078,.015),.023,EMBER_SUN,sin(b*PI)*(.41+.54*u));
             }
             return;
         }
         double flash=cut(.08,2.15,h),fan=cut(.23,4.2,h),out=1-pow(1-clamp(h/4),2);
-        glow(o.add(0,.048,0),r,r,AMB,.49*flash,true);star(o.add(0,.41,0),r*.88,AMB,.72*flash);
+        if(!lite){
+            glow(o.add(0,.048,0),r,r,AMB,.49*flash,true);
+            glow(o.add(0,.053,0),r*.57,r*.57,EMBER_SUN,.29*flash,true);
+            Vec3 center=o.add(0,.41,0);double w=r*.88,gain=.72*flash;
+            glow(center,w,w,AMB,.28*gain,false);glow(center,.98*w,.05*w,AMB,.84*gain,false);
+            Vec3 x=right.scale(.125*w),y=up.scale(.4*w);
+            quad(center.subtract(x).subtract(y),center.subtract(x).add(y),center.add(x).add(y),center.add(x).subtract(y),EMBER_PALE,.96*gain,12);
+        }
         if(fan>0)for(int j=0;j<(lite?32:142);j++){
-            int id=741+j*59;double a=j*2.39996+.083*rnd(id),e=rnd(id+13),tall=rnd(id+22),x=.076+.54*e;
-            double end=.74+.246*rnd(id+31),d=r*(x+(end-x)*out),tip=r*(end-(1-out)*.13*e),z=.045+.048*rnd(id+155);
+            int id=741+j*59;double a=j*2.39996+.083*emberRand(id),e=emberRand(id+13),tall=emberRand(id+22),x=.076+.54*e;
+            double end=.74+.246*emberRand(id+31),d=r*(x+(end-x)*out),tip=r*(end-(1-out)*.13*e),z=.045+.048*emberRand(id+155);
             Vec3 p=pt(tip,a+.015*e,z+.02);
-            silk(pt(d,a,z),p,.003,(.045+.112*tall)*(1-out*.5),AMB,j%4==0?PALE:AMB,.03*fan,(.27+.68*tall)*fan);
+            silk(pt(d,a,z),p,.003,(.045+.112*tall)*(1-out*.5),AMB,j%4==0?EMBER_PALE:AMB,.03*fan,(.27+.68*tall)*fan);
             if(!lite && j%2==0){
                 Vec3 top=pt(tip+.025,a,z+(.35+.77*tall)*(.91+out*.44));
-                timed(pt(tip-.52,a-.035,z-.03),pt(tip-.52,a+.035,z-.03),top,top,AMB,.89*fan,14,t+id%11);
+                tongue(pt(tip-.52,a,z-.03),top,.22+.43*e,.89*fan,id);
                 glow(p,.25+.38*tall,.28,AMB,fan*.44,true);
             }
         }
         for(int j=0;j<(lite?40:260);j++){
-            int n=518+j*61;double a=j*2.399+rnd(n)*.3,q=h/(3+5*rnd(n+4));if(q>=1)continue;
-            double w=.012+.042*rnd(n+3),rx=.04+.66*rnd(n+8),y=.25+1.47*pow(rnd(n+9),2),b=max(0,q-.042);
+            int n=518+j*61;double a=j*2.399+emberRand(n)*.3,q=h/(3+5*emberRand(n+4));if(q>=1)continue;
+            double w=.012+.042*emberRand(n+3),rx=.04+.66*emberRand(n+8),y=.25+1.47*pow(emberRand(n+9),2),b=max(0,q-.042);
             Vec3 p=pt(r*(rx+(.98-rx)*q*(2-q)),a,.076+y*sin(q*PI));
-            if(j%5==0 && !lite)shard(p,dir(a).add(0,.73,0),dir(a+PI/2),w*1.4,w*2.3,cut(.2,1,q),AMB,SUN,n+q*6);
-            else silk(pt(r*(rx+(.98-rx)*b*(2-b)),a,.076+y*sin(b*PI)),p,w*.26,w,AMB,j%3==0?PALE:SUN,.03,cut(.31,.99,q));
+            if(j%5==0 && !lite)shard(p,dir(a).add(0,.73,0),dir(a+PI/2),w*1.4,w*2.3,cut(.2,1,q),AMB,EMBER_SUN,n+q*6);
+            else fleck(pt(r*(rx+(.98-rx)*b*(2-b)),a,.076+y*sin(b*PI)),p,w,j%3==0?EMBER_PALE:EMBER_SUN,cut(.31,.99,q));
         }
     }
 }

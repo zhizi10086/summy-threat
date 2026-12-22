@@ -39,6 +39,14 @@ abstract class WorldStrokeBrush {
         vertex(p,color,a,u,kind+.25f);vertex(q,color,a,u,kind+.75f);
         vertex(r,color,a,u+1,kind+.75f);vertex(s,color,a,u+1,kind+.25f);
     }
+    // 弧幕的两条侧边由相邻面共用。透明度仅从底边向上衰减，不能逐片重复细丝的横向亮芯。
+    final void curtain(Vec3 left,Vec3 right,Vec3 topRight,Vec3 topLeft,int color,double a,double b) {
+        if(fallback!=null || max(a,b)<.003)return;
+        vertex(left,color,min(255,(int)round(a*127.5)),0,5.25f);
+        vertex(right,color,min(255,(int)round(b*127.5)),0,5.75f);
+        vertex(topRight,color,0,1,5.75f);
+        vertex(topLeft,color,0,1,5.25f);
+    }
     // 连续带：同一个折点的两侧共用端点亮度。基础材质反绕序时，颜色仍跟着原顶点。
     final void ribbon(Vec3 from,Vec3 left,Vec3 to,Vec3 right,int color,double start,double end) {
         if(max(start,end)<.003)return;
