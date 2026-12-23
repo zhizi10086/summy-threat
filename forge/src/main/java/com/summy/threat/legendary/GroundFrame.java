@@ -13,8 +13,16 @@ final class GroundFrame {
     final Vec3 o, anchor, eye, up, forward, right, axis, owner;
     final VfxViewport.Rect area;
     int quality;
+    private final ThreatVisualEntity visual;
+    private GroundTerrain terrain;
+
+    GroundTerrain terrain() {
+        if(terrain==null)terrain=GroundTerrain.sample(visual,this);
+        return terrain;
+    }
 
     GroundFrame(ThreatVisualEntity v, Camera camera, float partial, VfxViewport view, double pixel, int vent) {
+        visual=v;
         type=switch(v.visualId()) {
             case "shock" -> -1;
             case "tectonic_rupture" -> 0;
@@ -69,6 +77,7 @@ final class GroundFrame {
         if(type==3)pad=max(radius+1.8,pad);
         double high=type==5?4.4:type==4?max(2.4,radius+1):2.4;
         var rect=view==null?VfxViewport.Rect.FULL:view.box(o.add(mid).add(0,1,0),abs(mid.x)+pad,high,abs(mid.z)+pad);
+        if(view!=null && type<=2)rect=rect.union(view.box(o.add(mid),abs(mid.x)+radius+.08,radius+.08,abs(mid.z)+radius+.08));
         if(view!=null && type<0 && age<5)rect=rect.union(view.box(owner.add(0,1,0),2,2,2));
         area=rect;
     }

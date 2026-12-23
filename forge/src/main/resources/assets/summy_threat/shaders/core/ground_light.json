@@ -1,5 +1,5 @@
 {
-  "vertex": "summy_threat:control_surface",
+  "vertex": "summy_threat:ground_light",
   "fragment": "summy_threat:ground_light",
   "attributes": [
     "Position"
@@ -13,6 +13,8 @@
     }
   ],
   "uniforms": [
+    { "name": "OnTop", "type": "float", "count": 1, "values": [0] },
+    { "name": "GroundClip", "type": "matrix4x4", "count": 16, "values": [1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1] },
     {
       "name": "InvClip",
       "type": "matrix4x4",

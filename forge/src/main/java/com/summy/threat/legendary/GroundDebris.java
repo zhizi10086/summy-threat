@@ -78,6 +78,10 @@ final class GroundDebris {
         for(var s:SITES[k]) {
             double x=s.x,z=s.z,a=s.angle,d=hypot(x,z);int id=s.id;
             Vec3 p=f.o.add(x*r,0,z*r);double amount=(.55+.52*rand(id+41))*scale;
+            if(k<3) {
+                p=f.terrain().debris(p);
+                if(p==null || p.distanceToSqr(f.o)>f.radius*f.radius)continue;
+            }
             if(k==0 && d>.225) {
                 // 两面沿裂缝法线反向翘起，中央保留观察目标的空隙。
                 double amp=sm(-.45,1.04,h)*cut(1.22,6.3,h),lev=(.44+.56*rand(id+700))*amp*scale;

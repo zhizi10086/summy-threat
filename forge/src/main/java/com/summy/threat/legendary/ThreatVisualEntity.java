@@ -568,6 +568,15 @@ public final class ThreatVisualEntity extends Entity {
 		}
 		AABB bounds = new AABB(position(), beam).inflate(horizontal, 1.0D, horizontal)
 				.expandTowards(0.0D, height, 0.0D);
+		// 多层预警可能只露出球顶或下沿，震荡的末柱与起点同样需要留足高度。
+		if (role() == PRIMARY && switch (visualId()) {
+			case "shock", "tectonic_rupture", "collapse_field", "collapse_mark" -> true;
+			default -> false;
+		}) {
+			var data = controlData();
+			Vec3 start = data.contains("x") ? new Vec3(data.getDouble("x"), data.getDouble("y"), data.getDouble("z")) : position();
+			bounds = bounds.minmax(new AABB(start, start.add(offset.x(), offset.y(), offset.z())).inflate(radius() + 0.08D));
+		}
 		if (stormTrail != null) {
 			double lift = stormTrail.height;
 			for (StormSprintTrail.Fragment fragment : stormTrail.fragments()) {

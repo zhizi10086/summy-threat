@@ -23,6 +23,7 @@ final class GroundRenderer {
         return ResourceLocation.fromNamespaceAndPath(SummyThreat.MOD_ID,"textures/effect/"+name+".png");
     }
     static void register(RegisterShadersEvent event) {
+        GroundTerrain.clear();
         light=rock=null;
         try {
             event.registerShader(new ShaderInstance(event.getResourceProvider(),ResourceLocation.fromNamespaceAndPath(
@@ -43,7 +44,10 @@ final class GroundRenderer {
         };
     }
     static int points(ThreatVisualEntity v) {return "lair_breach".equals(v.visualId())?4:1;}
-    static void begin() {frames.clear();}
+    // 只在静默验收端统计真实的顶面提交；屏幕尘浪不重复计为一条路径。
+    private static final boolean CHECK=Boolean.getBoolean("summy_threat.jadevfxcheck");
+    private static int devTopDraws;
+    static void begin() {frames.clear();if(CHECK)devTopDraws=0;}
     static boolean pending() {return !frames.isEmpty();}
     static boolean ready() {return light!=null && RayRenderer.inkReady();}
     static boolean collect(ThreatVisualEntity v, RenderLevelStageEvent event,VfxViewport view) {
@@ -64,6 +68,7 @@ final class GroundRenderer {
         var scene=mc.getMainRenderTarget();
         RenderSystem.setShader(()->light);
         light.setSampler("DepthSampler",depth);
+        light.safeGetUniform("GroundClip").set(clip);
         light.safeGetUniform("InvClip").set(new Matrix4f(clip).invert());
         light.safeGetUniform("size").set((float)scene.width,(float)scene.height);
         frames.sort(Comparator.comparingDouble(a->a.distance));
@@ -88,7 +93,28 @@ final class GroundRenderer {
                 param("Time",a.t,a.age,a.rem,1-a.fade);
                 param("Heat",a.flash,a.danger?1:0,a.pulse?1:0,a.prep);
             }
-            RayRenderer.quad(b,a.area);
+            // 地纹只铺在露出的顶面，场景深度负责遮挡。震荡的烟柱、受光仍只走一次屏幕通道。
+            if(a.type<=2) {
+                light.safeGetUniform("OnTop").set(1F);
+                b.begin(VertexFormat.Mode.QUADS,DefaultVertexFormat.POSITION);
+                for(var face:a.terrain().tops) {
+                    if(a.eye.y<=face.y())continue;
+                    double y=face.y()-a.eye.y, x=face.x()-a.eye.x,z=face.z()-a.eye.z;
+                    double x1=face.endX()-a.eye.x,z1=face.endZ()-a.eye.z;
+                    b.vertex(x,y,z).endVertex();b.vertex(x,y,z1).endVertex();
+                    b.vertex(x1,y,z1).endVertex();b.vertex(x1,y,z).endVertex();
+                }
+                var mesh=b.endOrDiscardIfEmpty();
+                if(mesh!=null) {
+                    RenderSystem.enableDepthTest();
+                    try { BufferUploader.drawWithShader(mesh);if(CHECK)devTopDraws++; }
+                    finally { RenderSystem.disableDepthTest(); }
+                }
+            }
+            if(a.type<0 || a.type>=3) {
+                light.safeGetUniform("OnTop").set(0F);
+                RayRenderer.quad(b,a.area);
+            }
         }
     }
     static void strokes(BufferBuilder b) {

@@ -1,6 +1,8 @@
 #version 150
 uniform sampler2D DepthSampler,grain;
 uniform mat4 InvClip;
+uniform float OnTop;
+in vec3 topPoint;
 uniform vec2 size;
 uniform vec3 origin,drift;
 uniform vec4 Time,Shape,Mode,Heat,Scene;
@@ -22,23 +24,26 @@ vec3 layer(vec2 uv,float n){
 vec3 sampleMask(vec2 uv,float level){
  float n=floor(level);return mix(layer(uv,n),layer(uv,n+1.),fract(level));
 }
-void fracture(vec2 x,float dist){
+void fracture(vec2 x,float dist,float dy){
  float k=Mode.x,t=Time.x,age=Time.y,rem=Time.z,fade=Time.w;
  float flash=Heat.x,danger=Heat.y,pulse=Heat.z,progress=Heat.w;
  float freeze=Mode.y,shortI=Mode.z,quiet=Mode.w;
  vec3 tint=k<.5?vec3(210,154,69)/255.:k<1.5?vec3(151,103,73)/255.:k<2.5?vec3(255,116,57)/255.:vec3(231,129,50)/255.;
  float ground=1.,lighting=1.;
- float r=length(x),a=atan(x.y,x.x);float aa=clamp(fwidth(r),.001,.032);if(r>1.28)discard;
+ // 截面只移动边界。裂纹、流光与计时符号始终取原 XZ，不能按台阶逐块缩放。
+ float r=length(x),a=atan(x.y,x.x);float aa=clamp(fwidth(r),.001,.032);
+ float limit=sqrt(max(0.,1.-dy*dy));
+ if(r>limit+(k==3.?.28:aa))discard;
  float lift=1.-guard*.56*cut(.25,2.65,dist);float awake=age>=0.?1.:.46+.54*smoothstep(0.,5.,t);float show=(1.-fade);float prep=smoothstep(-6.,-.1,age);float done=age<0.?0.:1.;float natural=1.-quiet;
  vec2 uv=.5+x*(.5/1.024);float level=clamp(log2(512.*max(length(dFdx(x)),length(dFdy(x)))),0.,4.);
  vec3 pat=sampleMask(uv,level).rgb;vec3 edge=sampleMask(uv,level+1.77).rgb;vec3 broad=sampleMask(uv,level+3.13).rgb;
- float trim=cut(.957,1.,r),wave=.5+.5*sin(3.*a-.25*t);vec2 fold=abs(x);vec2 q=vec2(min(fold.x,fold.y),max(fold.x,fold.y));
+ float trim=cut(limit-.043,limit,r),wave=.5+.5*sin(3.*a-.25*t);vec2 fold=abs(x);vec2 q=vec2(min(fold.x,fold.y),max(fold.x,fold.y));
  float close=0.,rim=0.,detail=0.,burn=0.,contact=0.,disk=0.,ink=0.,aura=0.,stone=0.;
  float tooth=fract((a+3.141593)*3.8197186+.5)-.5;
  float tail=1.-smoothstep(.0,.87,age);float hazard=max(danger,done*tail);float next=Scene.z,vent=Scene.w,spacing=Shape.z,fuse=0.;
  float wait=k==3.?mix(.31,1.,next):1.;
  float width=.007+(k==1.?.004:0.)+(.005*flash);
- float ring=band(r-(1.-width),width,aa),halo=bell((r-.988)/.038);
+ float ring=band(r-(limit-width),width,aa),halo=bell((r-limit+.012)/.038);
  if(k==0.){
  float lock=smoothstep(-.25,1.45,t-Shape.w);float l=.734-.137*lock-.058*prep;
  float gate=mix(.08+.92*smoothstep(.133,.158,abs(tooth)),1.,freeze);
@@ -47,7 +52,7 @@ void fracture(vec2 x,float dist){
  detail+=.78*band(q.x,.013,aa)*smoothstep(l+.071,l+.19,q.y)*cut(l+.235,l+.245,q.y);
  ink=.11+.88*prep;disk=1.-smoothstep(.25,.95,r);
  }else if(k==1.){
- rim=.62+.38*progress;close=hazard*.9;detail=(.27+.4*wave)*band(r-.973,.0045,aa);ink=.43+.57*smoothstep(0.,26.,t);
+ rim=.62+.38*progress;close=hazard*.9;detail=(.27+.4*wave)*band(r-limit+.027,.0045,aa);ink=.43+.57*smoothstep(0.,26.,t);
  float u=shortI>.5?.55:bell((r-.175*rem)/.185)*cut(4.,6.,rem);burn=u*pulse;disk=.45+.54*wave;}
  else if(k==2.){
  rim=1.24;close=hazard*(.73+.41*progress);
@@ -103,6 +108,10 @@ void fracture(vec2 x,float dist){
  if(k==3.)color+=next*tint*.17*bell((r-.76)/.22)*(.63+.37*wave);
  if(k==1.)color*=vec3(.94,.85,.72);
  if(k==2.)color*=vec3(1.,.84,.76);
+ if(k<3.){
+  color+=tint*.113*hazard*ins*awake;
+  color*=cut(limit,limit+aa,r)*show;
+ }
  color*=cut(1.005,1.265,r);pixel=vec4(1.-exp(-color*lift*1.39),occlusion);}
 float noise3(vec3 p){vec3 i=floor(p);vec3 f=fract(p);f=f*f*(3.-2.*f);
  vec2 cell=i.xy+vec2(37.,17.)*i.z+f.xy;vec2 z=textureLod(grain,(cell+.5)/256.,0.).rg;return mix(z.r,z.g,f.z);}
@@ -128,8 +137,8 @@ float contactArc(vec2 p,float i,float a){
  return 1.-.955*max(left,right);
 }
 // 线芯固定在 1.3 格；内侧做间断的熔金刻痕。只降低亮度、削短残弧，不收缩判定圈。
-vec3 etched(vec2 p,float i,float a,float r,float aa,float charge,float stage){
- float d=r-1.3; if(abs(d)>.34)return vec3(0);
+vec3 etched(vec2 p,float i,float a,float r,float aa,float charge,float stage,float limit){
+ float d=r-limit; if(abs(d)>.34)return vec3(0);
  vec2 u=p/max(.01,r);float t=atan(u.x,u.y+.0001),v=t*3.8197186+.21*i;
  float f=fract(v)-.5;
  float metal=noise3(vec3(u*4.14,i+18.));float grain=noise3(vec3(u*9.12,i+16.));
@@ -156,13 +165,13 @@ vec3 etched(vec2 p,float i,float a,float r,float aa,float charge,float stage){
  return color*contactArc(p,i,a)*1.;
 }
 // 退火使用落点自身年龄。裂纹的种子和坐标不变，只把断面宽度与热芯逐渐收回石面。
-vec4 healedGround(vec2 p,float i,float a,float r,float aa){
+vec4 healedGround(vec2 p,float i,float a,float r,float aa,float limit){
  float x=i+1.,z=p.y+Shape.z*x,feed=smoothstep(-2.3,.8,Time.w-11.04*x/Shape.y);
- if(feed<.001||r>1.62||a>=21.65)return vec4(0);
+ if(feed<.001||r>limit+aa||a>=21.65)return vec4(0);
  float wind=smoothstep(-8.,0.,a),hot=step(0.,a),charge=wind*(1.-hot),flame=hot*cut(0.,4.4,a);
- float mask=cut(1.21,1.3,r),stage=hot*(.59+.41*cut(3.,13.,a));
- vec3 edge=etched(p,i,a,r,aa,charge,stage);
- if(r>1.32)return vec4(edge*feed,0.);
+ float mask=cut(limit-.09,limit,r),stage=hot*(.59+.41*cut(3.,13.,a));
+ vec3 edge=etched(p,i,a,r,aa,charge,stage,limit)+honey*.085*mask*cut(12.,13.,a);
+ if(r>limit)return vec4(edge*feed,0.);
  vec2 flow=vec2(p.x,z)*vec2(2.06,2.67);
  vec2 bend=vec2(noise3(vec3(flow*1.29,11.8)),noise3(vec3(flow*1.2,8.4)))-.5;
  vec2 q=fractured(flow+.48*bend+vec2(.37,.29)*p.y,0.);
@@ -250,9 +259,13 @@ void main(){
   float g=gain*pow(1.-d/4.2,2.)*(.14+.86*max(0.,dot(norm,v/max(.001,d))));
   pixel=vec4(vec3(.27,.95,.87)*g*.62*safe(length(world)),0.);return;
  }
+ if(OnTop>.5){
+  point=topPoint-origin;h=length(topPoint);ground=true;
+  if(abs(point.y)>=Shape.x)discard;
+ }else if(Mode.x<0.)ground=false;
  if(Mode.x>=0.){
   if(!ground)discard;
-  fracture(point.xz/Shape.x,h);return;
+  fracture(point.xz/Shape.x,h,OnTop>.5?point.y/Shape.x:0.);return;
  }
  float k=1.3/Shape.x;
  vec3 scale=vec3(k,1.,k),ray=normalize(orient(world)*scale),eye=-orient(origin)*scale;
@@ -263,8 +276,10 @@ void main(){
   float elapsed=tick-Time.y-Time.z-Heat.x*i;
   float a=elapsed<0.?elapsed*8./Time.z:elapsed>=Heat.y?13.+elapsed-Heat.y:elapsed*13./Heat.y;
   vec3 c=vec3(0,0,Shape.z*(i+1.));vec2 d=q.xz-c.xz;float r=length(d);
-  if(ground&&r<1.64){vec4 rock=healedGround(d,i,a,r,aa);add+=rock.rgb;cover=1.-(1.-cover)*(1.-rock.a);}
-  if(elapsed>=0.&&elapsed<min(14.,Heat.y+1.)){
+  if(ground&&r<1.64){
+   float limit=sqrt(max(0.,1.69-point.y*point.y*k*k));
+   vec4 rock=healedGround(d,i,a,r,aa,limit);add+=rock.rgb;cover=1.-(1.-cover)*(1.-rock.a);}
+  if(!ground&&elapsed>=0.&&elapsed<min(14.,Heat.y+1.)){
    vec3 w=origin+drift*c.z/k+vec3(0,.48,0)-world;
    if(surface&&length(w)<3.7){
     float weight=bell(length(w)/1.81)*(.128*cut(3.,13.,a)+1.11*cut(.2,3.7,elapsed));
@@ -279,7 +294,7 @@ void main(){
   add+=honey*(.38*prep*bell((r-.54)/.094)*(.63+.37*sin(5.*theta+t*.25))+tap*(1.36*bell(r/.61)+.42*bell((r-.36-max(0.,t-20.)*.24)/.077)));
   add+=golden*bell((q.x-seam(q.z)-.31*seam(q.z*3.19))/.035)*smoothstep(.26,.54,q.z)*cut(.89,1.19,q.z)*prep;
  }
- if(surface)add+=honey*prep*.45*bell(length(world-origin-vec3(0,1.,0))/.97);
+ if(!ground&&surface)add+=honey*prep*.45*bell(length(world-origin-vec3(0,1.,0))/.97);
  vec3 lum=add*Heat.z*(1.-Scene.z*.41*cut(.0,.72,length(uv-.5)));
  lum=lum/(1.+.29*lum);lum=min(lum,vec3(.83))+.169*(1.-exp(-max(vec3(0),lum-.83)*5.92));
  pixel=vec4(lum,Heat.z*cover);

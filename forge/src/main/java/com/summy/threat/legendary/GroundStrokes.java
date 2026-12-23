@@ -24,24 +24,16 @@ final class GroundStrokes extends WorldStrokeBrush {
     }
     void draw() {
         if(f.fade<=0)return;
+        if(f.type<=2) {
+            surfaceHints();
+            if(fallback!=null)return;
+        }
         if(f.type==3)vent();
         if(fallback!=null) {
-            // 无自定义材质时也保留全部未停判点，不把内扣画成安全范围。
-            for(int i=0;i<f.count;i++) {
-                boolean shock=f.type<0;
-                double a=shock?f.local(i):f.age;
-                if(shock && a>=f.duration+5)continue;
-                Vec3 c=shock?f.point(i):f.o;
-                int color=shock?GOLD:GroundDebris.COLORS[f.type];
-                double g=f.type==3?(f.next?1:.32)*f.fade:shock?cut(f.duration,f.duration+5,a):f.danger?1:f.fade*.42;
-                for(int j=0;j<64;j++) {
-                    double angle=TAU*j/64;
-                    Vec3 p=c.add(rad(angle,f.radius)).add(0,.035,0);
-                    stroke(p,c.add(rad(angle+TAU/64,f.radius)).add(0,.035,0),.034,color,.92*g,0);
-                    if(f.type!=3 && j%8==0)stroke(p,c.add(rad(angle,f.radius*(1-.49*f.prep))).add(0,.04,0),.027,color,.74*g,1);
-                }
-                if(f.type==1?f.flash>0:a>=0 && a<4)dot(c.add(0,.16,0),.31,IVORY,f.type==1?f.flash:cut(0,4,a));
-            }
+            double gain=(f.next?1:.32)*f.fade;
+            for(int j=0;j<64;j++)stroke(f.o.add(rad(TAU*j/64,f.radius)).add(0,.035,0),
+                    f.o.add(rad(TAU*(j+1)/64,f.radius)).add(0,.035,0),.034,GroundDebris.COLORS[3],.92*gain,0);
+            if(f.age>=0 && f.age<4)dot(f.o.add(0,.16,0),.31,IVORY,cut(0,4,f.age));
             return;
         }
         if(f.type>=0){glints();return;}
@@ -55,6 +47,51 @@ final class GroundStrokes extends WorldStrokeBrush {
                     stroke(ring(p,theta,r+.23,.04+.29*power*rand(i*517+j+41)),ring(p,theta,r,.055),.021,GOLD,power*.86,1);
                 }
             } else if(a>=0 && a<min(21,f.duration+8))burst(p,i,a);
+        }
+    }
+    private void surfaceHints() {
+        var terrain=f.terrain();
+        boolean shock=f.type<0;
+        int color=shock?GOLD:GroundDebris.COLORS[f.type];
+        for(int i=0;i<f.count;i++) {
+            double age=shock?f.local(i):f.age;
+            double gain=f.fade*(shock?cut(f.duration,f.duration+4,age):f.danger?1:cut(0,4,age));
+            if(gain<.003)continue;
+            Vec3 c=shock?f.point(i):f.o;
+            if(!terrain.supported(i)) {
+                // 整个球内都没有支撑面才保留一个空间轮廓，不在台阶上方叠旧平面。
+                for(int j=0;j<64;j++)stroke(c.add(rad(TAU*j/64,f.radius)),c.add(rad(TAU*(j+1)/64,f.radius)),.032,color,.92*gain,0);
+            } else {
+                for(var e:terrain.edges)if(e.index()==i && f.eye.y>e.from().y())stroke(e.from(),e.to(),.025,color,gain*.91,0);
+                if(fallback!=null)for(var face:terrain.tops) {
+                    double dy=face.y()-c.y,rr=f.radius*f.radius-dy*dy;
+                    if(f.eye.y<=face.y() || face.near(c.x,c.z)>=rr)continue;
+                    // 按横截线裁切短弧；整块位于圈内时仍留一笔浅色提示。
+                    double z0=max(face.z()-c.z,-sqrt(rr)),z1=min(face.endZ()-c.z,sqrt(rr));
+                    double y=face.y()+.024;
+                    for(int j=0;j<=8;j++) {
+                        double dz=z0+(z1-z0)*j/8,dx=sqrt(max(0,rr-dz*dz));
+                        if(j==4) {
+                            double left=max(face.x(),c.x-dx),right=min(face.endX(),c.x+dx);
+                            if(left<right)stroke(new Vec3(left,y,c.z+dz),new Vec3(right,y,c.z+dz),.018,color,.35*gain,0);
+                        }
+                        if(j==8)break;
+                        double next=dz+(z1-z0)/8,nx=sqrt(max(0,rr-next*next));
+                        for(int sign=-1;sign<=1;sign+=2) {
+                            double x=c.x+sign*dx,to=c.x+sign*nx;
+                            if(max(x,to)<face.x() || min(x,to)>face.endX())continue;
+                            double t0=0,t1=1;
+                            if(abs(to-x)>1e-8) {
+                                double l=(face.x()-x)/(to-x),r=(face.endX()-x)/(to-x);
+                                t0=max(0,min(l,r));t1=min(1,max(l,r));
+                            }
+                            Vec3 a=new Vec3(x,y,c.z+dz),b=new Vec3(to,y,c.z+next);
+                            if(t1>t0)stroke(a.lerp(b,t0),a.lerp(b,t1),.034,color,gain,0);
+                        }
+                    }
+                }
+            }
+            if(fallback!=null && (f.type==1?f.flash>0:age>=0 && age<4))dot(c.add(0,.16,0),.31,IVORY,f.type==1?f.flash:cut(0,4,age));
         }
     }
     private void caster() {

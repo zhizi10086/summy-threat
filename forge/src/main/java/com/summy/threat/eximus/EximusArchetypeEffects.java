@@ -815,8 +815,7 @@ public final class EximusArchetypeEffects {
 			} else if (state.castStart < 0L && ticks(id, "sprint_ticks") > 0) {
 				state.sprint = ticks(id, "sprint_ticks");
 				state.stuckTicks = 0;
-				state.lastX = owner.getX();
-				state.lastZ = owner.getZ();
+				state.trackingStep = false;
 				stormStartFx(owner);
 			}
 		}
@@ -825,9 +824,12 @@ public final class EximusArchetypeEffects {
 		if (sprinting) {
 			// 4× 速度下原版节点容差太小：连续 10 tick 卡住/几乎不位移就中止本次冲刺，
 			// 让 AI 在 2 秒休息期重新寻路，避免原地绕圈。
-			boolean stuck = owner instanceof Mob mob && mob.getNavigation().isStuck()
-					|| (state.stuckTicks > 0 && horizontalDistanceSqr(owner, state) < 0.0025D);
-			state.stuckTicks = stuck ? state.stuckTicks + 1 : 0;
+			// 首帧只立基准；静止本身就能启动计数，不要求寻路器先报告卡住。
+			if (state.trackingStep) {
+				boolean stuck = owner instanceof Mob mob && mob.getNavigation().isStuck()
+						|| horizontalDistanceSqr(owner, state) < 0.0025D;
+				state.stuckTicks = stuck ? state.stuckTicks + 1 : 0;
+			}
 			state.lastX = owner.getX();
 			state.lastZ = owner.getZ();
 			if (state.stuckTicks >= STORM_STUCK_LIMIT) {
@@ -840,6 +842,8 @@ public final class EximusArchetypeEffects {
 				sprinting = false;
 			}
 		}
+		// 拉弓暂停不跨段比较位置，恢复时重新采样。
+		state.trackingStep = sprinting;
 		applyStormSpeed(owner, sprinting);
 		applyStormWaypoint(owner, state, sprinting);
 		if (sprinting) {
@@ -1567,6 +1571,7 @@ public final class EximusArchetypeEffects {
 	private static final class StormState {
 		private int sprint;
 		private int rest;
+		private boolean trackingStep;
 		private int stuckTicks;
 		private double lastX;
 		private double lastZ;

@@ -182,6 +182,7 @@ public final class JadeSurfaceLight {
 		var level = minecraft.level;
 		if (lastLevel != level || minecraft.player == null) {
 			CACHE.clear();
+			GroundTerrain.clear();
 			prepared = false;
 			visible.clear();
 			lastLevel = level;
