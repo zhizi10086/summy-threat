@@ -26,12 +26,30 @@ public final class TlVisuals {
     private TlVisuals() {}
     private static final List<TlSignal> arrivals = new ArrayList<>();
     private static final Map<LivingEntity,State> states = new IdentityHashMap<>();
+    // 记录客户端实体最近接受的普通信号，阻止旧包在状态清理后重新激活。
+    private static final Map<LivingEntity,SignalStamp> signalHistory = new IdentityHashMap<>();
     private static final long NEVER = -100000;
     private static final class State {
         long phase=NEVER, reveal=NEVER, rise=NEVER, flash=NEVER, exit=NEVER, resume=NEVER;
         boolean active, hidden, folded;
         Vec3 oldPoint, newPoint;
         float oldYaw, newYaw;
+    }
+
+    private record SignalStamp(long tick, TlSignal.Type type) {}
+
+    // 服务端刻单调前进；同刻冲突时结束信号优先，避免开始包覆盖结束状态。
+    private static boolean stale(LivingEntity entity, TlSignal packet) {
+        var previous=signalHistory.get(entity);
+        if(previous==null)return false;
+        if(packet.tick()<previous.tick())return true;
+        return packet.tick()==previous.tick()
+                && previous.type()==TlSignal.Type.EXIT
+                && packet.type()!=TlSignal.Type.EXIT;
+    }
+
+    private static void remember(LivingEntity entity, TlSignal packet) {
+        signalHistory.put(entity,new SignalStamp(packet.tick(),packet.type()));
     }
 
     private static LivingEntity resolve(TlSignal p) {
@@ -53,6 +71,8 @@ public final class TlVisuals {
         }
         var m=resolve(packet);
         if(m==null)return;
+        if(stale(m,packet))return;
+        remember(m,packet);
         var s=states.computeIfAbsent(m,ignored->new State());
         switch(packet.type()){
             case PHASE -> {
@@ -101,10 +121,12 @@ public final class TlVisuals {
         TlResults.tick(now);
         arrivals.removeIf(a->!a.dimension().equals(level.dimension().location()) || now-a.tick()>=20);
         states.entrySet().removeIf(e->advance(e.getKey(),e.getValue(),now));
+        signalHistory.entrySet().removeIf(e->e.getKey().level()!=level
+                || !e.getKey().isAlive() || level.getEntity(e.getKey().getId())!=e.getKey());
     }
     @SubscribeEvent public static void unload(LevelEvent.Unload e){if(e.getLevel().isClientSide())clear();}
-    private static void clear(){TlResults.clear();states.clear();arrivals.clear();}
-    static boolean pending(){return TlResults.pending() || !states.isEmpty() || !arrivals.isEmpty();}
+    private static void clear(){TlResults.clear();states.clear();arrivals.clear();signalHistory.clear();}
+    static boolean pending(){return TlResults.pending() || !states.isEmpty() || !arrivals.isEmpty() || !signalHistory.isEmpty();}
 
     record Paint(double age,double yaw,double width,double height,int seed,double hot,double strength,double tail){
         double gain(MotionRenderer.Kind kind){return switch(kind){
